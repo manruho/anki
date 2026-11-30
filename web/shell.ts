@@ -8,9 +8,9 @@ import UpstreamScreen from "./UpstreamScreen.svelte";
 
 export type StudyRoute = { page: "study" } | { page: "deck-home" }
     | { page: "overview" | "review" | "congrats"; deckId: bigint };
-export type Route = StudyRoute | { page: "stats" } | { page: "card-info"; id: bigint }
+export type Route = StudyRoute | { page: "stats" } | { page: "browse" } | { page: "card-info"; id: bigint }
     | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
-export type CollectionChange = "current-deck" | "import" | "review" | "edit";
+export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -25,6 +25,7 @@ export function routeHref(route: Route): string {
         case "review":
         case "congrats": return `#${route.page}/${route.deckId}`;
         case "stats": return "#stats";
+        case "browse": return "#browse";
         case "card-info": return `#card-info/${route.id}`;
         case "add-note": return route.noteId === undefined ? "#add-note" : `#edit-note/${route.noteId}`;
         case "note-types": return "#note-types";
@@ -46,6 +47,7 @@ function readRoute(): Route | undefined {
         return { page, deckId };
     }
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#browse") return { page: "browse" };
     if (location.hash === "#add-note") return { page: "add-note" };
     if (location.hash === "#note-types") return { page: "note-types" };
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(location.hash)?.[1];
@@ -69,6 +71,7 @@ const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
+const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
 const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
 const noteTypesLink = document.querySelector<HTMLAnchorElement>("#note-types-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
@@ -146,7 +149,8 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
     screenStatus.textContent = "";
     workspace.removeAttribute("aria-busy");
     if (isStudyRoute(route) || route?.page === "add-note" || route?.page === "note-types") return;
-    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info" : "Page not found";
+    screenTitle.textContent = route?.page === "stats" ? "Statistics"
+        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info" : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route) {
         showScreenError("Select a page from the navigation to continue.");
@@ -157,6 +161,11 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
     try {
         await collection;
         if (request !== navigation) return;
+        if (route.page === "browse") {
+            const { default: Browser } = await import("./browser/Browser.svelte");
+            if (request === navigation) screen = mount(Browser, { target: screenContent });
+            return;
+        }
         screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
@@ -196,6 +205,7 @@ export function startShell({ canLeave, onRoute }: {
         const studying = isStudyRoute(route);
         const collectionPage = studying || route?.page === "add-note" || route?.page === "note-types";
         setCurrent(studyLink, studying);
+        setCurrent(browseLink, route?.page === "browse");
         setCurrent(statsLink, route?.page === "stats");
         setCurrent(addNoteLink, route?.page === "add-note");
         setCurrent(noteTypesLink, route?.page === "note-types");

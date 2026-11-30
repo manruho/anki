@@ -10,9 +10,9 @@ import { errors, showError, type EditorSession } from "./editor/ui";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
-import { collectionDidChange, isStudyRoute, startShell, type Route, type StudyRoute } from "./shell";
+import { collectionChanges, collectionDidChange, isStudyRoute, startShell, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
-import { importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
+import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
 type StudyDestination = Exclude<StudyRoute, { page: "study" }>;
 type View = StudyDestination["page"];
@@ -28,6 +28,7 @@ const dialogError = byId("dialog-error");
 const retrySave = byId<HTMLButtonElement>("retry-save");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
+const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const undoButton = byId<HTMLButtonElement>("undo");
 
 let view: View = "deck-home";
@@ -53,13 +54,14 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
 const blocked = () => busy || !!pending;
 const pwa = initPwa({
     announce: (text) => { notice.textContent = text; },
-    canReload: () => !blocked() && collectionActions === 0,
+    canReload: () => !blocked() && collectionActions === 0 && !hasPendingCollectionWrite(),
 });
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = !ready || blocked();
+    importScheduling.disabled = importButton.disabled;
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
         "#study-view aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
     )) {
@@ -313,16 +315,29 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await withCollection(async () => {
-            await importPackage(file);
+        const withScheduling = importScheduling.checked;
+        const log = await withCollection(async () => {
+            const result = await importPackage(file, withScheduling);
             pwa.acknowledgeCollection();
             collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
+            return result;
         });
         await changed(`Imported ${file.name}`, "home");
         if (!study.hidden) study.focus({ preventScroll: true });
+        const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
+        if (withScheduling && existing) {
+            const notes = existing === 1 ? "note already existed" : "notes already existed";
+            notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
+        }
     });
 };
+
+collectionChanges.addEventListener("change", (event) => {
+    if ((event as CustomEvent).detail !== "browser") return;
+    collectionChanged = true;
+    refreshStudyIfNeeded();
+});
 
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
     requestedView = undefined;

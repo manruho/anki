@@ -8,7 +8,9 @@ Download the sample deck from the site, select **Import .apkg**, and choose that
 
 Use **Statistics** to view the active deck or collection and **Card Info** beneath a study card to see its review history. Selecting a linked category in a chart opens matching cards in a browser dialog. The **Theme** control can follow the system or override it; upstream screens use Anki’s Fluent translations for the browser’s preferred languages and right-to-left layout where applicable. The legacy study text remains English.
 
-Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them.
+Use **Browse** to search with Anki’s search syntax, filter by deck, tag, note type, flag, or card state, and inspect cards or notes. Use the row checkboxes or Shift with the arrow keys to select multiple results. **Actions** changes the selection’s decks, flags, tags or scheduling, replaces field text, or deletes notes. **Tools** finds duplicates and empty cards and runs the core’s database and media checks. The media check reports unused and missing files without offering to delete them; the Anki core may normalize media filenames and references as part of the check. Note editing is not available from **Browse**. Card previews do not run template scripts.
+
+Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them, and there is not yet an export UI or cloud backup.
 
 ## Build and serve
 
@@ -33,7 +35,7 @@ npm test
 ANKI_CHROME_PATH=/path/to/chrome npm test
 ```
 
-The tests serve the production build under `/anki/`, exercise the upstream screens, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
+The tests serve the production build under `/anki/`, exercise the upstream screens and the card browser, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
 
 ## Architecture
 
