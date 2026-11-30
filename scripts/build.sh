@@ -38,8 +38,11 @@ if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
   tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
   patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
 fi
-if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-fsrs-emscripten.patch" 2>/dev/null; then
-  git -C "$upstream" apply "$root/patches/anki-fsrs-emscripten.patch"
+fsrs_patch="$root/patches/anki-fsrs-emscripten.patch"
+fsrs_vendor='web-anki-core/fsrs/*'
+git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
+if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
+  git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
 
 (
