@@ -47,6 +47,7 @@ let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
+let panelLifetime: AbortController | undefined;
 let collectionQueue = Promise.resolve();
 let collectionActions = 0;
 
@@ -383,6 +384,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     editorPanel.hidden = !editing;
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
+    panelLifetime?.abort();
     editorPanel.replaceChildren();
     mountedEditor = undefined;
     activeEditor = undefined;
@@ -396,6 +398,8 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     const editorRoute = route;
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
+        panelLifetime?.abort();
+        const lifetime = panelLifetime = new AbortController();
         const panel = document.createElement("div");
         editorPanel.replaceChildren(panel, notice);
         activeEditor = undefined;
@@ -414,6 +418,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
                 ...deps,
                 noteId: editorRoute.noteId,
                 selection,
+                signal: lifetime.signal,
                 refresh: async (selection) => {
                     if (panel.isConnected) await mountPanel(selection);
                 },
