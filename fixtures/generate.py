@@ -1,6 +1,8 @@
-"""Regenerate sample.apkg with genanki==0.13.1."""
+"""Regenerate the sample and test packages with genanki==0.13.1."""
 
+from base64 import b64decode
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import genanki
 
@@ -19,6 +21,23 @@ def main() -> None:
     deck = genanki.Deck(1702376674, "Sample · Geography")
     deck.add_note(genanki.Note(model=model, fields=["What is the capital of Japan?", "Tokyo"]))
     genanki.Package(deck).write_to_file(str(Path(__file__).with_name("sample.apkg")), timestamp=1764288000)
+
+    test_deck = genanki.Deck(1702376675, "Card content test")
+    test_deck.add_note(genanki.Note(model=model, fields=[
+        '<img src="50%25.png" usemap="#map" alt="Test image">'
+        '<map name="map"><area alt="Map link" shape="default" href="https://example.com/"></map>'
+        '<a href="https://example.com/">Link</a>'
+        '<svg><a xlink:href="https://example.com/"><text x="0" y="20">SVG link</text></a></svg>'
+        '<form action="https://example.com/"><button formaction="https://example.com/">Submit</button></form>',
+        "Card content answer",
+    ]))
+    with TemporaryDirectory() as tmp:
+        image = Path(tmp) / "50%.png"
+        image.write_bytes(b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jKHoAAAAASUVORK5CYII="
+        ))
+        package = genanki.Package(test_deck, media_files=[str(image)])
+        package.write_to_file(str(Path(__file__).parents[1] / "tests" / "card-content.apkg"), timestamp=1764288000)
 
 
 if __name__ == "__main__":

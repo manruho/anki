@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 
 test("imports a real Anki package, reviews a card, and retains the answer on reload", async ({ page }, testInfo) => {
     await page.goto("./");
@@ -39,4 +40,17 @@ test("does not let a second tab overwrite the same browser collection", async ({
     await other.goto("./");
     await expect(other.getByRole("alert")).toHaveText(/collection is open in another tab/);
     await expect(other.getByRole("button", { name: "Import .apkg" })).toBeDisabled();
+});
+
+test("neutralizes navigation attributes in rendered card content", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(cardContent);
+    await page.getByRole("button", { name: "Card content test" }).click();
+
+    const card = page.frameLocator('iframe[title="Study card"]');
+    await expect(card.locator("area")).toHaveAttribute("alt", "Map link");
+    await expect(card.locator("form button")).toHaveText("Submit");
+    await expect(card.locator("svg a")).toHaveText("SVG link");
+    await expect(card.locator('[href], [*|href], [action], [formaction]')).toHaveCount(0);
 });

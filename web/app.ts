@@ -92,17 +92,26 @@ async function mediaUrl(source: string): Promise<string | undefined> {
     });
 }
 
+function disableNavigation(content: DocumentFragment): void {
+    for (const node of content.querySelectorAll("iframe, object, embed, script, link, meta, base, animate, set")) {
+        node.remove();
+    }
+    for (const node of content.querySelectorAll("*")) {
+        for (const attr of Array.from(node.attributes)) {
+            if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
+        }
+        if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
+    }
+}
+
 async function frameSource(text: string, css: string, questionSide: boolean): Promise<string> {
     const side = await extractAvTags({ text, questionSide }, readOnly);
     const template = document.createElement("template");
     template.innerHTML = side.text;
-    for (const node of template.content.querySelectorAll("iframe, object, embed, script, link, meta, base")) {
-        node.remove();
-    }
-    const mediaAttributes = template.content.querySelectorAll("[src], [poster], [srcset], a[href]");
+    disableNavigation(template.content);
+    const mediaAttributes = template.content.querySelectorAll("[src], [poster], [srcset]");
     await Promise.all(Array.from(mediaAttributes, async (node) => {
         node.removeAttribute("srcset");
-        node.removeAttribute("href");
         for (const attr of ["src", "poster"]) {
             const value = node.getAttribute(attr);
             if (value === null) continue;
