@@ -22,6 +22,12 @@ test("warns when a pasted image duplicates another note's first field", async ({
     await expect(front).toBeEmpty();
     const original = await page.getByLabel("Note ID").inputValue();
     await paste();
+    await page.getByLabel("Back", { exact: true }).evaluate((input) => {
+        const data = new DataTransfer();
+        data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15"/>'],
+            "cancelled.svg", { type: "image/svg+xml" }));
+        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
     const duplicate = page.waitForEvent("dialog").then(async (dialog) => {
         expect(dialog.message()).toContain("already has this first field");
         await dialog.dismiss();
@@ -30,6 +36,10 @@ test("warns when a pasted image duplicates another note's first field", async ({
     await duplicate;
     await expect(front).toHaveValue(/media draft/);
     await expect(page.getByLabel("Note ID")).toHaveValue(original);
+    await page.getByRole("button", { name: "Check media" }).click();
+    const report = page.getByRole("dialog", { name: "Media check" }).locator("pre");
+    await expect(report).toContainText(/Unused files: \u20680\u2069/);
+    await expect(report).not.toContainText("cancelled.svg");
 });
 
 test("pastes and records media into a note, then checks missing and unused media", async ({ page }, testInfo) => {

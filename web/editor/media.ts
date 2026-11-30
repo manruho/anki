@@ -1,4 +1,4 @@
-import { addMediaFile } from "../../.build/generated/backend";
+import { addMediaFile, previewMediaFiles } from "../../.build/generated/backend";
 import { checkStorageSpace } from "../storage-quota";
 import { button, readOnly } from "./ui";
 
@@ -92,18 +92,25 @@ export function createMediaDraft(message: HTMLElement) {
         return record;
     }
 
-    async function materialize(fields: string[]): Promise<string[]> {
+    async function prepare(fields: string[]) {
         const used = [...assets].filter(([token]) => fields.some((value) => value.includes(token)));
-        await checkStorageSpace(used.reduce((bytes, [, file]) => bytes + file.size, 0));
-        for (const [token, file] of used) {
-            const name = (await addMediaFile({
-                desiredName: file.name,
-                data: new Uint8Array(await file.arrayBuffer()),
-            }, readOnly)).val;
-            const markup = mediaMarkup(name, file.type);
-            fields = fields.map((value) => value.replaceAll(token, markup));
-        }
-        return fields;
+        const files = await Promise.all(used.map(async ([, file]) => ({
+            desiredName: file.name,
+            data: new Uint8Array(await file.arrayBuffer()),
+        })));
+        const withNames = (names: string[]) => used.reduce((result, [token, file], index) =>
+            result.map((value) => value.replaceAll(token, mediaMarkup(names[index], file.type))), fields);
+        return {
+            async preview() {
+                return files.length ? withNames((await previewMediaFiles({ files }, readOnly)).vals) : fields;
+            },
+            async materialize() {
+                await checkStorageSpace(files.reduce((bytes, file) => bytes + file.data.length, 0));
+                const names = [];
+                for (const file of files) names.push((await addMediaFile(file, readOnly)).val);
+                return withNames(names);
+            },
+        };
     }
 
     function stop() {
@@ -114,5 +121,5 @@ export function createMediaDraft(message: HTMLElement) {
         stopTracks?.();
         stopTracks = undefined;
     }
-    return { mount, materialize, stop, clear: () => assets.clear(), isRecording: () => starting || !!recording };
+    return { mount, prepare, stop, clear: () => assets.clear(), isRecording: () => starting || !!recording };
 }
