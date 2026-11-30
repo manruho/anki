@@ -32,6 +32,15 @@ async function openDialog(page: Page, menu: "Actions" | "Tools", name: string) {
     return dialog;
 }
 
+async function selectSampleCardInBrowse(page: Page) {
+    await page.goto("./");
+    await expect(page.locator("#import")).toBeEnabled();
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.locator("#browse-link").click();
+    await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
+}
+
 test("searches, changes columns and modes, previews safely, and reports empty or invalid queries", async ({ page }, testInfo) => {
     await importFixtures(page);
     const results = page.getByRole("region", { name: "Search results" });
@@ -209,6 +218,17 @@ test("repositions only when the selection contains new cards", async ({ page }) 
     await reposition.getByRole("spinbutton", { name: "Start position" }).fill("25");
     await reposition.getByRole("button", { name: "Apply" }).click();
     await expect(due).toContainText(/New.*25/);
+});
+
+test.describe("Afrikaans Browse", () => {
+    test.use({ locale: "af-ZA" });
+
+    test("renders Find and Replace labels without bold markers", async ({ page }) => {
+        await selectSampleCardInBrowse(page);
+        const dialog = await openDialog(page, "Actions", "Vind en vervang");
+        await expect(dialog.getByRole("textbox", { name: "Vind:", exact: true })).toBeVisible();
+        await expect(dialog.getByRole("textbox", { name: "Vervang met:", exact: true })).toBeVisible();
+    });
 });
 
 test.describe("German Browse", () => {

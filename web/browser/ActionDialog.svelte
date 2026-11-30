@@ -31,7 +31,7 @@
         reset: actionsForgetCard, delete: browsingDeleteNotes, duplicates: browsingFindDuplicates,
         empty: actionsEmptyCards, database: databaseCheckTitle, media: mediaCheckCheckMediaAction,
     };
-    const plainLabel = (label: string) => label.replace(/<\/?b>/gi, "");
+    const plainLabel = (label: string) => label.replace(/<\s*\/?\s*b\s*>|‹\s*\/?\s*b\s*›/gi, "");
     let dialog: HTMLDialogElement;
     let busy = $state(false);
     let pendingSave = $state(false);
