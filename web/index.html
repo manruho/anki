@@ -3,16 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>Anki Study Room</title>
-  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
-    <span class="local"><span></span> Local collection</span>
+    <a class="brand" href="#study"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <nav class="shell-nav" aria-label="Collection">
+      <a id="study-link" href="#study" aria-current="page">Study</a>
+      <a id="stats-link" href="#stats">Statistics</a>
+    </nav>
+    <label class="theme-control" for="theme">Theme
+      <select id="theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
   </header>
-  <main>
+  <main id="study-view">
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
       <div id="decks"></div>
@@ -24,7 +33,7 @@
     </aside>
     <section class="study" aria-labelledby="deck-title" aria-busy="true">
       <header class="study-heading">
-        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title">Your collection</h1></div>
+        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
@@ -41,11 +50,23 @@
       <div class="study-actions">
         <button id="reveal" class="primary" type="button" hidden>Show answer</button>
         <div id="ratings" hidden></div>
+        <a id="card-info" hidden>Card info</a>
       </div>
       <p id="notice" role="status"></p>
     </section>
   </main>
+  <main id="workspace" aria-labelledby="screen-title" hidden>
+    <h1 id="screen-title" tabindex="-1"></h1>
+    <p id="screen-status" role="status"></p>
+    <p id="screen-error" class="error" role="alert" hidden></p>
+    <div id="screen-content"></div>
+  </main>
+  <dialog id="shell-dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-body"></div>
+    <form method="dialog"><button type="submit" autofocus>Close</button></form>
+  </dialog>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.ts"></script>
 </body>
 </html>

@@ -1,10 +1,13 @@
 import {
     answerCard, describeNextStates, extractAvTags, getCurrentDeck, getDeckNames,
     getQueuedCards, renderExistingCard, setCurrentDeck,
-} from "../.build/generated/backend";
-import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
-import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
-import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
+} from "@generated/backend";
+import type { RenderedTemplateNode } from "@generated/anki/card_rendering_pb";
+import type { SchedulingStates } from "@generated/anki/scheduler_pb";
+import { importPackage, readMedia, saveCollection } from "@generated/post";
+import "@anki/routes/base.scss";
+import "./style.css";
+import { collectionDidChange, routeHref, startShell } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -16,11 +19,12 @@ const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
+const cardInfo = byId<HTMLAnchorElement>("card-info");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
-const readOnly = { persist: false };
+const readOnly = { alertOnError: false, persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
 const mimeTypes: Record<string, string> = {
@@ -68,6 +72,7 @@ function showEmpty(title: string, description: string): void {
     byId("empty-body").textContent = description;
     reveal.hidden = true;
     ratings.hidden = true;
+    cardInfo.hidden = true;
 }
 
 function renderNodes(nodes: RenderedTemplateNode[]): string {
@@ -157,8 +162,10 @@ async function refreshDecks(): Promise<void> {
         if (deck.id === current.id) button.setAttribute("aria-current", "true");
         button.onclick = () => void run(async () => {
             await setCurrentDeck({ did: deck.id });
+            collectionDidChange("current-deck");
             await refreshDecks();
             await nextCard();
+            byId("deck-title").focus();
         });
         decks.append(button);
     }
@@ -191,6 +198,8 @@ async function nextCard(): Promise<void> {
     frame.hidden = false;
     empty.hidden = true;
     reveal.hidden = false;
+    cardInfo.href = routeHref({ page: "card-info", id });
+    cardInfo.hidden = false;
 }
 
 reveal.onclick = () => void run(async () => {
@@ -217,18 +226,35 @@ reveal.onclick = () => void run(async () => {
                     rating,
                     answeredAtMillis: BigInt(Date.now()),
                     millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - active.startedAt)),
-                }, { persist: false });
+                }, readOnly);
                 pendingRating = button;
                 button.textContent = `${label} · Retry saving`;
             }
             await saveCollection();
             pendingRating = undefined;
+            collectionDidChange("review");
             await nextCard();
             notice.textContent = `Answer saved · ${label}`;
         });
         ratings.append(button);
     }
     ratings.hidden = false;
+});
+
+document.addEventListener("keydown", (event) => {
+    if (byId("study-view").hidden || busy || event.defaultPrevented || event.repeat || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || document.querySelector("dialog[open]")
+        || (event.target instanceof HTMLElement
+            && (event.target.isContentEditable || event.target.closest("input, select, textarea")))) return;
+    const button = event.key === " " && !reveal.hidden && !(event.target instanceof Element && event.target.closest("button, a")) ? reveal
+        : /^[1-4]$/.test(event.key) && !ratings.hidden
+        ? ratings.querySelectorAll<HTMLButtonElement>("button")[Number(event.key) - 1]
+        : undefined;
+    if (button && !button.disabled) {
+        event.preventDefault();
+        button.click();
+    }
 });
 
 importButton.onclick = () => packageInput.click();
@@ -239,15 +265,17 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         await importPackage(file);
+        collectionDidChange("import");
         await refreshDecks();
         await nextCard();
         notice.textContent = `Imported ${file.name}`;
     });
 };
 
+const opened = startShell();
 void run(async () => {
     try {
-        await openCollection();
+        await opened;
         ready = true;
         await refreshDecks();
         await nextCard();

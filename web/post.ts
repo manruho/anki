@@ -17,7 +17,7 @@ let fatal: Error | undefined;
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
-        worker = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
+        worker = new Worker(new URL("./core-worker.js", document.baseURI), { type: "module" });
         worker.onmessage = ({ data }: MessageEvent<Reply>) => {
             const request = pending.get(data.id);
             if (!request) return;
@@ -44,15 +44,25 @@ export interface PostProtoOptions {
     persist?: boolean;
 }
 
+const readOnlyMethods = new Set(["cardStats", "getGraphPreferences", "graphs", "i18nResources", "searchCards"]);
+
 export async function postProto<T>(
     method: string,
     input: Message,
     outputType: { fromBinary(bytes: Uint8Array): T },
     options: PostProtoOptions = {},
 ): Promise<T> {
-    const bytes = input.toBinary();
-    const output = await send({ action: "rpc", method, bytes, persist: options.persist !== false }, [bytes.buffer]);
-    return outputType.fromBinary(output!);
+    try {
+        const bytes = input.toBinary();
+        const persist = options.persist ?? !readOnlyMethods.has(method);
+        const output = await send({ action: "rpc", method, bytes, persist }, [bytes.buffer]);
+        return outputType.fromBinary(output!);
+    } catch (error) {
+        if (options.alertOnError !== false) {
+            window.dispatchEvent(new CustomEvent("anki:rpc-error", { detail: error }));
+        }
+        throw error;
+    }
 }
 
 export async function openCollection(): Promise<void> {

@@ -1,10 +1,12 @@
 # Anki Study Room
 
-A browser port using [Anki’s Rust core](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. This first milestone imports APKG decks, lists them, renders the next card, and schedules reviews with Again, Hard, Good, and Easy. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
+A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG decks, study and rate cards locally, and open Anki’s Statistics and Card Info screens. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
 
 ## Use it
 
 Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck, reveal the answer, and rate the card. The app saves the import or rating to IndexedDB before reporting success.
+
+Use **Statistics** to view the active deck or collection and **Card Info** beneath a study card to see its review history. Selecting a linked category in a chart opens matching cards in a browser dialog. Use **Space** to reveal a card and **1–4** to rate it from Again through Easy when the study screen is active and you are not editing a field. The **Theme** control can follow the system or override it; upstream screens use Anki’s Fluent translations for the browser’s preferred languages and right-to-left layout where applicable. The legacy study text remains English.
 
 Use a current browser with WebAssembly, module workers, Web Locks and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. Clearing site data or using private browsing can delete them. Keep a separate copy of important decks: there is not yet an export UI or cloud backup.
 
@@ -31,12 +33,13 @@ npm test
 ANKI_CHROME_PATH=/path/to/chrome npm test
 ```
 
-The tests serve the production build under `/anki/`, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
+The tests serve the production build under `/anki/`, exercise the upstream screens, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
 
 ## Architecture
 
 - `scripts/build.sh` fetches pinned Anki and Fluent translations into `.build/`, applies the [browser patches](patches/), and compiles Rust with bundled SQLite and zstd. Emscripten supplies the C runtime and filesystem. The browser build does not require cross-origin isolation.
-- `core/` is a C-ABI adapter to `Backend::run_service_method`. It uses Emscripten’s JS bindings instead of wasm-bindgen, which does not target Emscripten. Typed protobuf clients and RPC IDs come from upstream descriptors. `web/post.ts` replaces desktop IPC so future upstream Svelte screens can use the same clients.
+- `core/` is a C-ABI adapter to `Backend::run_service_method`. It uses Emscripten’s JS bindings instead of wasm-bindgen, which does not target Emscripten. Typed protobuf clients and RPC IDs come from upstream descriptors. `web/post.ts` replaces desktop IPC with the worker transport for both the study screen and upstream Svelte screens.
+- `web/shell.ts` defines hash routes (so deep links work on static Pages), initializes Fluent, and adapts navigation, theme, focus, and desktop bridge callbacks. Vite compiles the pinned upstream `ts/` components and styles; `web/UpstreamScreen.svelte` supplies their shared Svelte contexts. Additional roadmap packages can mount their screens there and use the generated clients. The study screen dispatches `collectionChanges` events for imports, deck selection, and answers only after their writes are saved. The chart search dialog is a read-only handoff, not the full card browser.
 - `web/core-worker.ts` serializes WASM access and saves the collection, media database, and imported media via IDBFS. The browser SQLite databases use rollback journals so the saved database does not depend on an in-memory WAL; Web Locks exclude concurrent writers.
 - Imported HTML is displayed in a sandboxed frame without scripts or external requests. Supported local images and AV can be embedded by filename; full card-template and media compatibility is deferred.
 
@@ -50,4 +53,4 @@ The current app works without Firebase. The [sync work package](docs/ROADMAP.md)
 
 This project is **AGPL-3.0-or-later**; see [LICENSE](LICENSE). Anki is copyright Ankitects Pty Ltd and contributors; see the upstream [license notice](https://github.com/ankitects/anki/blob/25.09.4/LICENSE) and [contributors](https://github.com/ankitects/anki/blob/25.09.4/CONTRIBUTORS). The pinned [Anki source](https://github.com/ankitects/anki/tree/25.09.4), [FSRS 5.1.0 source](https://crates.io/crates/fsrs/5.1.0) (BSD-3-Clause), patches, dependency lockfiles and build scripts provide the corresponding source. This is a community port, not the official Anki or AnkiWeb service.
 
-Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and bundled component license files. The static site links to these notices in its footer.
+Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and bundled browser component license files. The static site links to these notices in its footer.

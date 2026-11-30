@@ -1,0 +1,42 @@
+diff --git a/ts/routes/graphs/WithGraphData.svelte b/ts/routes/graphs/WithGraphData.svelte
+index 5a9d3e9..79efb8d 100644
+--- a/ts/routes/graphs/WithGraphData.svelte
++++ b/ts/routes/graphs/WithGraphData.svelte
+@@ -20,8 +20,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+-
++
+     const prefsPromise = autoSavingPrefs(
+         () => getGraphPreferences({}),
+-        setGraphPreferences,
+-    );
++        (prefs) => setGraphPreferences(prefs).catch(() => {}),
++    ).catch(() => null);
+-
++
+     let sourceData: GraphsResponse | null = null;
+     let loading = true;
+@@ -29,10 +29,12 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+-
++
+     async function updateSourceData(search: string, days: number): Promise<void> {
+         // ensure the fast-loading preferences come first
+-        await prefsPromise;
+-        loading = true;
+         try {
++            if (!await prefsPromise) return;
++            loading = true;
+             sourceData = await graphs({ search, days });
++        } catch {
++            // The backend adapter displays the error.
+         } finally {
+             loading = false;
+         }
+@@ -48,5 +50,7 @@ graph data, as it gets updated as the user changes options, and we don't want
+ the current graphs to disappear until the new graphs have finished loading.
+ -->
+ {#await prefsPromise then prefs}
+-    <slot {revlogRange} {prefs} {sourceData} {loading} />
++    {#if prefs}
++        <slot {revlogRange} {prefs} {sourceData} {loading} />
++    {/if}
+ {/await}

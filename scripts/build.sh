@@ -22,11 +22,11 @@ if [[ ! -d "$upstream/.git" ]]; then
 fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
 # Reuse the patched checkout and compiled dependencies on subsequent builds.
-if git -C "$upstream" apply --reverse --check "$root/patches/anki-emscripten.patch" 2>/dev/null; then
-  :
-else
-  git -C "$upstream" apply "$root/patches/anki-emscripten.patch"
-fi
+for browser_patch in anki-emscripten anki-svelte-browser; do
+  if ! git -C "$upstream" apply --reverse --check "$root/patches/$browser_patch.patch" 2>/dev/null; then
+    git -C "$upstream" apply "$root/patches/$browser_patch.patch"
+  fi
+done
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
 cp core/{build.rs,Cargo.toml,main.rs} "$bridge/"
@@ -42,6 +42,7 @@ fi
 
 (
   cd "$upstream"
+  export STRINGS_TS="$generated/ftl.ts"
   export PROTOC_BINARY="$(command -v protoc)"
   export CC_wasm32_unknown_emscripten=emcc AR_wasm32_unknown_emscripten=emar
   export LIBSQLITE3_FLAGS="-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
@@ -61,16 +62,18 @@ fi
     '-C' 'link-arg=-sEXPORTED_RUNTIME_METHODS=["FS","IDBFS","HEAPU8"]'
 )
 product="$upstream/target/$target/release"
-cp "$product/web-anki-core.js" dist/core.mjs
-cp "$product/web_anki_core.wasm" dist/
 cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
+cp "$upstream/ts/lib/generated/ftl-helpers.ts" "$generated/"
 cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
   --plugin=protoc-gen-es="$root/node_modules/.bin/protoc-gen-es" \
   --es_out="$generated" --es_opt=target=ts "$upstream"/proto/anki/*.proto
-node_modules/.bin/esbuild web/app.ts web/core-worker.ts --bundle --format=esm \
+node_modules/.bin/vite build --config web/vite.config.mjs
+cp "$product/web-anki-core.js" dist/core.mjs
+cp "$product/web_anki_core.wasm" dist/
+node_modules/.bin/esbuild web/core-worker.ts --bundle --format=esm \
   --target=es2022 --outdir=dist --external:./core.mjs --minify
-cp web/{index.html,style.css} LICENSE dist/
+cp LICENSE dist/
 cp fixtures/sample.apkg dist/
 (
   cd "$bridge"
@@ -92,5 +95,6 @@ test -s "$cache/wasm-licenses.txt"
   cat "$emscripten_dir/LICENSE" "$emscripten_dir/AUTHORS"
   printf '\n'
   cat "$cache/wasm-licenses.txt"
+  cat "$cache/web-licenses.txt"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/

@@ -1,0 +1,72 @@
+import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+
+test("routes upstream screens and adapts chart searches to a browser dialog", async ({ page }, testInfo) => {
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => errors.push(error));
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Card Info", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Card Info", exact: true })).toBeFocused();
+    await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Sample · Geography", exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("card-info.png") });
+
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Statistics", exact: true })).toHaveAttribute("aria-current", "page");
+    const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
+    await expect(counts).toBeVisible();
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await expect(page.locator("html")).toHaveClass(/night-mode/);
+    await expect(counts).toHaveClass(/dark/);
+    await page.screenshot({ path: testInfo.outputPath("statistics-dark.png") });
+
+    await counts.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Matching cards" });
+    await expect(dialog.getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath("chart-search-dialog.png") });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(counts.getByRole("button", { name: "New", exact: true })).toBeFocused();
+
+    await page.goBack();
+    await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark");
+    await expect(page.getByText("Card ID", { exact: true })).toBeVisible({ timeout: 30_000 });
+    expect(errors).toEqual([]);
+});
+
+test("supports study shortcuts without dispatching them from shell controls", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
+    await page.getByRole("heading", { name: "Sample · Geography" }).focus();
+    await page.keyboard.press("Space");
+    await expect(page.frameLocator('iframe[title="Study card"]').getByText("Tokyo")).toBeVisible();
+    await page.getByRole("combobox", { name: "Theme" }).focus();
+    await page.keyboard.press("4");
+    await expect(page.getByRole("button", { name: /^Easy/ })).toBeEnabled();
+    await page.getByRole("heading", { name: "Sample · Geography" }).focus();
+    await page.keyboard.press("4");
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+});
+
+test.describe("right-to-left locale", () => {
+    test.use({ locale: "ar" });
+
+    test("uses the browser locale to load upstream Fluent and direction", async ({ page }, testInfo) => {
+        await page.goto("./#stats");
+        await expect(page.locator("html")).toHaveAttribute("lang", /^ar/, { timeout: 30_000 });
+        await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+        await expect(page.locator(".graphs-container svg").first()).toBeVisible();
+        await expect(page.locator("#screen-title")).toHaveText(/\p{Script=Arabic}/u);
+        await page.screenshot({ path: testInfo.outputPath("statistics-rtl.png") });
+    });
+});
