@@ -26,11 +26,11 @@ test("pastes and records media into a note, then checks missing and unused media
         const data = new DataTransfer();
         data.items.add(new File([
             '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="blue"/></svg>',
-        ], "pasted.svg", { type: "image/svg+xml" }));
+        ], "pasted 日本語 & art.svg", { type: "image/svg+xml" }));
         input.setSelectionRange(input.value.length, input.value.length);
         input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     });
-    await expect(editor.getByRole("status")).toContainText("Attached pasted.svg");
+    await expect(editor.getByRole("status")).toContainText("Attached pasted 日本語 & art.svg");
     await editor.getByRole("button", { name: "Record audio" }).first().click();
     await expect(editor.getByRole("status")).toHaveText("Recording from the microphone…");
     await page.screenshot({ path: testInfo.outputPath("h2-recording.png") });
@@ -43,6 +43,11 @@ test("pastes and records media into a note, then checks missing and unused media
     await expect(editor).not.toBeVisible();
     await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 24);
     await expect(card.locator("audio")).toHaveAttribute("src", /^data:audio\//);
+    const check = page.getByRole("dialog", { name: "Media check" });
+    await page.getByRole("button", { name: "Check media" }).click();
+    await expect(check.locator("pre")).toContainText("Unused files: 0");
+    await expect(check.locator("pre")).toContainText("Missing files: 0");
+    await check.getByRole("button", { name: "Close media check" }).click();
 
     await page.getByRole("link", { name: "Edit note" }).click();
     await field.fill('Missing image <img src="not-present.png">');
@@ -50,14 +55,13 @@ test("pastes and records media into a note, then checks missing and unused media
     await expect(editor.getByRole("status")).toHaveText("Changes saved.");
     await page.getByRole("link", { name: "Study" }).click();
     await page.getByRole("button", { name: "Check media" }).click();
-    const check = page.getByRole("dialog", { name: "Media check" });
     await expect(check.locator("pre")).toContainText("not-present.png");
-    await expect(check.locator("pre")).toContainText("pasted.svg");
+    await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
     await page.screenshot({ path: testInfo.outputPath("h2-media-check.png") });
     await check.getByRole("button", { name: "Move unused files to trash" }).click();
     await expect(check.getByRole("button", { name: "Restore trash" })).toBeVisible();
     await check.getByRole("button", { name: "Restore trash" }).click();
-    await expect(check.locator("pre")).toContainText("pasted.svg");
+    await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
 });
 
 test("keeps a pasted draft when quota is low and saves it after space is freed", async ({ page }, testInfo) => {

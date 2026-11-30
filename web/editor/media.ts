@@ -4,7 +4,9 @@ import { button, readOnly } from "./ui";
 
 function mediaMarkup(name: string, type: string): string {
     if (!type.startsWith("image/")) return `[sound:${name}]`;
-    return `<img src="${encodeURIComponent(name)}">`;
+    const image = document.createElement("img");
+    image.setAttribute("src", name);
+    return image.outerHTML;
 }
 
 function audioExtension(type: string): string {
