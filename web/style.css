@@ -254,7 +254,8 @@ dialog h2 { margin-top: 0; }
 #dialog-fields p { font-size: .9rem; color: var(--muted); margin: 0; }
 fieldset { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
 legend { font-weight: 650; }
-input:not([type="checkbox"]), select { color: var(--ink); background: #fff; border: 1px solid #aebcd1; border-radius: 6px; padding: 7px 8px; min-width: 0; }
+input:not([type="checkbox"]), select { border: 1px solid #aebcd1; border-radius: 6px; padding: 7px 8px; min-width: 0; }
+input:not([type="checkbox"]), select, textarea { color: var(--ink); background: var(--surface); }
 #dialog-error { color: #8a251b; white-space: pre-wrap; overflow-wrap: anywhere; }
 footer { text-align: center; color: var(--muted); font-size: .8rem; margin: 24px 12px; }
 

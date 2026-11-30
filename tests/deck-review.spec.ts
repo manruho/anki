@@ -28,10 +28,15 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await sidebar.getByRole("button", { name: "Expand Languages" }).click();
     await expect(sidebar.getByRole("button", { name: "Japanese" })).toBeVisible();
 
+    const theme = page.getByRole("combobox", { name: "Theme" });
+    await theme.selectOption("dark");
     await page.getByRole("button", { name: "Create deck", exact: true }).click();
     const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Deck name")).toHaveCSS("color", "rgb(227, 234, 251)");
+    await expect(dialog.getByLabel("Deck name")).toHaveCSS("background-color", "rgb(28, 38, 57)");
     await dialog.getByLabel("Deck name").fill("Languages::Study project");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await theme.selectOption("system");
     await sidebar.getByRole("button", { name: "Study project" }).click();
     await page.getByRole("button", { name: "Rename deck" }).click();
     await dialog.getByLabel("Deck name").fill("Languages::Travel");
@@ -101,12 +106,15 @@ test("opens an overview before reviewing, shows intervals, and undoes a keyboard
 
 test("renders markup-like characters as text in an exact typed answer", async ({ page }) => {
     await importDecks(page);
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
     await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const frame = page.frameLocator('iframe[title="Study card"]');
     await expect(frame.getByText("Type the example markup.")).toBeVisible();
     const answer = "<b>Markup</b> & text";
     const input = page.getByRole("textbox", { name: "Type your answer" });
+    await expect(input).toHaveCSS("color", "rgb(227, 234, 251)");
+    await expect(input).toHaveCSS("background-color", "rgb(28, 38, 57)");
     await input.fill(answer);
     await input.press("Enter");
     await expect(frame.locator("#typeans .typeGood")).toHaveText(answer);
