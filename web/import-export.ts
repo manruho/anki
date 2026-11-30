@@ -628,6 +628,11 @@ export function initImportExportUI(host: ImportExportHost): {
                 const savedUpdatedTags = [...metadata.updatedTags];
                 const savedDupe = metadata.dupeResolution;
                 const savedScope = metadata.matchScope;
+                const savedTagsColumn = metadata.tagsColumn;
+                const savedFieldColumns = metadata.notetype.case === "globalNotetype"
+                    ? [...metadata.notetype.value.fieldColumns]
+                    : null;
+                const preserveMapping = overrides.delimiter === undefined && overrides.notetypeId === undefined;
                 const currentDeckId = metadata.deck.case === "deckId" ? metadata.deck.value : undefined;
                 const currentNotetypeId = overrides.notetypeId
                     ?? (metadata.notetype.case === "globalNotetype" ? metadata.notetype.value.id : undefined);
@@ -643,6 +648,16 @@ export function initImportExportUI(host: ImportExportHost): {
                 refreshed.updatedTags = savedUpdatedTags;
                 refreshed.dupeResolution = savedDupe;
                 refreshed.matchScope = savedScope;
+                if (preserveMapping) {
+                    refreshed.tagsColumn = savedTagsColumn;
+                    if (
+                        savedFieldColumns
+                        && refreshed.notetype.case === "globalNotetype"
+                        && refreshed.notetype.value.fieldColumns.length === savedFieldColumns.length
+                    ) {
+                        refreshed.notetype.value.fieldColumns = savedFieldColumns;
+                    }
+                }
                 metadata = refreshed;
                 fieldNames = await loadFieldNames(metadata);
                 renderCsvForm();
