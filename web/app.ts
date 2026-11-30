@@ -318,13 +318,18 @@ function route(): void {
 void run(async () => {
     try {
         await openCollection();
-        ready = true;
-        await refreshDecks();
-        await nextCard();
-        window.addEventListener("hashchange", route);
-        route();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
+        throw error;
+    }
+    ready = true;
+    window.addEventListener("hashchange", route);
+    route();
+    try {
+        await refreshDecks();
+        await nextCard();
+    } catch (error) {
+        showEmpty("Study card unavailable", "You can still add or edit notes and manage note types.");
         throw error;
     }
 });

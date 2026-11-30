@@ -91,6 +91,7 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
     const front = page.getByLabel("Front", { exact: true });
     const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
     await expect(front).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
     await file.setInputFiles(sample);
     await expect(deck.getByRole("option", { name: "Sample · Geography" })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
@@ -125,6 +126,35 @@ test("carries Add-note fields by position and restores fields hidden by a shorte
     await expect(page.getByLabel("Back", { exact: true })).toHaveValue("Updated second field");
     await expect(reverse).toHaveValue("Third field");
     await expect(page.getByLabel("Tags", { exact: true })).toHaveValue("draft");
+});
+
+test("opens editing routes when the first card cannot render on startup", async ({ page }) => {
+    await page.addInitScript(() => {
+        if (!sessionStorage.getItem("mock-render-error")) return;
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, transfer) {
+            if (message.action === "rpc" && message.method === "renderExistingCard") {
+                queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
+                    data: { id: message.id, error: "Could not render this card." },
+                })));
+            } else {
+                Reflect.apply(post, this, [message, transfer]);
+            }
+        };
+    });
+    await page.goto("./#add-note");
+    await page.getByLabel("Front", { exact: true }).fill("Test card", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem("mock-render-error", "1"));
+    await page.goto("./#study");
+    await page.reload();
+    await expect(page.getByRole("alert")).toHaveText("Could not render this card.", { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Study card unavailable" })).toBeVisible();
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await expect(page.getByLabel("Front", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await expect(page.getByLabel("Note type name", { exact: true })).toBeVisible();
 });
 
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
