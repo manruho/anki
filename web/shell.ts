@@ -1,7 +1,7 @@
 import { cardStats, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, statisticsTitle,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, qtMiscBrowse, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
@@ -110,6 +110,18 @@ function showScreenError(error: unknown): void {
     screenError.hidden = false;
 }
 
+function showStaleDeckOptions(route: Route): void {
+    screenError.replaceChildren(
+        document.createTextNode("The collection changed while Deck options was open. Reload before saving. "),
+        Object.assign(document.createElement("button"), {
+            type: "button",
+            textContent: "Reload",
+            onclick: () => void renderRoute(route, false),
+        }),
+    );
+    screenError.hidden = false;
+}
+
 function showDialog(title: string, body: string): void {
     dialogTitle.textContent = title;
     dialogBody.textContent = body;
@@ -185,7 +197,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse"
+        : route?.page === "browse" ? browseLink.textContent
         : route?.page === "card-info" ? "Card info"
         : route?.page === "image-occlusion" ? "Image Occlusion"
         : route?.page === "deck-options" ? "Deck options"
@@ -215,6 +227,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
                     screenStatus.textContent = busy ? actionsProcessing() : "";
                 },
                 onError: showScreenError,
+                onStale: () => showStaleDeckOptions(route),
                 async onSaved() {
                     collectionDidChange("deck-options");
                     if (request === navigation) await renderRoute(route, false, true);
@@ -232,6 +245,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
             return;
         }
         if (route.page === "browse") {
+            screenTitle.textContent = qtMiscBrowse();
             const { default: Browser } = await import("./browser/Browser.svelte");
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
@@ -327,8 +341,22 @@ export function startShell({ canLeave, onRoute }: {
             event.returnValue = "";
         }
     });
-    collectionChanges.addEventListener("change", () => {
-        if (activeHash === "#stats") void renderRoute({ page: "stats" }, false);
+    collectionChanges.addEventListener("change", (event) => {
+        const detail = (event as CustomEvent<CollectionChange>).detail;
+        const current = readRoute();
+        if (current?.page === "stats" || current?.page === "card-info") {
+            void renderRoute(current, false);
+        } else if (detail === "import" && current?.page === "deck-options") {
+            const dirty = deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges()
+                || (focusedDeckInput && focusedDeckInput.element === document.activeElement
+                    && focusedDeckInput.value !== focusedDeckInput.element.value));
+            if (dirty && deckOptions) {
+                deckOptions.state.stale = true;
+                showStaleDeckOptions(current);
+            } else {
+                void renderRoute(current, false);
+            }
+        }
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
@@ -337,6 +365,7 @@ export function startShell({ canLeave, onRoute }: {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
         ioLink.textContent = notetypesImageOcclusionName();
+        browseLink.textContent = qtMiscBrowse();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();

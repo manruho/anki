@@ -32,6 +32,15 @@ async function openDialog(page: Page, menu: "Actions" | "Tools", name: string) {
     return dialog;
 }
 
+async function selectSampleCardInBrowse(page: Page) {
+    await page.goto("./");
+    await expect(page.locator("#import")).toBeEnabled();
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.locator("#browse-link").click();
+    await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
+}
+
 test("searches, changes columns and modes, previews safely, and reports empty or invalid queries", async ({ page }, testInfo) => {
     await importFixtures(page);
     const results = page.getByRole("region", { name: "Search results" });
@@ -39,7 +48,7 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await expect(results.locator("tbody tr")).toHaveCount(1);
     await expect(page.getByRole("searchbox")).toHaveValue(/deck:.*Sample · Geography/);
     await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
-    const frame = page.locator('iframe[title="Card preview"]');
+    const frame = page.locator('iframe[title="Preview"]');
     await expect(frame).toHaveAttribute("sandbox", "");
     const preview = frame.contentFrame();
     await expect(preview.getByText("What is the capital of Japan?")).toBeVisible();
@@ -80,8 +89,9 @@ test("searches, changes columns and modes, previews safely, and reports empty or
 
     await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
     const replace = await openDialog(page, "Actions", "Find and Replace");
-    await replace.getByRole("textbox", { name: "Find", exact: true }).fill("Japan");
-    await replace.getByRole("textbox", { name: "Replace with" }).fill("$10");
+    await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("japan");
+    await expect(replace.getByRole("checkbox", { name: "Ignore case" })).toBeChecked();
+    await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("$10");
     await replace.getByRole("button", { name: "Apply" }).click();
     await expect(results.getByRole("button", { name: "What is the capital of $10?" })).toBeVisible();
     await page.getByText("Columns", { exact: true }).click();
@@ -103,7 +113,7 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await first.focus();
     await first.press("Enter");
     await first.press("Shift+ArrowDown");
-    await expect(results.getByRole("checkbox", { name: "Select all results" })).toBeChecked();
+    await expect(results.getByRole("checkbox", { name: "Select All", exact: true })).toBeChecked();
     const last = results.locator("tbody input").last();
     await last.click({ modifiers: ["Shift"] });
     await expect(first).toBeChecked();
@@ -115,10 +125,10 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await flag.getByRole("button", { name: "Apply" }).click();
     await expect(results.getByText("Set Flag completed.")).toBeVisible();
 
-    const tags = await openDialog(page, "Actions", "Add Tags");
+    const tags = await openDialog(page, "Actions", "Add Tags...");
     await tags.getByRole("textbox", { name: "Tags" }).fill("browser_test");
     await tags.getByRole("button", { name: "Apply" }).click();
-    await expect(results.getByText("Add Tags completed.")).toBeVisible();
+    await expect(results.getByText("Add Tags... completed.")).toBeVisible();
     const suspend = await openDialog(page, "Actions", "Suspend Card");
     await suspend.getByRole("button", { name: "Apply" }).click();
     await expect(results.getByText("Suspend Card completed.")).toBeVisible();
@@ -136,7 +146,7 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await expect(mediaReport.locator(".report")).toContainText(/missing|unused/i);
     await mediaReport.getByRole("button", { name: "Close" }).click();
     const empty = await openDialog(page, "Tools", "Empty Cards");
-    await expect(empty.getByText("No empty cards found.")).toBeVisible();
+    await expect(empty.getByText("No empty cards.", { exact: true })).toBeVisible();
     await empty.getByRole("button", { name: "Close" }).click();
     const duplicates = await openDialog(page, "Tools", "Find Duplicates");
     await duplicates.getByRole("button", { name: "Search" }).click();
@@ -171,8 +181,8 @@ test("retries only persistence when a bulk edit has already run", async ({ page,
     const results = page.getByRole("region", { name: "Search results" });
     await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
     const replace = await openDialog(page, "Actions", "Find and Replace");
-    await replace.getByRole("textbox", { name: "Find", exact: true }).fill("Japan");
-    await replace.getByRole("textbox", { name: "Replace with" }).fill("Japan!");
+    await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("Japan");
+    await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("Japan!");
     await replace.getByRole("button", { name: "Apply" }).click();
     await expect(replace.getByRole("alert")).toContainText("Could not save the collection");
     await replace.getByRole("button", { name: "Retry save" }).click();
@@ -210,3 +220,76 @@ test("repositions only when the selection contains new cards", async ({ page }) 
     await reposition.getByRole("button", { name: "Apply" }).click();
     await expect(due).toContainText(/New.*25/);
 });
+
+test.describe("Afrikaans Browse", () => {
+    test.use({ locale: "af-ZA" });
+
+    test("renders Find and Replace labels without bold markers", async ({ page }) => {
+        await selectSampleCardInBrowse(page);
+        const dialog = await openDialog(page, "Actions", "Vind en vervang");
+        await expect(dialog.getByRole("textbox", { name: "Vind:", exact: true })).toBeVisible();
+        await expect(dialog.getByRole("textbox", { name: "Vervang met:", exact: true })).toBeVisible();
+    });
+});
+
+test.describe("German Browse", () => {
+    test.use({ locale: "de-DE" });
+
+    test("uses Anki translations for the deep link, sidebar and maintenance menu", async ({ page }) => {
+        await page.goto("./#browse");
+        await expect(page.getByRole("link", { name: "Kartenverwaltung", exact: true })).toHaveAttribute("aria-current", "page");
+        await expect(page.getByRole("heading", { name: "Kartenverwaltung", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Lernen", exact: true })).toBeVisible();
+        await page.getByText("Extras", { exact: true }).click();
+        await expect(page.getByRole("button", { name: "Datenbank überprüfen", exact: true })).toBeVisible();
+    });
+
+    test("describes the due-date input with localized examples", async ({ page }) => {
+        await selectSampleCardInBrowse(page);
+        const dialog = await openDialog(page, "Actions", "Fälligkeitsdatum setzen");
+        await expect(dialog.getByRole("textbox")).toHaveAccessibleDescription(/Heute fällig\..*Zufälliger Wert zwischen 3 und 7/);
+    });
+});
+
+test.describe("Finnish Browse", () => {
+    test.use({ locale: "fi-FI" });
+
+    for (const range of ["3–7", "3—7"]) {
+        test(`sets a due date within the range ${range}`, async ({ page }) => {
+            await selectSampleCardInBrowse(page);
+            const card = page.getByRole("button", { name: "What is the capital of Japan?", exact: true });
+            const searchbox = page.getByRole("searchbox");
+            await searchbox.fill("is:new");
+            await searchbox.press("Enter");
+            await expect(searchbox).toBeEnabled();
+            await card.click();
+
+            const dialog = await openDialog(page, "Actions", "Aseta eräpäivä");
+            const days = dialog.getByRole("textbox");
+            await expect(days).toHaveAccessibleDescription(/3–7 = valitaan satunnaisesti/);
+            await days.fill(range);
+            await dialog.getByRole("button", { name: "Apply" }).click();
+            await expect(dialog).toBeHidden();
+            await expect(card).toHaveCount(0);
+
+            await searchbox.fill("is:review prop:due>=3 prop:due<=7");
+            await searchbox.press("Enter");
+            await expect(card).toBeVisible();
+        });
+    }
+});
+
+for (const [locale, group, labels] of [
+    ["de-DE", "Kartenstatus", ["Neu", "Lernen", "Wiederholen", "Ausgeschlossen", "Aufgeschoben"]],
+    ["sv-SE", "Kortstatus", ["Nya", "Inlärning", "Repetera", "Låst", "Dold"]],
+] as const) {
+    test.describe(`Browse card states (${locale})`, () => {
+        test.use({ locale });
+
+        test("shows distinct labels for all five states", async ({ page }) => {
+            await page.goto("./#browse");
+            const states = page.locator("aside details").filter({ has: page.getByText(group, { exact: true }) });
+            await expect(states.getByRole("button")).toHaveText([...labels]);
+        });
+    });
+}

@@ -38,6 +38,7 @@ export function trackDeckOptionsModals(container: HTMLElement): () => Promise<vo
 interface DeckOptionsHost {
     onBusy(busy: boolean): void;
     onError(error: unknown): void;
+    onStale(): void;
     onSaved(): Promise<void>;
 }
 
@@ -47,6 +48,7 @@ export async function loadDeckOptions(id: bigint, host: DeckOptionsHost) {
     class BrowserDeckOptionsState extends DeckOptionsState {
         override readonly canPollProgress = false;
         busy = false;
+        stale = false;
 
         override async runWithProgress(operation: () => Promise<void>): Promise<void> {
             if (this.busy) return;
@@ -63,6 +65,10 @@ export async function loadDeckOptions(id: bigint, host: DeckOptionsHost) {
         }
 
         override async save(mode: UpdateDeckConfigsMode): Promise<void> {
+            if (this.stale) {
+                host.onStale();
+                return;
+            }
             await this.runWithProgress(async () => {
                 await super.save(mode);
                 await host.onSaved();

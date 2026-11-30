@@ -1,0 +1,12 @@
+diff --git a/core/sv-SE/scheduling.ftl b/core/sv-SE/scheduling.ftl
+--- a/core/sv-SE/scheduling.ftl
++++ b/core/sv-SE/scheduling.ftl
+@@ -121,7 +121,7 @@
+ scheduling-interval-modifier = Intervallfaktor
+ scheduling-lapses = Bortglömningar
+ scheduling-lapses2 = bortglömningar
+-scheduling-learning = Nya
++scheduling-learning = Inlärning
+ scheduling-leech-action = Åtgärd för energislukare
+ scheduling-leech-threshold = Tröskelvärde för energislukare
+ scheduling-maximum-interval = Största intervall
