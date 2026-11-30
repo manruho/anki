@@ -206,7 +206,7 @@ test("supports service worker updates and rollback without losing collection dat
         await page.screenshot({ path: testInfo.outputPath("storage-rollback.png") });
 
         // Trigger rollback and verify v1 is restored while the imported deck stays intact.
-        await rollbackBtn.click();
+        await Promise.all([page.waitForEvent("load"), rollbackBtn.click()]);
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("button", { name: "Offline & storage" }).click();
         await expect(versionEl).toHaveText(`v${v1} (rolled back from ${v2})`, { timeout: 15_000 });
@@ -216,7 +216,7 @@ test("supports service worker updates and rollback without losing collection dat
         await expect(reapplyBtn).toBeVisible();
         await page.getByRole("button", { name: "Check for updates" }).click();
         await expect(page.locator("#storage-feedback")).toContainText(`v${v2}`);
-        await reapplyBtn.click();
+        await Promise.all([page.waitForEvent("load"), reapplyBtn.click()]);
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("button", { name: "Offline & storage" }).click();
         await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
