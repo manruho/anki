@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const fixture = fileURLToPath(new URL("./media-template.apkg", import.meta.url));
+const video = fileURLToPath(new URL("./hidden-video.webm", import.meta.url));
 
 test("renders an imported template, plays its local audio and retains media after reload", async ({ page }, testInfo) => {
     await page.goto("./");
@@ -104,4 +105,45 @@ test("autoplays and replays hidden sound tags without adding inline controls, an
     await logged(true);
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect.poll(() => logged()).toEqual([...question, answer]);
+});
+
+test("plays a hidden video in an overlay without showing an inline player", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.getByRole("link", { name: "Edit note" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
+    const sound = editor.getByLabel("Sound", { exact: true });
+    await sound.fill("");
+    await sound.evaluate((input) => {
+        const file = document.createElement("input");
+        file.type = "file";
+        file.hidden = true;
+        file.id = "video-paste-fixture";
+        file.onchange = () => {
+            const data = new DataTransfer();
+            data.items.add(file.files![0]);
+            input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        };
+        document.body.append(file);
+    });
+    await page.locator("#video-paste-fixture").setInputFiles(video);
+    await sound.fill(`<span hidden>${await sound.inputValue()}</span>`);
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study" }).click();
+    const card = page.frameLocator("#card-content");
+    await expect(card.getByRole("heading", { name: "The Pythagorean theorem" })).toBeVisible();
+    await expect(card.locator("video:visible")).toHaveCount(0);
+    const overlay = page.getByRole("dialog", { name: "Card video" });
+    await expect(overlay).toBeVisible();
+    const player = overlay.locator("video");
+    await expect(player).toHaveJSProperty("videoWidth", 64);
+    await expect.poll(() => player.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0);
+    await expect(overlay).toBeHidden();
+    await page.getByRole("button", { name: "Replay audio" }).click();
+    await expect(overlay).toBeVisible();
+    await overlay.getByRole("button", { name: "Close video" }).click();
+    await expect(overlay).toBeHidden();
 });

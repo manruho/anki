@@ -16,7 +16,7 @@ export function createReviewerAudio() {
                 if (signal.aborted) break;
                 const started = await (("speech" in entry)
                     ? speak(entry.speech, signal)
-                    : playFile(entry.url, signal));
+                    : playFile(entry, signal));
                 if (!started) break;
             }
         })();
@@ -25,21 +25,45 @@ export function createReviewerAudio() {
     return { play, stop };
 }
 
-function playFile(url: string, signal: AbortSignal): Promise<boolean> {
+function playFile(entry: Extract<Playback, { url: string }>, signal: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
-        const audio = new Audio(url);
+        const video = entry.type.startsWith("video/") ? document.createElement("video") : undefined;
+        const player = video ?? new Audio(entry.url);
+        const overlay = video ? document.createElement("dialog") : undefined;
+        if (video && overlay) {
+            video.src = entry.url;
+            video.controls = true;
+            overlay.className = "modal reviewer-video";
+            overlay.setAttribute("aria-label", "Card video");
+            const close = document.createElement("button");
+            close.type = "button";
+            close.textContent = "Close video";
+            close.onclick = () => finish(true);
+            overlay.oncancel = (event) => {
+                event.preventDefault();
+                finish(true);
+            };
+            overlay.append(video, close);
+            document.body.append(overlay);
+            overlay.showModal();
+        }
         function finish(advance: boolean) {
             signal.removeEventListener("abort", cancel);
-            audio.onended = audio.onerror = null;
+            player.onended = player.onerror = null;
+            if (overlay) {
+                player.pause();
+                overlay.close();
+                overlay.remove();
+            }
             resolve(advance);
         }
         function cancel() {
-            audio.pause();
+            if (!overlay) player.pause();
             finish(false);
         }
         signal.addEventListener("abort", cancel, { once: true });
-        audio.onended = audio.onerror = () => finish(true);
-        void audio.play().catch((error: DOMException) => finish(error.name !== "NotAllowedError"));
+        player.onended = player.onerror = () => finish(true);
+        void player.play().catch((error: DOMException) => finish(error.name !== "NotAllowedError"));
     });
 }
 
