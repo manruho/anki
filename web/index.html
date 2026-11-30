@@ -49,6 +49,12 @@
     </div>
   </div>
   <main>
+    <nav class="app-nav" aria-label="Collection">
+      <a href="#study" aria-current="page">Study</a>
+      <a href="#add-note">Add note</a>
+      <a href="#note-types">Note types</a>
+    </nav>
+    <div id="error" role="alert" hidden></div>
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
       <div id="decks"></div>
@@ -65,7 +71,6 @@
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
       </header>
-      <div id="error" role="alert" hidden></div>
       <div class="card">
         <div id="empty" role="status">
           <div class="empty-mark" aria-hidden="true">✧</div>
@@ -77,9 +82,11 @@
       <div class="study-actions">
         <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
         <div id="ratings" hidden></div>
+        <a id="edit-note" href="#add-note" hidden>Edit note</a>
       </div>
       <p id="notice" role="status" aria-live="polite"></p>
     </section>
+    <section id="workspace" class="study editing" aria-label="Collection editor" hidden></section>
   </main>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
 

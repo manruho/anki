@@ -182,9 +182,10 @@ function renderCardMath(content: HTMLElement): void {
 }
 
 async function frameSource(
-    text: string, { css, latexSvg }: RenderCardResponse,
+    { questionNodes, answerNodes, css, latexSvg }: RenderCardResponse,
     ordinal: number, questionSide: boolean, resolveMedia: ResolveMedia,
 ): Promise<string> {
+    const text = renderNodes(questionSide ? questionNodes : answerNodes);
     const side = await extractAvTags({ text, questionSide }, readOnly);
     const latex = await extractLatex({ text: side.text, svg: latexSvg }, readOnly);
     const template = document.createElement("template");
@@ -207,7 +208,11 @@ async function frameSource(
 export async function renderCardContent(card: RenderCardResponse, ordinal: number): Promise<[string, string]> {
     const resolveMedia = createMediaResolver();
     return Promise.all([
-        frameSource(renderNodes(card.questionNodes), card, ordinal, true, resolveMedia),
-        frameSource(renderNodes(card.answerNodes), card, ordinal, false, resolveMedia),
+        frameSource(card, ordinal, true, resolveMedia),
+        frameSource(card, ordinal, false, resolveMedia),
     ]);
+}
+
+export function renderCardSide(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string> {
+    return frameSource(card, ordinal, questionSide, createMediaResolver());
 }
