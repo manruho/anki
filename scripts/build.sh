@@ -21,11 +21,10 @@ if [[ ! -d "$upstream/.git" ]]; then
     https://github.com/ankitects/anki.git "$upstream"
 fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
-# Reuse the patched checkout and compiled dependencies on subsequent builds.
+# Refresh the tracked sources without discarding the cached bridge and build artifacts.
+git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
 for browser_patch in anki-emscripten anki-svelte-browser; do
-  if ! git -C "$upstream" apply --reverse --check "$root/patches/$browser_patch.patch" 2>/dev/null; then
-    git -C "$upstream" apply "$root/patches/$browser_patch.patch"
-  fi
+  git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
