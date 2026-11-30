@@ -180,6 +180,7 @@ async function startReview(): Promise<void> {
     byId("phase").textContent = "REVIEWER";
     byId("summary").hidden = true;
     byId("deck-actions").replaceChildren();
+    study.focus({ preventScroll: true });
     await reviewer.next();
 }
 
@@ -232,6 +233,7 @@ packageInput.onchange = () => {
         await importPackage(file);
         pwa.acknowledgeCollection();
         await changed(`Imported ${file.name}`, "home");
+        study.focus({ preventScroll: true });
     });
 };
 
