@@ -157,6 +157,17 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await context.close();
 });
 
+test("defaults APKG scheduling to on despite a legacy saved off value", async ({ page }) => {
+    await waitForReady(page);
+    await page.locator("#import-scheduling").uncheck();
+    await page.locator("#package").setInputFiles(sampleApkg);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.reload();
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(cardContentApkg);
+    await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
+});
+
 test("remembers an APKG scheduling opt-out when selecting another package after reload", async ({ page }) => {
     await waitForReady(page);
     await page.click("#open-import");

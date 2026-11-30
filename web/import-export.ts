@@ -10,6 +10,7 @@ import {
     getNotetypeNames,
     importAnkiPackage,
     importCsv,
+    setConfigJson,
 } from "../.build/generated/backend";
 import {
     CsvMetadata,
@@ -39,6 +40,7 @@ import {
 } from "../.build/generated/post";
 
 const readOnly = { persist: false };
+const apkgSchedulingPreferenceKey = "ankiWebApkgSchedulingV1";
 
 const updateConditionLabels: Array<[ImportAnkiPackageUpdateCondition, string]> = [
     [ImportAnkiPackageUpdateCondition.IF_NEWER, "If newer"],
@@ -326,7 +328,7 @@ export function initImportExportUI(host: ImportExportHost): {
         ]);
         const config = JSON.parse(new TextDecoder().decode(json));
         const options = new ImportAnkiPackageOptions({
-            withScheduling: "withScheduling" in config ? presets.withScheduling : true,
+            withScheduling: config[apkgSchedulingPreferenceKey] !== false,
             withDeckConfigs: presets.withDeckConfigs,
             mergeNotetypes: presets.mergeNotetypes,
             updateNotes: presets.updateNotes,
@@ -335,6 +337,8 @@ export function initImportExportUI(host: ImportExportHost): {
 
         const heading = el("h3", { textContent: `Anki package: ${file.name} (${formatBytes(file.size)})` });
         const withScheduling = checkboxRow("apkg-with-scheduling", "Include scheduling / review progress", options.withScheduling);
+        let schedulingChanged = false;
+        withScheduling.input.onchange = () => { schedulingChanged = true; };
         const withDeckConfigs = checkboxRow("apkg-with-deck-configs", "Include deck presets", options.withDeckConfigs);
         const mergeNotetypes = checkboxRow("apkg-merge-notetypes", "Merge note types", options.mergeNotetypes);
         const updateNotes = selectRow(
@@ -363,6 +367,14 @@ export function initImportExportUI(host: ImportExportHost): {
         );
 
         submit.onclick = () => void runModal(async () => {
+            const includeScheduling = withScheduling.input.checked;
+            if (schedulingChanged) {
+                await setConfigJson({
+                    key: apkgSchedulingPreferenceKey,
+                    valueJson: new TextEncoder().encode(JSON.stringify(includeScheduling)),
+                    undoable: false,
+                });
+            }
             const path = await stageTempFile(file);
             stagedPath = path;
             let response: ImportResponse;
@@ -370,7 +382,7 @@ export function initImportExportUI(host: ImportExportHost): {
                 response = await importAnkiPackage({
                     packagePath: path,
                     options: {
-                        withScheduling: withScheduling.input.checked,
+                        withScheduling: includeScheduling,
                         withDeckConfigs: withDeckConfigs.input.checked,
                         mergeNotetypes: mergeNotetypes.input.checked,
                         updateNotes: Number(updateNotes.select.value) as ImportAnkiPackageUpdateCondition,
