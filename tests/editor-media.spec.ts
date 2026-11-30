@@ -29,7 +29,7 @@ async function insertImage(field: Locator, kind: "paste" | "drop", color: string
         drawing.fillText(text, 120, 58);
         const image = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/png"));
         const transfer = new DataTransfer();
-        transfer.items.add(new File([image], "image[&].png", { type: image.type }));
+        transfer.items.add(new File([image], `image[&] <"' sample.png`, { type: image.type }));
         input.dispatchEvent(kind === "paste"
             ? new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer })
             : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
@@ -64,13 +64,15 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     const back = page.getByLabel("Back", { exact: true });
     await front.fill("Media note ", { timeout: 30_000 });
     await insertImage(front, "paste", "#2456ac", "Pasted image");
-    await expect(front).toHaveValue('Media note <img src="image&amp;.png">');
+    await expect(front).toHaveValue(`Media note <img src="image&amp; ' sample.png">`);
     await insertImage(front, "drop", "#287b55", "Dropped image");
-    await expect(front).toHaveValue(/image&amp;-\w{40}\.png/);
+    await expect(front).toHaveValue(/image&amp; ' sample-\w{40}\.png/);
     const canonical = await front.inputValue();
     expect(canonical).not.toContain("blob:");
     const images = page.locator(".editing-field-images img");
     await expect(images).toHaveCount(2);
+    await expect(images.first()).toHaveAttribute("alt", "image& ' sample.png");
+    await expect(images.last()).toHaveAttribute("alt", /^image& ' sample-[a-f0-9]{40}\.png$/);
     for (const image of await images.all()) {
         await expect(image).toHaveAttribute("src", /^blob:/);
         await expect(image).toHaveJSProperty("naturalWidth", 240);
@@ -97,6 +99,7 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await page.getByRole("link", { name: "Study", exact: true }).click();
     const card = page.frameLocator('[title="Study card"]');
     await expect(card.locator("img")).toHaveCount(2);
+    await expect(card.locator("img").first()).toHaveJSProperty("naturalWidth", 240);
     await expect(card.locator("img").last()).toHaveJSProperty("naturalWidth", 240);
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(card.getByText("Audio answer")).toBeVisible();
@@ -110,6 +113,9 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await expect(preview.locator("img")).toHaveCount(2);
     await expect(preview.locator("img").first()).toHaveJSProperty("naturalWidth", 240);
     await expect(preview.locator("audio")).toHaveJSProperty("duration", 0.5);
+    if (process.env.ANKI_MEDIA_SCREEN_DIR) {
+        await page.locator('[title="Card preview"]').scrollIntoViewIfNeeded();
+    }
     await screenshot(page, "note-type-preview-media.png");
 });
 
