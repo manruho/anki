@@ -308,6 +308,11 @@ test("protects unsaved edits when leaving the note editor or note type manager",
     await keepType;
     await expect(page).toHaveURL(/#note-types$/);
     await expect(name).toHaveValue("Unsaved note type name");
+    const keepTypeInStatistics = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await keepTypeInStatistics;
+    await expect(page).toHaveURL(/#note-types$/);
+    await expect(name).toHaveValue("Unsaved note type name");
     page.once("dialog", (dialog) => dialog.accept());
     await study.click();
     await expect(page).toHaveURL(/#study$/);

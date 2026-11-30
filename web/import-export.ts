@@ -70,6 +70,7 @@ export interface ImportExportHost {
     isReady(): boolean;
     isBusy(): boolean;
     onBusyChange?(busy: boolean): void;
+    withCollection?<T>(action: () => Promise<T>): Promise<T>;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -239,7 +240,7 @@ export function initImportExportUI(host: ImportExportHost): {
         }
         clearMessages();
         try {
-            await action();
+            await (host.withCollection ? host.withCollection(action) : action());
         } catch (error) {
             showError(error);
         } finally {

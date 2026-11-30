@@ -574,3 +574,48 @@ test("keeps tools dialog open on Escape and blocks PWA reload while a dialog imp
 
     await context.close();
 });
+
+test("notifies an open note editor when a backup is restored from collection tools", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await waitForReady(page);
+
+    // 1. Add a note and create a backup capturing its original fields
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByLabel("Front", { exact: true }).fill("Editor Restore Front", { timeout: 20_000 });
+    await page.getByLabel("Back", { exact: true }).fill("Original Restored Back");
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+
+    await page.click("#open-backups");
+    await page.click("#backup-create");
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    const backupName = (await page.locator(".backup-item strong").first().textContent())!;
+    await page.click("#tools-dialog-close");
+
+    // 2. Open the note in the editor and make an unsaved edit
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page.locator("#edit-note")).toBeVisible({ timeout: 20_000 });
+    await page.locator("#edit-note").click();
+    await expect(page.getByLabel("Back", { exact: true })).toHaveValue("Original Restored Back", { timeout: 20_000 });
+    await page.getByLabel("Back", { exact: true }).fill("Stale Unsaved Edit");
+
+    // 3. Restore the backup via collection tools while the editor is open and dirty
+    await page.click("#open-backups");
+    const targetRow = page.locator(".backup-item", { hasText: backupName });
+    await targetRow.locator("button", { hasText: "Restore" }).click();
+    await targetRow.locator("button", { hasText: "Confirm restore" }).click();
+    await expect(page.locator("#tools-dialog-status")).toContainText("Restored collection");
+    await page.click("#tools-dialog-close");
+
+    // 4. The open editor must be marked stale and prevent overwriting the restored note
+    await expect(page.getByText("The collection changed while this form had unsaved edits. Reload the form before saving.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+    // 5. Reloading the editor brings back the restored note content
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Reload form" }).click();
+    await expect(page.getByLabel("Back", { exact: true })).toHaveValue("Original Restored Back", { timeout: 20_000 });
+
+    await context.close();
+});
