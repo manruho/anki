@@ -285,6 +285,21 @@ function nextBackupPath(module: CoreModule): string {
     }
 }
 
+const MAX_LOCAL_BACKUPS = 30;
+
+function pruneOldBackups(module: CoreModule, keepPaths: Set<string>): boolean {
+    const entries = listBackupEntries(module);
+    if (entries.length <= MAX_LOCAL_BACKUPS) return false;
+    let removed = false;
+    for (const entry of entries.slice(MAX_LOCAL_BACKUPS)) {
+        const full = `${backupsDir}/${entry.name}`;
+        if (keepPaths.has(full)) continue;
+        safeUnlink(module, full);
+        removed = true;
+    }
+    return removed;
+}
+
 async function createFullSafetyBackup(module: CoreModule): Promise<void> {
     ensureDir(module, backupsDir);
     ensureDir(module, mediaFolderPath);
@@ -304,6 +319,9 @@ async function createFullSafetyBackup(module: CoreModule): Promise<void> {
         safeUnlink(module, outPath);
         unsaved = false;
         throw error;
+    }
+    if (pruneOldBackups(module, new Set([outPath]))) {
+        await save(module);
     }
 }
 
