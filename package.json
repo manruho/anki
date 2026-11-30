@@ -9,6 +9,10 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "1.10.1",
+    "@firebase/app": "0.16.7",
+    "@firebase/auth": "1.13.11",
+    "@firebase/firestore": "4.20.0",
+    "@firebase/storage": "0.14.6",
     "@floating-ui/dom": "1.6.13",
     "@fluent/bundle": "0.18.0",
     "@jitl/quickjs-wasmfile-release-sync": "0.31.0",
@@ -32,7 +36,8 @@
     "svelte": "5.56.3"
   },
   "overrides": {
-    "canvas": "npm:empty-npm-package@1.0.0"
+    "canvas": "npm:empty-npm-package@1.0.0",
+    "@grpc/grpc-js": "1.14.7"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "1.10.1",

@@ -6,3 +6,9 @@
 /notes/
 /*.local.md
 /.env*
+!/.env.example
+/.firebase/
+/.firebaserc
+/firebase-debug.log
+/firestore-debug.log
+/ui-debug.log

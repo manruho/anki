@@ -26,6 +26,7 @@ function bundledPackages() {
 
 export default defineConfig({
     root: path("./"),
+    envDir: path("../"),
     base: "./",
     publicDir: false,
     esbuild: { tsconfigRaw: JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }) },

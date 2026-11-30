@@ -1,6 +1,6 @@
 # Anki Study Room
 
-A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG files, manage a hierarchy of decks, use filtered decks and custom study, review with Anki’s scheduling and answer intervals, and open Anki’s Statistics and Card Info screens. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
+A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG files, manage a hierarchy of decks, use filtered decks and custom study, review with Anki’s scheduling and answer intervals, and open Anki’s Statistics and Card Info screens. Local study does not require a login or server; optional cloud snapshot sync uses a Firebase project configured by the person deploying each copy. See the [roadmap](docs/ROADMAP.md) for remaining features.
 
 ## Use it
 
@@ -10,7 +10,7 @@ Use **Statistics** to view the active deck or collection and **Card Info** benea
 
 Use **Browse** to search with Anki’s search syntax, filter by deck, tag, note type, flag, or card state, and inspect cards or notes. Use the row checkboxes or Shift with the arrow keys to select multiple results. **Actions** changes the selection’s decks, flags, tags or scheduling, replaces field text, or deletes notes. **Tools** finds duplicates and empty cards and runs the core’s database and media checks. The media check reports unused and missing files without offering to delete them; the Anki core may normalize media filenames and references as part of the check. Note editing is not available from **Browse**. Card previews do not run template scripts.
 
-Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them, and there is not yet an export UI or cloud backup.
+Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them. If the deployment owner configured Firebase, **Cloud sync** can upload and restore full collection snapshots; it does not yet merge simultaneous edits.
 
 ## Build and serve
 
@@ -50,9 +50,31 @@ The tests serve the production build under `/anki/`, exercise the upstream scree
 
 AnkiWeb and AnkiHub connections, add-ons, native backups, and the FSRS optimizer UI are not shipped. Review intervals come from the Anki core; that does not imply parity with all desktop review options.
 
-## Firebase setup
+## Optional Firebase snapshot sync
 
-The current app works without Firebase. The [sync work package](docs/ROADMAP.md) covers enabling Google as an Auth provider, registering hosting domains, configuring Firebase Emulator Suite and deploying per-user Firestore rules. Do not put service-account credentials in the browser bundle.
+The app works fully offline without Firebase. Firebase configuration is per deployment: each person who forks or deploys this repository uses their own Firebase project and Google account data stays in that project. Do not commit service-account JSON or other admin credentials; the web configuration below is a public client identifier, but access is still limited by the Firestore and Storage rules in [`firebase/`](firebase/).
+
+The current **Cloud sync** feature is an experimental full-snapshot sync, not live AnkiWeb-style merging. Upload a snapshot after finishing work on one device, then restore it on another device before editing there. Restoring replaces the whole local collection and first creates a local safety backup.
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a project and add a **Web app**. Copy its web configuration.
+2. Enable **Authentication → Sign-in method → Google**. In **Authentication → Settings → Authorized domains**, add the deployment hostname (for example `<user>.github.io` or a custom domain). `localhost` is normally available for local development.
+3. Create a **Firestore Database** and a **Cloud Storage** bucket in the same project.
+4. For local builds, copy [`.env.example`](.env.example) to `.env` and fill in:
+   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, and `VITE_FIREBASE_STORAGE_BUCKET`. `VITE_FIREBASE_MESSAGING_SENDER_ID` is optional.
+5. For a fork deployed by GitHub Pages, set the same names as repository variables under **Settings → Secrets and variables → Actions → Variables**. The workflow passes them to Vite at build time; forks that do not set them simply build with cloud sync disabled.
+6. Deploy the per-user rules with the Firebase CLI:
+
+   ```sh
+   npm install -g firebase-tools
+   firebase login
+   firebase deploy --only firestore:rules,storage --project YOUR_PROJECT_ID
+   ```
+
+7. Rebuild/redeploy the site, open **Cloud sync**, sign in with Google, and choose the same sync slot on every device. Use different slot names for independent collections or profiles.
+
+Firestore stores only snapshot metadata. The `.colpkg` snapshot is stored in Cloud Storage under the signed-in user’s UID. Do not place service-account credentials in the browser bundle or in repository variables.
+
+The default rules allow any signed-in Google account to use its own UID-scoped area in that Firebase project. For a private single-user deployment, first sign in once, copy the account’s UID from **Authentication → Users**, and tighten both rules files with a condition such as `&& request.auth.uid == "YOUR_UID"` before deploying them.
 
 ## License
 
