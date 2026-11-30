@@ -96,7 +96,7 @@
         const onCanvasChange = () => {
             if (previewOpen) refreshPreview();
         };
-        const onMouseUp = () => {
+        const onPointerUp = () => {
             if (!previewOpen) return;
             requestAnimationFrame(() => {
                 if (previewOpen) refreshPreview();
@@ -105,12 +105,14 @@
         fabricCanvas.on("object:added", onCanvasChange);
         fabricCanvas.on("object:modified", onCanvasChange);
         fabricCanvas.on("object:removed", onCanvasChange);
-        fabricCanvas.on("mouse:up", onMouseUp);
+        window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("mouseup", onPointerUp, true);
         cleanupCanvasSync = () => {
             fabricCanvas.off("object:added", onCanvasChange);
             fabricCanvas.off("object:modified", onCanvasChange);
             fabricCanvas.off("object:removed", onCanvasChange);
-            fabricCanvas.off("mouse:up", onMouseUp);
+            window.removeEventListener("pointerup", onPointerUp, true);
+            window.removeEventListener("mouseup", onPointerUp, true);
         };
     }
 
