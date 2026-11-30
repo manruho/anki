@@ -18,6 +18,7 @@
     import { RpcSaveError, saveCollection } from "@generated/post";
     import { applyAction, findDuplicates, flags, localErrors, selectedCards } from "./backend";
     import type { Action } from "./backend";
+    import { uiText } from "../ui-i18n";
 
     type Tool = "duplicates" | "empty" | "database" | "media";
     type Operation = Action | Tool;
@@ -28,7 +29,7 @@
     } = $props();
 
     const titles: Record<Operation, () => string> = {
-        deck: browsingChangeDeck, suspend: actionsSuspendCard, unsuspend: () => "Unsuspend",
+        deck: browsingChangeDeck, suspend: actionsSuspendCard, unsuspend: () => uiText("Unsuspend", "休止解除"),
         flag: actionsSetFlag, "add-tags": browsingAddTags2, "remove-tags": browsingRemoveTags,
         replace: browsingFindAndReplace, due: actionsSetDueDate, reposition: actionsReposition,
         reset: actionsForgetCard, delete: browsingDeleteNotes, duplicates: browsingFindDuplicates,
@@ -95,7 +96,7 @@
                     break;
                 default:
                     await applyAction(operation, operation === "due" ? dueCards ?? [] : ids, operation !== "due" && notesMode, form);
-                    changed(`${titles[operation]()} completed.`);
+                    changed(uiText(`${titles[operation]()} completed.`, `${titles[operation]()}が完了しました。`));
                     close();
             }
         });
@@ -123,7 +124,7 @@
     <h2 id="browser-dialog-title">{titles[operation]()}</h2>
     {#if !isTool}<p>{(notesMode ? browsingWindowTitleNotes : browsingWindowTitle)({ selected: ids.length, total })}</p>{/if}
     {#if (operation === "database" || operation === "media") && !report}
-        <p>This check may repair the collection. Anki clears undo history when you run it.</p>
+        <p>{uiText("This check may repair the collection. Anki clears undo history when you run it.", "このチェックはコレクションを修復する場合があります。実行すると Anki は取り消し履歴を消去します。")}</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if busy}<p role="status">{qtMiscProcessing()}</p>{/if}
@@ -131,9 +132,9 @@
         <div class="report" role="status">{#each report as line}<p>{line}</p>{/each}</div>
     {:else if emptyNotes}
         {#if emptyNotes.length}
-            <p>Found empty cards on {emptyNotes.length} notes.</p>
+            <p>{uiText(`Found empty cards on ${emptyNotes.length} notes.`, `${emptyNotes.length} 件のノートで空のカードが見つかりました。`)}</p>
             <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy || pendingSave}> {emptyCardsPreserveNotesCheckbox()}</label>
-            {#if !keepNotes}<p>Notes with no cards left will also be deleted.</p>{/if}
+            {#if !keepNotes}<p>{uiText("Notes with no cards left will also be deleted.", "カードが残らないノートも削除されます。")}</p>{/if}
         {:else}
             <p role="status">{emptyCardsNotFound()}</p>
         {/if}
@@ -149,7 +150,7 @@
                 <label>{browsingFlag()}<select name="flag">{#each flags as flag, index}<option value={index}>{flag()}</option>{/each}</select></label>
             {:else if operation === "add-tags" || operation === "remove-tags"}
                 <label>{operation === "add-tags" ? browsingEnterTagsToAdd() : browsingEnterTagsToDelete()} <input name="tags" placeholder="tag-one tag-two" required></label>
-                <small>Separate tags with spaces.</small>
+                <small>{uiText("Separate tags with spaces.", "タグはスペースで区切ります。")}</small>
             {:else if operation === "replace"}
                 <label>{plainLabel(browsingFind())} <input name="find" required></label>
                 <label>{plainLabel(browsingReplaceWith())} <input name="replacement"></label>
@@ -167,11 +168,11 @@
                 <label class="check"><input type="checkbox" name="randomize"> {browsingRandomizeOrder()}</label>
                 <label class="check"><input type="checkbox" name="shift"> {browsingShiftPositionOfExistingCards()}</label>
             {:else if operation === "reset"}
-                <p>Return these cards to the new queue.</p>
+                <p>{uiText("Return these cards to the new queue.", "これらのカードを新規キューへ戻します。")}</p>
                 <label class="check"><input type="checkbox" name="restore" checked> {schedulingRestorePosition()}</label>
                 <label class="check"><input type="checkbox" name="counts" checked> {schedulingResetCounts()}</label>
             {:else if operation === "delete"}
-                <p>This deletes the selected notes and all of their cards.</p>
+                <p>{uiText("This deletes the selected notes and all of their cards.", "選択したノートとそのすべてのカードを削除します。")}</p>
             {:else if operation === "duplicates"}
                 <label>{fieldsFieldName()} <input name="field" value="Front" required></label>
                 <label>{browsingOptionalFilter()} <input name="scope" value={search}></label>
@@ -185,13 +186,13 @@
                     {/each}
                 </ul>
             {:else}
-                <p role="status">No duplicates found.</p>
+                <p role="status">{uiText("No duplicates found.", "重複は見つかりませんでした。")}</p>
             {/if}
         {/if}
         <div class="buttons">
             <button type="button" onclick={close} disabled={busy || pendingSave}>{isTool ? actionsClose() : actionsCancel()}</button>
             {#if pendingSave}
-                <button class="accent" type="submit" disabled={busy}>Retry save</button>
+                <button class="accent" type="submit" disabled={busy}>{uiText("Retry save", "保存を再試行")}</button>
             {:else if operation === "duplicates"}
                 <button class="accent" type="submit" disabled={busy}>{actionsSearch()}</button>
             {:else if (operation === "database" || operation === "media") && !report}

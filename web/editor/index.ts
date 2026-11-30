@@ -9,6 +9,7 @@ import { RetryEditorWrite } from "../../.build/generated/post";
 import { bindAttachments, createMediaDraft, fieldImages } from "./media";
 import { createFieldRecorder } from "./recording";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
+import { uiText } from "../ui-i18n";
 
 export interface AddSelection {
     deck: string;
@@ -26,15 +27,15 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const error = errors();
     const message = status();
     const media = createMediaDraft(message);
-    const heading = element("h1", deps.noteId === undefined ? "Add note" : "Edit note");
+    const heading = element("h1", deps.noteId === undefined ? uiText("Add note", "ノートを追加") : uiText("Edit note", "ノートを編集"));
     const open = element("form");
     const idInput = element("input");
     idInput.required = true;
     idInput.inputMode = "numeric";
     idInput.pattern = "[1-9][0-9]*";
-    idInput.placeholder = "e.g. 1700000000000";
-    const openButton = element("button", "Open note");
-    open.append(row(label("Note ID", idInput), openButton));
+    idInput.placeholder = uiText("e.g. 1700000000000", "例: 1700000000000");
+    const openButton = element("button", uiText("Open note", "ノートを開く"));
+    open.append(row(label(uiText("Note ID", "ノート ID"), idInput), openButton));
     open.onsubmit = (event) => {
         event.preventDefault();
         location.hash = `#edit-note/${idInput.value}`;
@@ -69,12 +70,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const fields = element("div");
     const conversion = element("div");
     const tags = element("input");
-    tags.placeholder = "Separate tags with spaces";
-    const tagControl = label("Tags", tags);
-    const submit = collectionWrite(element("button", loadedNote ? "Save changes" : "Add note"));
+    tags.placeholder = uiText("Separate tags with spaces", "タグはスペースで区切ります");
+    const tagControl = label(uiText("Tags", "タグ"), tags);
+    const submit = collectionWrite(element("button", loadedNote ? uiText("Save changes", "変更を保存") : uiText("Add note", "ノートを追加")));
     submit.className = "primary";
-    controls.append(row(label(loadedNote ? "Change note type" : "Note type", typeSelect),
-        ...(!loadedNote ? [label("Deck", deckSelect)] : [])), conversion, fields, submit);
+    controls.append(row(label(uiText(loadedNote ? "Change note type" : "Note type", loadedNote ? "ノートタイプを変更" : "ノートタイプ"), typeSelect),
+        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect)] : [])), conversion, fields, submit);
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
@@ -88,7 +89,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     let addFields: string[] = [];
     let fieldLifetime = new AbortController();
     const recorder = createFieldRecorder((err) => showError(error, err), () => {
-        message.textContent = "Recording from the microphone…";
+        message.textContent = uiText("Recording from the microphone…", "マイクから録音しています…");
     });
     deps.signal.addEventListener("abort", () => {
         recorder.cancel();
@@ -113,7 +114,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         } catch (err) {
             if (err instanceof RetryEditorWrite) {
                 pending ??= action;
-                showError(error, `${err.message} You can use Check media without leaving the editor, or empty media trash from Offline & storage, then retry saving.`);
+                showError(error, uiText(`${err.message} You can use Check media without leaving the editor, or empty media trash from Offline & storage, then retry saving.`, `${err.message} エディターを離れずにメディアを確認するか、オフラインとストレージでメディアのゴミ箱を空にしてから保存を再試行できます。`));
             } else {
                 pending = undefined;
                 showError(error, err);
@@ -124,7 +125,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 if (control !== submit) control.disabled = !watcher.isStale() && !!pending;
             }
             submit.disabled = conversionOpen && !pending;
-            submit.textContent = pending ? "Retry saving" : submitLabel;
+            submit.textContent = pending ? uiText("Retry saving", "保存を再試行") : submitLabel;
             if (watcher.isStale()) watcher.applyReadOnly();
         }
     };
@@ -162,11 +163,11 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 input.dispatchEvent(new Event("input", { bubbles: true }));
             };
             const toolbar = row(
-                button("Bold", () => surround("<b>", "</b>")),
-                button("Italic", () => surround("<i>", "</i>")),
-                button("Underline", () => surround("<u>", "</u>")),
+                button(uiText("Bold", "太字"), () => surround("<b>", "</b>")),
+                button(uiText("Italic", "斜体"), () => surround("<i>", "</i>")),
+                button(uiText("Underline", "下線"), () => surround("<u>", "</u>")),
             );
-            if (clozeFields.includes(index)) toolbar.append(button("Cloze", () => void run(async () => {
+            if (clozeFields.includes(index)) toolbar.append(button(uiText("Cloze", "穴埋め"), () => void run(async () => {
                 const { numbers } = await clozeNumbersInNote(draft(), readOnly);
                 surround(`{{c${Math.max(0, ...numbers) + 1}::`, "}}");
             })));
@@ -204,7 +205,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     typeSelect.onchange = () => {
         if (watcher.isStale() || recorder.active) {
             typeSelect.value = String(note.notetypeId);
-            if (recorder.active) showError(error, "Stop recording before changing the note type.");
+            if (recorder.active) showError(error, uiText("Stop recording before changing the note type.", "ノートタイプを変更する前に録音を停止してください。"));
             return;
         }
         void run(changeType);
@@ -229,33 +230,33 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             const request = info.input!;
             function mapping(kind: string, from: string[], to: string[], defaults: number[]) {
                 return to.map((name, index) => {
-                    const choices = [{ value: "-1", name: "Nothing" }, ...from.map((name, index) => ({ value: String(index), name }))];
+                    const choices = [{ value: "-1", name: uiText("Nothing", "なし") }, ...from.map((name, index) => ({ value: String(index), name }))];
                     const picker = select(choices, String(defaults[index] ?? -1));
                     conversion.append(label(`${kind}: ${name}`, picker));
                     return picker;
                 });
             }
             conversion.className = "editing-panel";
-            conversion.append(element("p", "Map the old fields and cards to the new note type. Unmapped cards may be removed."));
-            const fieldMap = mapping("Field", info.oldFieldNames, info.newFieldNames, request.newFields);
-            const templateMap = request.isCloze ? [] : mapping("Card", info.oldTemplateNames, info.newTemplateNames, request.newTemplates);
-            const apply = collectionWrite(button("Apply note type", () => void run(async () => {
-                if (recorder.active) throw new Error("Stop recording before changing the note type.");
+            conversion.append(element("p", uiText("Map the old fields and cards to the new note type. Unmapped cards may be removed.", "古いフィールドとカードを新しいノートタイプへ対応付けます。対応付けないカードは削除されることがあります。")));
+            const fieldMap = mapping(uiText("Field", "フィールド"), info.oldFieldNames, info.newFieldNames, request.newFields);
+            const templateMap = request.isCloze ? [] : mapping(uiText("Card", "カード"), info.oldTemplateNames, info.newTemplateNames, request.newTemplates);
+            const apply = collectionWrite(button(uiText("Apply note type", "ノートタイプを適用"), () => void run(async () => {
+                if (recorder.active) throw new Error(uiText("Stop recording before changing the note type.", "ノートタイプを変更する前に録音を停止してください。"));
                 request.noteIds = [note.id];
                 request.newFields = fieldMap.map((picker) => Number(picker.value));
                 request.newTemplates = templateMap.map((picker) => Number(picker.value));
                 const assigned = request.newTemplates.filter((index) => index !== -1);
-                if (new Set(assigned).size !== assigned.length) throw new Error("Map each old card to at most one new card.");
-                if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) return;
+                if (new Set(assigned).size !== assigned.length) throw new Error(uiText("Map each old card to at most one new card.", "古いカードはそれぞれ最大 1 枚の新しいカードに対応付けてください。"));
+                if (!note.equals(draft()) && !confirm(uiText("Discard unsaved edits before changing the note type?", "未保存の変更を破棄してノートタイプを変更しますか？"))) return;
                 await changeNotetype(request, editorWrite);
                 deps.changed();
                 note = await getNote({ nid: note.id }, readOnly);
                 await loadType(note.notetypeId);
                 closeConversion();
                 renderFields();
-                message.textContent = "Note type changed.";
+                message.textContent = uiText("Note type changed.", "ノートタイプを変更しました。");
             })));
-            conversion.append(row(apply, button("Cancel", () => void run(async () => closeConversion()))));
+            conversion.append(row(apply, button(uiText("Cancel", "キャンセル"), () => void run(async () => closeConversion()))));
             conversionOpen = true;
         } catch (err) {
             closeConversion();
@@ -266,7 +267,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     form.onsubmit = (event) => {
         event.preventDefault();
         if (recorder.active) {
-            showError(error, "Stop recording before saving.");
+            showError(error, uiText("Stop recording before saving.", "保存する前に録音を停止してください。"));
             return;
         }
         void run(async () => {
@@ -275,17 +276,17 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             const attachments = await media.prepare(updated.fields);
             updated.fields = await attachments.preview();
             const { state } = await noteFieldsCheck(updated, readOnly);
-            if (state === FieldState.EMPTY) throw new Error("The first field is empty.");
-            if (state === FieldState.MISSING_CLOZE) throw new Error("Add at least one cloze deletion.");
-            if (state === FieldState.NOTETYPE_NOT_CLOZE) throw new Error("Choose a Cloze note type to use cloze deletions.");
-            if (state === FieldState.FIELD_NOT_CLOZE) throw new Error("A cloze deletion is in a field that does not support it.");
-            if (state === FieldState.DUPLICATE && !confirm("A note already has this first field. Save anyway?")) return;
+            if (state === FieldState.EMPTY) throw new Error(uiText("The first field is empty.", "最初のフィールドが空です。"));
+            if (state === FieldState.MISSING_CLOZE) throw new Error(uiText("Add at least one cloze deletion.", "少なくとも 1 つの穴埋めを追加してください。"));
+            if (state === FieldState.NOTETYPE_NOT_CLOZE) throw new Error(uiText("Choose a Cloze note type to use cloze deletions.", "穴埋めを使うには Cloze ノートタイプを選択してください。"));
+            if (state === FieldState.FIELD_NOT_CLOZE) throw new Error(uiText("A cloze deletion is in a field that does not support it.", "対応していないフィールドに穴埋めがあります。"));
+            if (state === FieldState.DUPLICATE && !confirm(uiText("A note already has this first field. Save anyway?", "この最初のフィールドを持つノートは既にあります。それでも保存しますか？"))) return;
             updated.fields = await attachments.materialize();
             const noteId = loadedNote
                 ? (await updateNotes({ notes: [updated] }, editorWrite), updated.id)
                 : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, editorWrite)).noteId;
             deps.changed();
-            message.textContent = loadedNote ? "Changes saved." : `Note added · ID ${noteId}`;
+            message.textContent = loadedNote ? uiText("Changes saved.", "変更を保存しました。") : uiText(`Note added · ID ${noteId}`, `ノートを追加しました · ID ${noteId}`);
             idInput.value = String(noteId);
             note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
             if (!loadedNote) note.tags = updated.tags;

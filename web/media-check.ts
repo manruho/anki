@@ -1,3 +1,4 @@
+import { uiText } from "./ui-i18n";
 import { checkMedia, emptyTrash, restoreTrash, trashMediaFiles } from "../.build/generated/backend";
 
 const options = { alertOnError: false };
@@ -49,7 +50,7 @@ export function initMediaCheck(
         await refresh();
     });
     remove.onclick = () => {
-        if (!window.confirm("Permanently delete all files in the media trash? This cannot be undone.")) return;
+        if (!window.confirm(uiText("Permanently delete all files in the media trash? This cannot be undone.", "メディアのゴミ箱内のすべてのファイルを完全に削除しますか？この操作は元に戻せません。"))) return;
         runMaintenance(async () => {
             await emptyTrash({}, options);
             await refresh();

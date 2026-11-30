@@ -20,6 +20,7 @@
     import { filterText, localErrors, runSearch, sidebarData } from "./backend";
     import type { Action, Filter } from "./backend";
     import Sidebar from "./Sidebar.svelte";
+    import { uiText } from "../ui-i18n";
     import ActionDialog from "./ActionDialog.svelte";
 
     type Tool = "duplicates" | "empty" | "database" | "media";
@@ -27,7 +28,7 @@
     const defaultColumns = ["noteFld", "template", "cardDue", "deck"];
     const modeKey = ConfigKey_Bool.BROWSER_TABLE_SHOW_NOTES_MODE;
     const actions: [Action, () => string][] = [
-        ["deck", browsingChangeDeck], ["suspend", actionsSuspendCard], ["unsuspend", () => "Unsuspend"],
+        ["deck", browsingChangeDeck], ["suspend", actionsSuspendCard], ["unsuspend", () => uiText("Unsuspend", "休止解除")],
         ["flag", actionsSetFlag], ["add-tags", browsingAddTags2], ["remove-tags", browsingRemoveTags],
         ["replace", browsingFindAndReplace], ["due", actionsSetDueDate], ["reposition", actionsReposition],
         ["reset", actionsForgetCard], ["delete", browsingDeleteNotes],
@@ -340,20 +341,20 @@
     <form class="search" onsubmit={(event) => { event.preventDefault(); submitSearch(); }}>
         <label for="browser-search">{actionsSearch()}</label>
         <input id="browser-search" type="search" bind:value={draft} disabled={locked}
-            placeholder={'Try deck:"Default", is:new, or tag:marked'} title={browsingSearchBarHint()} autocomplete="off">
+            placeholder={uiText('Try deck:"Default", is:new, or tag:marked', '例: deck:"Default"、is:new、tag:marked')} title={browsingSearchBarHint()} autocomplete="off">
         <button type="submit" class="accent" disabled={locked}>{actionsSearch()}</button>
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="panes">
         <Sidebar data={filters} busy={locked} current={currentFilter} choose={chooseFilter} />
-        <section class="results" aria-label="Search results">
+        <section class="results" aria-label={uiText("Search results", "検索結果")}>
             <div class="toolbar">
-                <div class="modes" aria-label="Results mode" role="group">
+                <div class="modes" aria-label={uiText("Results mode", "結果モード")} role="group">
                     <button type="button" aria-pressed={!notesMode} disabled={locked} onclick={() => switchMode(false)}>{browsingCards()}</button>
                     <button type="button" aria-pressed={notesMode} disabled={locked} onclick={() => switchMode(true)}>{browsingNotes()}</button>
                 </div>
                 <details class="menu">
-                    <summary>Columns</summary>
+                    <summary>{uiText("Columns", "列")}</summary>
                     <div class="menu-body">
                         {#each columns as column (column.key)}
                             <label><input type="checkbox" checked={shown.includes(column.key)}
@@ -363,13 +364,13 @@
                     </div>
                 </details>
                 <details class="menu">
-                    <summary>Actions</summary>
+                    <summary>{uiText("Actions", "操作")}</summary>
                     <div class="menu-body">
                         {#each actions as [action, title]}
                             <button type="button" disabled={locked || !selected.size || (action === "deck" && !filters.movableDecks.length)}
                                 onclick={(event) => { event.currentTarget.closest("details")!.open = false; operation = action; }}>{title()}</button>
                         {/each}
-                        <button type="button" disabled title="Note editing is not available yet">{studyingEdit()}</button>
+                        <button type="button" disabled title={uiText("Note editing is not available yet", "ノート編集はまだ利用できません")}>{studyingEdit()}</button>
                         <button type="button" disabled={locked || !undoLabel} title={undoLabel}
                             onclick={(event) => { event.currentTarget.closest("details")!.open = false; undoAction(); }}>{undoUndo()}</button>
                     </div>
@@ -406,7 +407,7 @@
                     {#each rows as { id, row } (id)}
                         <tr class:selected={selected.has(id)} class:suspended={row.color === BrowserRow_Color.SUSPENDED}>
                             <td class="select-cell">
-                                <input type="checkbox" aria-label={`Select ${row.cells[0]?.text || id}`}
+                                <input type="checkbox" aria-label={uiText(`Select ${row.cells[0]?.text || id}`, `${row.cells[0]?.text || id} を選択`)}
                                     checked={selected.has(id)} disabled={locked} tabindex={rowTab === id ? 0 : -1} data-row-id={String(id)}
                                     onclick={(event) => clickRow(event, id, true)} onkeydown={(event) => rowKey(event, id)}>
                             </td>
@@ -421,13 +422,13 @@
                     {/each}
                     </tbody>
                 </table>
-                {#if !rows.length && !busy && !error}<p class="empty">No results. Try a different search or import a deck in Study.</p>{/if}
+                {#if !rows.length && !busy && !error}<p class="empty">{uiText("No results. Try a different search or import a deck in Study.", "結果がありません。別の検索を試すか、学習画面でデッキをインポートしてください。")}</p>{/if}
             </div>
             {#if pageCount > 1}
                 <div class="pages">
-                    <button type="button" disabled={locked || page === 0} onclick={() => run(() => loadPage(page - 1))}>Previous</button>
-                    <span>Page {page + 1} of {pageCount}</span>
-                    <button type="button" disabled={locked || page === pageCount - 1} onclick={() => run(() => loadPage(page + 1))}>Next</button>
+                    <button type="button" disabled={locked || page === 0} onclick={() => run(() => loadPage(page - 1))}>{uiText("Previous", "前へ")}</button>
+                    <span>{uiText(`Page ${page + 1} of ${pageCount}`, `${pageCount} ページ中 ${page + 1} ページ`)}</span>
+                    <button type="button" disabled={locked || page === pageCount - 1} onclick={() => run(() => loadPage(page + 1))}>{uiText("Next", "次へ")}</button>
                 </div>
             {/if}
             {#if notice}<p class="notice" role="status">{notice}</p>{/if}
@@ -441,7 +442,7 @@
                 <p class="error" role="alert">{previewError}</p>
             {:else if cardId !== undefined}
                 <div class="preview-tools">
-                    <div class="modes" aria-label="Preview side" role="group">
+                    <div class="modes" aria-label={uiText("Preview side", "プレビュー面")} role="group">
                         <button type="button" aria-pressed={!answer} onclick={() => { answer = false; }}>{browsingQuestion()}</button>
                         <button type="button" aria-pressed={answer} onclick={() => { answer = true; }}>{browsingAnswer()}</button>
                     </div>
@@ -455,7 +456,7 @@
                     <iframe title={actionsPreview()} sandbox="" referrerpolicy="no-referrer" srcdoc={preview}></iframe>
                 {:else}<p class="empty">{qtMiscLoading()}</p>{/if}
             {:else}
-                <p class="empty">{previewTarget === undefined ? "Select a card or note to preview it." : cardStatsNoCard()}</p>
+                <p class="empty">{previewTarget === undefined ? uiText("Select a card or note to preview it.", "プレビューするカードまたはノートを選択してください。") : cardStatsNoCard()}</p>
             {/if}
         </section>
     </div>

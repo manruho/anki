@@ -8,6 +8,7 @@
     } from "@generated/ftl";
     import { flags } from "./backend";
     import type { Filter, sidebarData } from "./backend";
+    import { uiText } from "../ui-i18n";
 
     let { data, busy, current, choose }: {
         data: Awaited<ReturnType<typeof sidebarData>>;
@@ -58,7 +59,7 @@
                     style:--depth={Math.min(item.depth ?? 0, 5)}
                     onclick={() => choose(key, item.filter)}>{item.label}</button>
             {:else}
-                <small>None</small>
+                <small>{uiText("None", "なし")}</small>
             {/each}
         </details>
     {/each}

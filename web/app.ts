@@ -16,7 +16,10 @@ import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
 import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, upstreamReady, type CollectionChange, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
+import { translateStaticUi, uiText } from "./ui-i18n";
 import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
+
+translateStaticUi();
 
 type StudyDestination = Exclude<StudyRoute, { page: "study" }>;
 type View = StudyDestination["page"];
@@ -184,7 +187,7 @@ const commit: Commit = async (operation, saved, retryButton) => {
     } catch (error) {
         if (pending) {
             if (button === retrySave) retrySave.hidden = false;
-            else button.textContent = `${oldContent[0]?.textContent?.trim()} · Retry saving`;
+            else button.textContent = `${oldContent[0]?.textContent?.trim()} · ${uiText("Retry saving", "保存を再試行")}`;
             button.addEventListener("click", retry, true);
         }
         throw error;
@@ -258,7 +261,9 @@ function updateCounts(newCount: number, learning: number, review: number): void 
 async function updateUndo(): Promise<void> {
     const status = await getUndoStatus({}, readOnly);
     undoButton.hidden = !status.undo;
-    undoButton.textContent = status.undo ? `Undo · ${status.undo}` : "Undo";
+    undoButton.textContent = status.undo
+        ? uiText(`Undo · ${status.undo}`, `取り消し · ${status.undo}`)
+        : uiText("Undo", "取り消し");
 }
 
 async function refresh(): Promise<void> {
@@ -297,27 +302,27 @@ function showSummary(target: View, heading: string, phase: string, subtitle: str
 
 function showHome(): void {
     const hasDecks = deckHome.hasStudyDecks();
-    showSummary("deck-home", "Your collection", "DECK HOME", hasDecks ? "Choose a deck to study" : "Ready when you are",
-        hasDecks ? "Select a deck to see what’s due, manage its cards, or start studying."
-            : "Create a deck or import an Anki package to get started.");
+    showSummary("deck-home", uiText("Your collection", "コレクション"), uiText("DECK HOME", "デッキホーム"), hasDecks ? uiText("Choose a deck to study", "学習するデッキを選択") : uiText("Ready when you are", "準備できています"),
+        hasDecks ? uiText("Select a deck to see what’s due, manage its cards, or start studying.", "デッキを選択すると、期限のカードの確認・管理・学習ができます。")
+            : uiText("Create a deck or import an Anki package to get started.", "デッキを作成するか、Anki パッケージをインポートして始めましょう。"));
     byId("counts").hidden = true;
 }
 
 function showOverview(): void {
     const node = deckHome.get(current.id);
     const remaining = (node?.newCount ?? 0) + (node?.learnCount ?? 0) + (node?.reviewCount ?? 0);
-    showSummary("overview", current.name, current.kind.case === "filtered" ? "FILTERED DECK" : "DECK OVERVIEW",
-        remaining ? "Ready to study" : "No cards due",
-        remaining ? "Review the cards available now. Anki schedules them using your deck’s settings."
-            : "You’re caught up for now. You can still open the study session to see what’s next.");
+    showSummary("overview", current.name, current.kind.case === "filtered" ? uiText("FILTERED DECK", "フィルターデッキ") : uiText("DECK OVERVIEW", "デッキ概要"),
+        remaining ? uiText("Ready to study", "学習できます") : uiText("No cards due", "期限のカードはありません"),
+        remaining ? uiText("Review the cards available now. Anki schedules them using your deck’s settings.", "現在利用できるカードを復習します。Anki がデッキの設定に従ってスケジュールします。")
+            : uiText("You’re caught up for now. You can still open the study session to see what’s next.", "現在はすべて完了しています。学習セッションを開いて次の予定を確認できます。"));
     updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
-    byId("deck-actions").append(action("Study now", () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
+    byId("deck-actions").append(action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
 }
 
 async function startReview(): Promise<void> {
     setView("review");
     title.textContent = current.name;
-    byId("phase").textContent = "REVIEWER";
+    byId("phase").textContent = uiText("REVIEWER", "復習");
     byId("counts").hidden = true;
     byId("summary").hidden = true;
     byId("deck-actions").replaceChildren();
@@ -325,9 +330,9 @@ async function startReview(): Promise<void> {
     try {
         await reviewer.next();
     } catch (error) {
-        showSummary("overview", current.name, "DECK OVERVIEW", "Study card unavailable",
-            "You can still add or edit notes and manage note types.");
-        byId("deck-actions").append(action("Try again", () => void run(startReview), "primary"));
+        showSummary("overview", current.name, uiText("DECK OVERVIEW", "デッキ概要"), uiText("Study card unavailable", "学習カードを利用できません"),
+            uiText("You can still add or edit notes and manage note types.", "ノートの追加・編集とノートタイプの管理は引き続き利用できます。"));
+        byId("deck-actions").append(action(uiText("Try again", "再試行"), () => void run(startReview), "primary"));
         throw error;
     }
 }
@@ -335,20 +340,20 @@ async function startReview(): Promise<void> {
 function showCompletion(info: CongratsInfoResponse): void {
     const details = [
         info.learnRemaining && info.secsUntilNextLearn < 86_400
-            ? `Cards are still learning. The next one will be ready in about ${Math.ceil(info.secsUntilNextLearn / 60)} min.` : "",
-        info.newRemaining ? "You’ve reached today’s new card limit." : "",
-        info.reviewRemaining ? "You’ve reached today’s review limit." : "",
-        info.haveUserBuried || info.haveSchedBuried ? "Some cards are buried." : "",
+            ? uiText(`Cards are still learning. The next one will be ready in about ${Math.ceil(info.secsUntilNextLearn / 60)} min.`, `カードはまだ学習中です。次のカードは約 ${Math.ceil(info.secsUntilNextLearn / 60)} 分後に準備できます。`) : "",
+        info.newRemaining ? uiText("You’ve reached today’s new card limit.", "今日の新規カード上限に達しました。") : "",
+        info.reviewRemaining ? uiText("You’ve reached today’s review limit.", "今日の復習上限に達しました。") : "",
+        info.haveUserBuried || info.haveSchedBuried ? uiText("Some cards are buried.", "延期されたカードがあります。") : "",
     ].filter(Boolean).join(" ");
-    showSummary("congrats", current.name, "SESSION COMPLETE", "No cards due",
-        details || "Congratulations! You’ve finished for now.");
+    showSummary("congrats", current.name, uiText("SESSION COMPLETE", "セッション完了"), uiText("No cards due", "期限のカードはありません"),
+        details || uiText("Congratulations! You’ve finished for now.", "おめでとうございます！現在の学習は完了です。"));
     const toolbar = byId("deck-actions");
     toolbar.append(
-        action("Back to overview", () => void run(async () => { showOverview(); title.focus(); }), "primary"),
-        action("Check for cards", () => void run(startReview)),
+        action(uiText("Back to overview", "概要へ戻る"), () => void run(async () => { showOverview(); title.focus(); }), "primary"),
+        action(uiText("Check for cards", "カードを確認"), () => void run(startReview)),
     );
     if (info.haveUserBuried || info.haveSchedBuried) {
-        toolbar.append(action("Unbury cards", () => void run(() => commit(
+        toolbar.append(action(uiText("Unbury cards", "延期を解除"), () => void run(() => commit(
             () => unburyDeck({ deckId: current.id }, readOnly), async () => {
                 await refresh();
                 await startReview();
@@ -364,7 +369,7 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     if (view === "review" || view === "congrats") await startReview();
     else if (view === "overview") showOverview();
     else showHome();
-    byId("notice").textContent = `Undid ${operation}`;
+    byId("notice").textContent = uiText(`Undid ${operation}`, `${operation} を取り消しました`);
 }));
 importButton.onclick = () => packageInput.click();
 importScheduling.onchange = () => { quickSchedulingChanged = true; };
@@ -373,7 +378,7 @@ packageInput.onchange = () => {
     packageInput.value = "";
     if (!file) return;
     void run(async () => {
-        if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
+        if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error(uiText("Choose an Anki .apkg package.", "Anki .apkg パッケージを選択してください。"));
         const withScheduling = importScheduling.checked;
         let preferenceFailure: unknown;
         const log = await withCollection(async () => {
@@ -391,12 +396,11 @@ packageInput.onchange = () => {
             await (await mountedEditor)?.collectionChanged();
             return result;
         });
-        await changed(`Imported ${file.name}`, "home");
+        await changed(uiText(`Imported ${file.name}`, `${file.name} をインポートしました`), "home");
         if (!study.hidden) study.focus({ preventScroll: true });
         const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
         if (withScheduling && existing) {
-            const notes = existing === 1 ? "note already existed" : "notes already existed";
-            notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
+            notice.textContent += uiText(`. ${existing} ${existing === 1 ? "note already existed" : "notes already existed"}. Existing cards kept their scheduling and review history.`, `。既存の ${existing} 件のノートは、スケジュールと復習履歴を保持しました。`);
         }
         if (preferenceFailure) throw preferenceFailure;
     });
@@ -496,7 +500,7 @@ function studyShortcut(event: KeyboardEvent): void {
 document.addEventListener("keydown", studyShortcut);
 
 const shell = startShell({
-    canLeave: () => !activeEditor?.isDirty() || confirm("Discard your unsaved changes?"),
+    canLeave: () => !activeEditor?.isDirty() || confirm(uiText("Discard your unsaved changes?", "保存されていない変更を破棄しますか？")),
     onRoute: renderCollectionRoute,
 });
 window.addEventListener("beforeunload", (event) => {
@@ -514,7 +518,7 @@ void run(async () => {
         showHome();
         ready = true;
     } catch (error) {
-        showSummary("deck-home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
+        showSummary("deck-home", uiText("Your collection", "コレクション"), uiText("DECK HOME", "デッキホーム"), uiText("Collection unavailable", "コレクションを利用できません"), uiText("Reload this page to try again.", "このページを再読み込みしてもう一度試してください。"));
         pwa.notifyBootFailure();
         throw error;
     }

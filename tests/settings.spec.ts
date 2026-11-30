@@ -87,6 +87,28 @@ for (const [locale, script] of [
     });
 }
 
+test("localizes custom study shell controls in Japanese", async ({ browser }) => {
+    const context = await browser.newContext({ locale: "ja-JP" });
+    const page = await context.newPage();
+    await page.goto("./");
+    await expect(page.locator("#new-deck")).toHaveText("デッキを作成");
+    await expect(page.locator("#new-filtered")).toHaveText("フィルターデッキを作成");
+    await expect(page.locator("#import")).toContainText(".apkg をインポート");
+    await expect(page.locator("#deck-title")).toHaveText("コレクション");
+    await expect(page.locator("#phase")).toHaveText("デッキホーム");
+    await page.locator("#package").setInputFiles(sample);
+    await expect(page.locator(".deck-number.new").first()).toBeVisible();
+    await context.close();
+});
+
+test("uses English when it outranks Japanese in browser languages", async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "languages", { get: () => ["en-US", "ja-JP"] });
+    });
+    await page.goto("./");
+    await expect(page.locator("#new-deck")).toHaveText("Create deck");
+});
+
 test("localizes the add-profile heading and the deletion confirmation", async ({ page }) => {
     await page.goto("./#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Temporary");
