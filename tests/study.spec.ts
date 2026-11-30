@@ -54,3 +54,26 @@ test("neutralizes navigation attributes in rendered card content", async ({ page
     await expect(card.locator("svg a")).toHaveText("SVG link");
     await expect(card.locator('[href], [*|href], [action], [formaction]')).toHaveCount(0);
 });
+
+test("does not persist a partial import when a media write fails", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (String(key).endsWith('/50%.png')) throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(cardContent);
+    await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Card content test" })).toHaveCount(0);
+});

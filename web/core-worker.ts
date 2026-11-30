@@ -4,6 +4,8 @@ import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
+type SyncCallback = (error?: unknown) => void;
+
 interface CoreModule {
     HEAPU8: Uint8Array;
     FS: {
@@ -16,7 +18,10 @@ interface CoreModule {
         analyzePath(path: string): { exists: boolean };
         utime(path: string, atime: number, mtime: number): void;
     };
-    IDBFS: unknown;
+    IDBFS: {
+        storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
+        removeRemoteEntry(store: IDBObjectStore, path: string, callback: SyncCallback): void;
+    };
     _core_init(): number;
     _core_input(length: number): number;
     _core_call(service: number, method: number): number;
@@ -68,6 +73,27 @@ function sync(module: CoreModule, populate: boolean): Promise<void> {
     });
 }
 
+function abortOnWriteError(store: IDBObjectStore, operation: (done: SyncCallback) => void, callback: SyncCallback): void {
+    const done = (error?: unknown) => {
+        if (error) {
+            try {
+                store.transaction.abort();
+            } catch (abortError) {
+                if (!(abortError instanceof DOMException) || abortError.name !== "InvalidStateError") {
+                    callback(abortError);
+                    return;
+                }
+            }
+        }
+        callback(error);
+    };
+    try {
+        operation(done);
+    } catch (error) {
+        done(error);
+    }
+}
+
 async function save(module: CoreModule): Promise<void> {
     unsaved = true;
     // IDBFS reconciles by mtime. Always advance database mtimes even if
@@ -80,7 +106,7 @@ async function save(module: CoreModule): Promise<void> {
         await sync(module, false);
         unsaved = false;
     } catch {
-        throw new Error("Could not save the collection to this browser. Free up browser storage and retry.");
+        throw new Error("Could not save the collection to this browser. Free up browser storage and retry, or reload to restore the last saved collection.");
     }
 }
 
@@ -94,6 +120,12 @@ async function open(languages: string[]): Promise<void> {
             }
             try {
                 const module: CoreModule = await loadCore();
+                // IDBFS suppresses individual request errors; abort the transaction instead.
+                const { storeRemoteEntry, removeRemoteEntry } = module.IDBFS;
+                module.IDBFS.storeRemoteEntry = (store, path, entry, callback) =>
+                    abortOnWriteError(store, (done) => storeRemoteEntry(store, path, entry, done), callback);
+                module.IDBFS.removeRemoteEntry = (store, path, callback) =>
+                    abortOnWriteError(store, (done) => removeRemoteEntry(store, path, done), callback);
                 module.FS.mkdir(root);
                 module.FS.mount(module.IDBFS, {}, root);
                 await sync(module, true);
