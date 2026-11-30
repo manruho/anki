@@ -363,6 +363,8 @@ test("manages stock, cloned and edited note types and previews unsaved templates
     await back.fill("<h2>Check your answer</h2>{{Front}}");
     await page.getByLabel("Card CSS").fill(".card { color: rgb(26, 79, 137); background: #eaf0ff; }");
     await expect(frame.getByRole("heading", { name: "Reverse drill" })).toBeVisible();
+    await expect(frame.locator("body")).toHaveClass("card card2");
+    await expect(frame.locator("#qa script")).toHaveCount(0);
     await expect(frame.getByText("unsafe")).toHaveCount(0);
     await expect(page.locator('[title="Card preview"]')).toHaveAttribute("sandbox", "");
     await expect(frame.locator("body")).toHaveCSS("color", "rgb(26, 79, 137)");

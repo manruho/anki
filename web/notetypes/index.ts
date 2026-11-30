@@ -18,7 +18,7 @@ const stock = [
 ] as const;
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
-    renderPreview(card: RenderCardResponse, questionSide: boolean, css: string): Promise<string>;
+    renderPreview(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string>;
 }): Promise<EditorSession> {
     const controls = element("fieldset");
     const existing = element("select");
@@ -270,7 +270,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                     const rendered = await renderUncommittedCard({
                         note: sample, cardOrd: templateIndex, template, fillEmpty: true,
                     }, readOnly);
-                    const html = await deps.renderPreview(rendered, sides.value === "front", css.css);
+                    rendered.css = css.css;
+                    const html = await deps.renderPreview(rendered, templateIndex, sides.value === "front");
                     if (revision !== previewRevision || !frame.isConnected) return;
                     frame.srcdoc = html;
                     frame.hidden = false;
