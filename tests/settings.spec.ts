@@ -145,3 +145,47 @@ test("blocks settings reloads during an import", async ({ page }) => {
     await page.reload();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
 });
+
+test("blocks profile changes until a failed review save is retried", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                let failReviewSave = false;
+                self.addEventListener("message", ({ data }) => {
+                    if (data.method === "answerCard") failReviewSave = true;
+                });
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (failReviewSave && String(key).endsWith('/collection.anki2')) {
+                        failReviewSave = false;
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name:" }).fill("Next profile");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator("#screen-content").getByRole("alert")).toHaveText(/Retry saving the collection/);
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Easy · Retry saving" }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name:" }).fill("Next profile");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await page.getByRole("combobox", { name: "Profiles" }).selectOption({ label: "Default" });
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
+});

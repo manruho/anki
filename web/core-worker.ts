@@ -227,12 +227,13 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
         try {
             const result = await dispatch(data);
             const transfer = result ? [result.buffer] : [];
-            self.postMessage({ id: data.id, data: result }, { transfer });
+            self.postMessage({ id: data.id, data: result, unsaved }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
             self.postMessage({
                 id: data.id, error: error instanceof Error ? error.message : String(error),
                 mutationApplied: error instanceof RpcSaveError,
+                unsaved,
             });
         }
     });

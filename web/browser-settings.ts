@@ -1,4 +1,4 @@
-import { hasPendingCollectionWork } from "@generated/post";
+import { hasPendingCollectionWork, hasUnsavedCollectionChanges } from "@generated/post";
 
 const appPath = new URL(".", document.baseURI).pathname;
 const localeKey = "anki-web-locale:" + appPath;
@@ -73,6 +73,9 @@ function openProfile(settings: ProfileSettings): void {
 function requireIdleCollection(): void {
     if (hasPendingCollectionWork()) {
         throw new Error("Wait for the collection operation to finish, then try again.");
+    }
+    if (hasUnsavedCollectionChanges()) {
+        throw new Error("Retry saving the collection before changing language or profile.");
     }
 }
 

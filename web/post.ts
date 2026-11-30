@@ -11,7 +11,7 @@ type WorkerAction =
     | { action: "unstage-image"; path: string };
 
 type WorkerResult = Uint8Array | null | undefined;
-type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean; unsaved: boolean };
 export class RpcSaveError extends Error {}
 const pending = new Map<number, {
     resolve: (value: WorkerResult) => void;
@@ -22,9 +22,14 @@ let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
 let importing = 0;
+let unsaved = false;
 
 export function hasPendingCollectionWork(): boolean {
     return importing > 0 || pending.size > 0;
+}
+
+export function hasUnsavedCollectionChanges(): boolean {
+    return unsaved;
 }
 
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
@@ -35,6 +40,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
+            unsaved = data.unsaved;
             if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
