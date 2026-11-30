@@ -27,7 +27,7 @@ export function routeHref(route: Route): string {
 }
 
 function readRoute(): Route | undefined {
-    if (location.hash === "" || location.hash === "#study") return { page: "study" };
+    if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
     const match = /^#(card-info|deck-options)\/(-?\d+)$/.exec(location.hash);
     if (match) {
@@ -153,7 +153,10 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
-        if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
+        if (moveFocus) {
+            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
         return;
     }
     screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"

@@ -1,8 +1,29 @@
 diff --git a/ts/routes/graphs/GraphsPage.svelte b/ts/routes/graphs/GraphsPage.svelte
-index 64ce63e..141bd93 100644
+index 64ce63e..ed32b7e 100644
 --- a/ts/routes/graphs/GraphsPage.svelte
 +++ b/ts/routes/graphs/GraphsPage.svelte
-@@ -22,17 +22,21 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+@@ -4,12 +4,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ -->
+ <script lang="ts">
+     import { bridgeCommand } from "@tslib/bridgecommand";
+-    import type { Component } from "svelte";
++    import { type Component, onDestroy } from "svelte";
+     import { writable } from "svelte/store";
+
+     import { pageTheme } from "$lib/sveltelib/theme";
+
+     import RangeBox from "./RangeBox.svelte";
++    import { destroyTooltip } from "./tooltip-utils.svelte";
+     import WithGraphData from "./WithGraphData.svelte";
+
+     export let initialSearch: string;
+@@ -18,21 +19,27 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     const search = writable(initialSearch);
+     const days = writable(initialDays);
+
++    onDestroy(destroyTooltip);
++
+     export let graphs: Component<any>[];
      /** See RangeBox */
      export let controller: Component<any> | null = RangeBox;
 
@@ -28,7 +49,7 @@ index 64ce63e..141bd93 100644
          {#if sourceData && revlogRange}
              {#each graphs as graph}
                  <svelte:component
-@@ -41,7 +45,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+@@ -41,7 +48,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
                      {prefs}
                      {revlogRange}
                      nightMode={$pageTheme.isDark}
@@ -89,3 +110,56 @@ index 5a9d3e9..c47c8fd 100644
 +        <slot {revlogRange} {prefs} {sourceData} {sourceSearch} {searchError} {loading} />
 +    {/if}
  {/await}
+diff --git a/ts/routes/graphs/tooltip-utils.svelte.ts b/ts/routes/graphs/tooltip-utils.svelte.ts
+index acb0c5b..d938f6c 100644
+--- a/ts/routes/graphs/tooltip-utils.svelte.ts
++++ b/ts/routes/graphs/tooltip-utils.svelte.ts
+@@ -3,7 +3,7 @@
+
+ import type { DebouncedFunc } from "lodash-es";
+ import { throttle } from "lodash-es";
+-import { mount } from "svelte";
++import { mount, unmount } from "svelte";
+
+ import Tooltip from "./Tooltip.svelte";
+
+@@ -13,18 +13,16 @@ type TooltipProps = {
+     y: number;
+     show: boolean;
+ };
+-let tooltip: Record<string, any> | null = null;
+-let props: TooltipProps = { html: "", x: 0, y: 0, show: false };
++let tooltip: { target: HTMLDivElement; component: ReturnType<typeof mount>; props: TooltipProps } | null = null;
+
+ function getOrCreateTooltip(): TooltipProps {
+     if (tooltip) {
+-        return props;
++        return tooltip.props;
+     }
+
+     const target = document.createElement("div");
+-    const p = $state(props);
+-    props = p;
+-    tooltip = mount(Tooltip, { target, props });
++    const props = $state<TooltipProps>({ html: "", x: 0, y: 0, show: false });
++    tooltip = { target, component: mount(Tooltip, { target, props }), props };
+
+     document.body.appendChild(target);
+
+@@ -42,7 +40,14 @@ function showTooltipInner(msg: string, x: number, y: number): void {
+ export const showTooltip: DebouncedFunc<(msg: string, x: number, y: number) => void> = throttle(showTooltipInner, 16);
+
+ export function hideTooltip(): void {
+-    const props = getOrCreateTooltip();
+     showTooltip.cancel();
+-    props.show = false;
++    if (tooltip) tooltip.props.show = false;
++}
++
++export function destroyTooltip(): void {
++    showTooltip.cancel();
++    if (!tooltip) return;
++    void unmount(tooltip.component);
++    tooltip.target.remove();
++    tooltip = null;
+ }
