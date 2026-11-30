@@ -74,22 +74,24 @@ function renderNodes(nodes: RenderedTemplateNode[]): string {
 }
 
 async function mediaUrl(source: string): Promise<string | undefined> {
-    let name: string;
+    const names = new Set([source]);
     try {
-        name = decodeURIComponent(source);
+        names.add(decodeURIComponent(source));
     } catch {
-        return;
+        // Anki also stores literal percent signs in media references.
     }
-    const type = mimeTypes[name.split(".").at(-1)?.toLowerCase() ?? ""];
-    if (!type || /[:/\\]/.test(name)) return;
-    const bytes = await readMedia(name);
-    if (!bytes) return;
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(new Blob([bytes], { type }));
-    });
+    for (const name of names) {
+        const type = mimeTypes[name.split(".").at(-1)?.toLowerCase() ?? ""];
+        if (!type || /[:/\\\0]/.test(name)) continue;
+        const bytes = await readMedia(name);
+        if (!bytes) continue;
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(new Blob([bytes], { type }));
+        });
+    }
 }
 
 function disableNavigation(content: DocumentFragment): void {

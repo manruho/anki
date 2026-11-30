@@ -77,3 +77,15 @@ test("does not persist a partial import when a media write fails", async ({ page
     await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Card content test" })).toHaveCount(0);
 });
+
+test("loads both literal and percent-encoded references to the same media file", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(cardContent);
+    await page.getByRole("button", { name: "Card content test" }).click();
+
+    const card = page.frameLocator('iframe[title="Study card"]');
+    for (const name of ["Test image", "Literal percent image"]) {
+        await expect(card.getByAltText(name)).toHaveJSProperty("naturalWidth", 1);
+    }
+});

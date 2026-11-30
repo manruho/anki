@@ -25,6 +25,7 @@ def main() -> None:
     test_deck = genanki.Deck(1702376675, "Card content test")
     test_deck.add_note(genanki.Note(model=model, fields=[
         '<img src="50%25.png" usemap="#map" alt="Test image">'
+        '<img src="50%.png" alt="Literal percent image">'
         '<map name="map"><area alt="Map link" shape="default" href="https://example.com/"></map>'
         '<a href="https://example.com/">Link</a>'
         '<svg><a xlink:href="https://example.com/"><text x="0" y="20">SVG link</text></a></svg>'
