@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+const fixture = fileURLToPath(new URL("./media-template.apkg", import.meta.url));
+
+test("renders an imported template, plays its local audio and retains media after reload", async ({ page }, testInfo) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    await expect(page.getByText("Imported media-template.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Media · Geometry" }).click();
+
+    const frame = page.locator("#card-content");
+    const card = frame.contentFrame();
+    const question = card.getByRole("heading", { name: "The Pythagorean theorem" });
+    const diagram = card.getByAltText("Right triangle with sides 3 and 4");
+    const player = card.locator(".listen audio");
+    const math = card.locator("math");
+    await expect(frame).toHaveAttribute("sandbox", "");
+    await expect(question).toBeVisible();
+    await expect(card.locator("body")).toHaveClass("card card2");
+    await expect(card.locator("body")).toHaveCSS("color", "rgb(32, 46, 84)");
+    await expect(diagram).toHaveJSProperty("naturalWidth", 225);
+    await expect(math).toBeVisible();
+    await expect(math.locator("mi")).toHaveText("c");
+    await expect(player).toBeVisible();
+    await expect(player).toHaveJSProperty("controls", true);
+    await expect(player).toHaveJSProperty("duration", 1);
+    await player.click({ position: { x: 24, y: 20 } });
+    await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
+    await player.evaluate((audio: HTMLAudioElement) => { audio.pause(); audio.currentTime = 0; });
+    await expect(card.locator("#qa")).not.toContainText("[anki:play:");
+    await expect(card.locator(".solution")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("media-question.png") });
+
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect(question).toBeVisible();
+    await expect(card.locator(".solution")).toBeVisible();
+    await expect(card.locator("math[display=block] msqrt")).toBeVisible();
+    await expect(card.locator("img.latex")).toHaveJSProperty("naturalWidth", 24);
+    await page.screenshot({ path: testInfo.outputPath("media-answer.png") });
+
+    await page.reload();
+    await expect(question).toBeVisible({ timeout: 30_000 });
+    await expect(diagram).toHaveJSProperty("naturalWidth", 225);
+    await expect(player).toHaveJSProperty("duration", 1);
+});

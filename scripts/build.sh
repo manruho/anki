@@ -84,6 +84,8 @@ test -s "$cache/wasm-licenses.txt"
   cat "$upstream/LICENSE" "$upstream/CONTRIBUTORS"
   printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
   cat "$bridge/fsrs/LICENSE"
+  printf '\nKaTeX (MIT), version pinned in package-lock.json:\n'
+  cat node_modules/katex/LICENSE
   printf '\nBundled SQLite is in the public domain. See https://www.sqlite.org/copyright.html.\n'
   printf '\nBundled Zstandard 1.5.7 (BSD-3-Clause):\n\n'
   cat "$root/scripts/zstd-LICENSE"

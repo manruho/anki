@@ -1,0 +1,116 @@
+import renderMathInElement from "katex/contrib/auto-render";
+import "katex/contrib/mhchem";
+
+import { extractAvTags, extractLatex } from "../.build/generated/backend";
+import type { AVTag, RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
+import { createMediaResolver } from "./media";
+
+type ResolveMedia = ReturnType<typeof createMediaResolver>;
+const readOnly = { persist: false };
+const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
+
+function renderNodes(nodes: RenderedTemplateNode[]): string {
+    return nodes.map(({ value }) => value.case === "text" ? value.value
+        : value.case === "replacement" ? value.value.currentText : "").join("");
+}
+
+function disableNavigation(content: ParentNode): void {
+    for (const node of content.querySelectorAll("iframe, object, embed, script, link, meta, base, animate, set")) {
+        node.remove();
+    }
+    for (const node of content.querySelectorAll("*")) {
+        for (const attr of Array.from(node.attributes)) {
+            if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
+                && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
+            if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
+        }
+        if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
+    }
+}
+
+async function resolveMediaAttributes(content: ParentNode, resolveMedia: ResolveMedia): Promise<void> {
+    await Promise.all(Array.from(content.querySelectorAll("[src], [poster], [srcset]"), async (node) => {
+        node.removeAttribute("srcset");
+        for (const attr of ["src", "poster"]) {
+            const value = node.getAttribute(attr);
+            if (value === null) continue;
+            const media = await resolveMedia(value);
+            if (media) node.setAttribute(attr, media.url);
+            else node.removeAttribute(attr);
+        }
+    }));
+}
+
+async function insertAvPlayers(
+    content: HTMLElement, tags: AVTag[], questionSide: boolean, resolveMedia: ResolveMedia,
+): Promise<void> {
+    const sources = await Promise.all(tags.map(({ value }) =>
+        value.case === "soundOrVideo" ? resolveMedia(value.value) : undefined));
+    const marker = new RegExp(`\\[anki:play:${questionSide ? "q" : "a"}:(\\d+)\\]`, "g");
+    const doc = content.ownerDocument;
+    const walker = doc.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const node of nodes) {
+        if (node.parentElement?.closest("style, textarea, select")) continue;
+        const matches = Array.from(node.data.matchAll(marker));
+        if (!matches.length) continue;
+        const replacement = doc.createDocumentFragment();
+        let offset = 0;
+        for (const { 0: token, 1: index, index: start } of matches) {
+            replacement.append(node.data.slice(offset, start));
+            offset = start + token.length;
+            const source = sources[Number(index)];
+            const { value } = tags[Number(index)] ?? {};
+            if (!source || value?.case !== "soundOrVideo" || !/^(audio|video)\//.test(source.type)) continue;
+            const player = doc.createElement(source.type.startsWith("video/") ? "video" : "audio");
+            player.src = source.url;
+            player.controls = true;
+            player.preload = "metadata";
+            player.setAttribute("aria-label", value.value);
+            replacement.append(player);
+        }
+        replacement.append(node.data.slice(offset));
+        node.replaceWith(replacement);
+    }
+}
+
+async function frameSource(
+    text: string, { css, latexSvg }: RenderCardResponse,
+    ordinal: number, questionSide: boolean, resolveMedia: ResolveMedia,
+): Promise<string> {
+    const side = await extractAvTags({ text, questionSide }, readOnly);
+    const latex = await extractLatex({ text: side.text, svg: latexSvg }, readOnly);
+    const template = document.createElement("template");
+    const content = template.content.ownerDocument.createElement("div");
+    content.id = "qa";
+    template.content.append(content);
+    content.innerHTML = latex.text;
+    disableNavigation(content);
+    await Promise.all([
+        resolveMediaAttributes(content, resolveMedia),
+        insertAvPlayers(content, side.avTags, questionSide, resolveMedia),
+    ]);
+    renderMathInElement(content, {
+        delimiters: [
+            { left: "\\(", right: "\\)", display: false },
+            { left: "\\[", right: "\\]", display: true },
+        ],
+        output: "mathml",
+        trust: false,
+        maxExpand: 1000,
+        errorCallback: () => {},
+    });
+
+    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
+    const safeCss = css.replace(/<\/style/gi, "<\\/style");
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video,audio{max-width:100%}${safeCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
+}
+
+export async function renderCardContent(card: RenderCardResponse, ordinal: number): Promise<[string, string]> {
+    const resolveMedia = createMediaResolver();
+    return Promise.all([
+        frameSource(renderNodes(card.questionNodes), card, ordinal, true, resolveMedia),
+        frameSource(renderNodes(card.answerNodes), card, ordinal, false, resolveMedia),
+    ]);
+}
