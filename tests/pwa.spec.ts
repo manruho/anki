@@ -104,6 +104,17 @@ test("launches, studies, and persists reviews while completely offline", async (
     await expect(page.locator("#connection-label")).toHaveText("Offline mode", { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 
+    // Refuses to reset app cache while offline so the user isn't locked out.
+    await page.getByRole("button", { name: "Offline & storage" }).click();
+    await page.getByRole("button", { name: "Reset app cache (keeps decks)" }).click();
+    await expect(page.locator("#storage-feedback")).toContainText("Reconnect to the internet");
+    await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+
+    // Direct navigation to cached footer documents still serves the document, not index.html.
+    await page.getByRole("link", { name: "Third-party notices" }).click();
+    await expect(page.locator("body")).toContainText("Third-party notices");
+    await expect(page.locator("body")).toContainText("Buf Technologies, Inc.");
+
     await context.setOffline(false);
 });
 
@@ -249,6 +260,11 @@ test("supports keyboard shortcuts and accessibility landmarks", async ({ page })
     await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
     await page.keyboard.press("Space");
     await expect(card.getByText("Tokyo")).toBeVisible();
+    // Repeated keydown events from holding Space must not auto-rate the card.
+    await page.evaluate(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByRole("button", { name: /^Good/ })).toBeVisible();
     await page.keyboard.press("4");
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
