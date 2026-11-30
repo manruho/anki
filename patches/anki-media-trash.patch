@@ -44,11 +44,11 @@ index 76d4293..0f36e2e 100644
  service MediaService {
    rpc CheckMedia(generic.Empty) returns (CheckMediaResponse);
    rpc AddMediaFile(AddMediaFileRequest) returns (generic.String);
-+  rpc PreviewMediaFiles(PreviewMediaFilesRequest) returns (generic.StringList);
++  rpc PreviewMediaFiles(PreviewMediaFilesRequest) returns (PreviewMediaFilesResponse);
    rpc TrashMediaFiles(TrashMediaFilesRequest) returns (generic.Empty);
    rpc EmptyTrash(generic.Empty) returns (generic.Empty);
    rpc RestoreTrash(generic.Empty) returns (generic.Empty);
-@@ -40,3 +41,7 @@ message AddMediaFileRequest {
+@@ -40,3 +41,12 @@ message AddMediaFileRequest {
    string desired_name = 1;
    bytes data = 2;
  }
@@ -56,11 +56,16 @@ index 76d4293..0f36e2e 100644
 +message PreviewMediaFilesRequest {
 +  repeated AddMediaFileRequest files = 1;
 +}
++
++message PreviewMediaFilesResponse {
++  repeated string names = 1;
++  uint64 bytes_needed = 2;
++}
 diff --git a/rslib/src/media/files.rs b/rslib/src/media/files.rs
 index 6be7367..aa1882a 100644
 --- a/rslib/src/media/files.rs
 +++ b/rslib/src/media/files.rs
-@@ -173,28 +173,46 @@ pub fn add_data_to_folder_uniquely<'a, P>(
+@@ -173,28 +173,55 @@ pub fn add_data_to_folder_uniquely<'a, P>(
  where
      P: AsRef<Path>,
  {
@@ -88,13 +93,17 @@ index 6be7367..aa1882a 100644
 +fn choose_media_filename(
 +    desired_name: &str,
 +    sha1: Sha1Hash,
-+    existing_hash: impl FnOnce(&str) -> Result<Option<Sha1Hash>, FileIoError>,
++    mut existing_hash: impl FnMut(&str) -> Result<Option<Sha1Hash>, FileIoError>,
 +) -> Result<(Cow<'_, str>, bool), FileIoError> {
 +    let name = normalize_filename(desired_name);
 +    match existing_hash(&name)? {
 +        None => Ok((name, true)),
 +        Some(hash) if hash == sha1 => Ok((name, false)),
-+        Some(_) => Ok((add_hash_suffix_to_file_stem(&name, &sha1).into(), true)),
++        Some(_) => {
++            let hashed_name = add_hash_suffix_to_file_stem(&name, &sha1);
++            let needs_write = existing_hash(&hashed_name)? != Some(sha1);
++            Ok((hashed_name.into(), needs_write))
++        }
      }
 +}
 
@@ -104,24 +113,29 @@ index 6be7367..aa1882a 100644
 -
 -    write_file(&target_path, data)?;
 -    Ok(hashed_name.into())
-+pub(super) fn preview_media_filenames<'a>(
++pub(super) fn preview_media_files<'a>(
 +    folder: &Path,
 +    files: impl Iterator<Item = (&'a str, &'a [u8])>,
-+) -> Result<Vec<String>, FileIoError> {
++) -> Result<(Vec<String>, u64), FileIoError> {
 +    let mut staged = std::collections::HashMap::new();
-+    files
++    let mut bytes_needed = 0;
++    let names = files
 +        .map(|(desired_name, data)| {
 +            let sha1 = sha1_of_data(data);
-+            let (name, _) = choose_media_filename(desired_name, sha1, |name| {
++            let (name, needs_write) = choose_media_filename(desired_name, sha1, |name| {
 +                match staged.get(name) {
 +                    Some(hash) => Ok(Some(*hash)),
 +                    None => existing_file_sha1(&folder.join(name)),
 +                }
 +            })?;
-+            staged.insert(name.clone(), sha1);
++            if needs_write {
++                bytes_needed += data.len() as u64;
++                staged.insert(name.clone(), sha1);
++            }
 +            Ok(name.into_owned())
 +        })
-+        .collect()
++        .collect::<Result<_, FileIoError>>()?;
++    Ok((names, bytes_needed))
  }
 
  /// Convert foo.jpg into foo-abcde12345679.jpg
@@ -133,13 +147,13 @@ index b2ec99d..9342068 100644
  use anki_proto::generic;
  use anki_proto::media::AddMediaFileRequest;
  use anki_proto::media::CheckMediaResponse;
-+use anki_proto::media::PreviewMediaFilesRequest;
++use anki_proto::media::{PreviewMediaFilesRequest, PreviewMediaFilesResponse};
  use anki_proto::media::TrashMediaFilesRequest;
 
  use crate::collection::Collection;
  use crate::error;
  use crate::error::OrNotFound;
-+use crate::media::files::preview_media_filenames;
++use crate::media::files::preview_media_files;
  use crate::notes::service::to_i64s;
  use crate::notetype::NotetypeId;
 
@@ -150,15 +164,15 @@ index b2ec99d..9342068 100644
 +    fn preview_media_files(
 +        &mut self,
 +        input: PreviewMediaFilesRequest,
-+    ) -> error::Result<generic::StringList> {
-+        Ok(preview_media_filenames(
++    ) -> error::Result<PreviewMediaFilesResponse> {
++        let (names, bytes_needed) = preview_media_files(
 +            &self.media_folder,
 +            input
 +                .files
 +                .iter()
 +                .map(|file| (file.desired_name.as_str(), file.data.as_slice())),
-+        )?
-+        .into())
++        )?;
++        Ok(PreviewMediaFilesResponse { names, bytes_needed })
 +    }
 +
      fn empty_trash(&mut self) -> error::Result<()> {

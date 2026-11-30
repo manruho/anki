@@ -1,5 +1,4 @@
 import { addMediaFile, previewMediaFiles } from "../../.build/generated/backend";
-import { readMedia } from "../../.build/generated/post";
 import { createMediaBlobResolver, mediaExtension, mediaType } from "../media";
 import { checkStorageSpace } from "../storage-quota";
 import { button, collectionWrite, element, readOnly } from "./ui";
@@ -32,7 +31,6 @@ function mediaMarkup(name: string, type: string, alt?: string): string {
 
 export function createMediaDraft(message: HTMLElement) {
     const assets = new Map<string, File>();
-    const savedNames = new Map<string, string>();
 
     function attach(input: HTMLTextAreaElement, files: File[], offset?: number) {
         const tokens = files.map(normalizeAttachment).map((file) => {
@@ -60,42 +58,27 @@ export function createMediaDraft(message: HTMLElement) {
         })));
         const withNames = (names: string[]) => used.reduce((result, [token, file], index) =>
             result.map((value) => value.replaceAll(token, () => mediaMarkup(names[index], file.type))), fields);
-        let previewNames: string[] | undefined;
-        async function resolveNames(): Promise<string[]> {
-            return previewNames ??= files.length ? (await previewMediaFiles({ files }, readOnly)).vals : [];
+        let preview: { names: string[]; bytesNeeded: bigint } | undefined;
+        async function plan() {
+            return preview ??= files.length
+                ? await previewMediaFiles({ files }, readOnly)
+                : { names: [], bytesNeeded: 0n };
         }
         return {
             async preview() {
-                return withNames(await resolveNames());
+                return withNames((await plan()).names);
             },
             async materialize() {
-                const names = [...await resolveNames()];
-                const pending = (await Promise.all(files.map(async (file, index) => {
-                    const [token] = used[index];
-                    if (savedNames.get(token) === names[index]) {
-                        const bytes = await readMedia(names[index]);
-                        if (bytes?.length === file.data.length && bytes.every((byte, offset) => byte === file.data[offset])) {
-                            return undefined;
-                        }
-                    }
-                    return { file, index, token };
-                }))).filter((entry) => entry !== undefined);
-                const bytesNeeded = pending.reduce((bytes, { file }) => bytes + file.data.length, 0);
-                if (bytesNeeded) await checkStorageSpace(bytesNeeded);
-                for (const { file, index, token } of pending) {
-                    names[index] = (await addMediaFile(file, { alertOnError: false })).val;
-                    savedNames.set(token, names[index]);
-                }
+                const { bytesNeeded } = await plan();
+                if (bytesNeeded) await checkStorageSpace(Number(bytesNeeded));
+                const names = [];
+                for (const file of files) names.push((await addMediaFile(file, { alertOnError: false })).val);
                 return withNames(names);
             },
         };
     }
 
-    function clear() {
-        assets.clear();
-        savedNames.clear();
-    }
-    return { attach, prepare, previewField, get: (token: string) => assets.get(token), clear };
+    return { attach, prepare, previewField, get: (token: string) => assets.get(token), clear: () => assets.clear() };
 }
 
 function dropCaret(input: HTMLTextAreaElement, x: number, y: number): number {

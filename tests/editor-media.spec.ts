@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 test.use({
@@ -95,13 +96,20 @@ test("rolls back an attachment when its storage write exceeds quota", async ({ p
     await expect(front).toHaveValue("Draft survives attachment failure");
 });
 
-test("retries an attachment save with room for only the file not yet stored", async ({ page, context }) => {
-    await page.addInitScript(({ bytes }) => {
+for (const repeatedAudio of [false, true]) {
+test(repeatedAudio
+    ? "retries a video save without recounting identical audio in both fields"
+    : "retries an attachment save with room for only the file not yet stored", async ({ page, context }) => {
+    const first = { name: "first-attachment.wav", mimeType: "audio/wav", buffer: wave() };
+    const second = repeatedAudio
+        ? { name: "second-attachment.webm", mimeType: "video/webm", buffer: readFileSync(join(import.meta.dirname, "hidden-video.webm")) }
+        : { name: "second-attachment.wav", mimeType: "audio/wav", buffer: wave() };
+    await page.addInitScript(({ quota, bytes }) => {
         navigator.storage.estimate = async () => ({
-            quota: 3 * bytes,
-            usage: localStorage.getItem("partial-attachment-save") ? 2 * bytes : 0,
+            quota,
+            usage: localStorage.getItem("partial-attachment-save") ? quota - bytes : 0,
         });
-    }, { bytes: wave().length });
+    }, { quota: 2 * first.buffer.length + second.buffer.length, bytes: second.buffer.length });
     await context.route("**/core-worker.js", async (route) => {
         const response = await route.fetch();
         await route.fulfill({
@@ -113,7 +121,7 @@ test("retries an attachment save with room for only the file not yet stored", as
                     if (String(key).endsWith('/first-attachment.wav')) {
                         this.transaction.addEventListener('complete', () => { firstSaved = true; });
                     }
-                    if (firstSaved && fail && String(key).endsWith('/second-attachment.wav')) {
+                    if (firstSaved && fail && String(key).endsWith(${JSON.stringify("/" + second.name)})) {
                         fail = false;
                         throw new DOMException('Test quota failure', 'QuotaExceededError');
                     }
@@ -125,13 +133,15 @@ test("retries an attachment save with room for only the file not yet stored", as
     await page.goto("./#add-note");
     const front = page.getByLabel("Front", { exact: true });
     await front.fill("Partial save ", { timeout: 30_000 });
-    const [picker] = await Promise.all([
-        page.waitForEvent("filechooser"),
-        page.getByRole("button", { name: "Attach media to Front", exact: true }).click(),
-    ]);
-    await picker.setFiles(["first", "second"].map((name) => ({
-        name: `${name}-attachment.wav`, mimeType: "audio/wav", buffer: wave(),
-    })));
+    async function attach(field: string, files: typeof first[]) {
+        const [picker] = await Promise.all([
+            page.waitForEvent("filechooser"),
+            page.getByRole("button", { name: `Attach media to ${field}`, exact: true }).click(),
+        ]);
+        await picker.setFiles(files);
+    }
+    await attach("Front", [first, second]);
+    if (repeatedAudio) await attach("Back", [first]);
     const save = page.getByRole("button", { name: "Add note", exact: true });
     await save.click();
     await expect(page.getByRole("alert").filter({ hasText: "Could not save the collection to this browser." })).toBeVisible();
@@ -140,8 +150,10 @@ test("retries an attachment save with room for only the file not yet stored", as
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("button", { name: "Open note", exact: true }).click();
     await page.reload();
-    await expect(front).toHaveValue("Partial save [sound:first-attachment.wav][sound:second-attachment.wav]");
+    await expect(front).toHaveValue(`Partial save [sound:first-attachment.wav][sound:${second.name}]`);
+    if (repeatedAudio) await expect(page.getByLabel("Back", { exact: true })).toHaveValue("[sound:first-attachment.wav]");
 });
+}
 
 test("pastes and drops images, attaches audio, and renders stored media after reload", async ({ page }) => {
     await page.goto("./#add-note");
