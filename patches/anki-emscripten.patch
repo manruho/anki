@@ -666,7 +666,7 @@ index a2e6bcc..884fdc1 100644
 +        backup_folder: impl AsRef<Path>,
 +        force: bool,
 +    ) -> Result<bool> {
-+        if !self.changed_since_last_backup()? {
++        if !force && !self.changed_since_last_backup()? {
 +            return Ok(false);
 +        }
 +        let limits = self.get_backup_limits();
@@ -700,6 +700,22 @@ index a2e6bcc..884fdc1 100644
              {
                  meta.created().ok()
              }
+@@ -92,8 +115,13 @@ fn backup_inner<P: AsRef<Path>>(
+ }
+ 
+ fn write_backup<S: AsRef<OsStr>>(col_data: &[u8], backup_folder: S, tr: &I18n) -> Result<()> {
+-    let out_path =
+-        Path::new(&backup_folder).join(format!("{}", Local::now().format(BACKUP_FORMAT_STRING)));
++    let mut ts = Local::now();
++    let mut out_path = Path::new(&backup_folder).join(format!("{}", ts.format(BACKUP_FORMAT_STRING)));
++    #[cfg(target_os = "emscripten")]
++    while out_path.exists() {
++        ts += chrono::Duration::seconds(1);
++        out_path = Path::new(&backup_folder).join(format!("{}", ts.format(BACKUP_FORMAT_STRING)));
++    }
+     export_colpkg_from_data(out_path, col_data, tr)
+ }
+ 
 diff --git a/rslib/src/backend/import_export.rs b/rslib/src/backend/import_export.rs
 index 6b2a6cb..906c249 100644
 --- a/rslib/src/backend/import_export.rs
