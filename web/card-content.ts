@@ -1,5 +1,4 @@
-import katex from "katex";
-import renderMathInElement from "katex/contrib/auto-render";
+import katex, { type KatexOptions } from "katex";
 import "katex/contrib/mhchem";
 
 import { extractAvTags, extractLatex } from "../.build/generated/backend";
@@ -9,8 +8,7 @@ import { createMediaResolver } from "./media";
 type ResolveMedia = ReturnType<typeof createMediaResolver>;
 const readOnly = { persist: false };
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
-const mathIgnoredTags = ["script", "noscript", "style", "textarea", "pre", "code", "option"];
-const mathOptions = { output: "mathml", trust: false, maxExpand: 1000 } as const;
+const mathIgnoredTags = new Set(["script", "noscript", "style", "textarea", "pre", "code", "option"]);
 
 function renderNodes(nodes: RenderedTemplateNode[]): string {
     return nodes.map(({ value }) => value.case === "text" ? value.value
@@ -104,61 +102,83 @@ function supportsInlinePlayer(node: Text): boolean {
     return true;
 }
 
-function rendersMath(text: string, displayMode: boolean): boolean {
-    try {
-        katex.renderToString(text, { ...mathOptions, displayMode, throwOnError: true });
-        return true;
-    } catch (error) {
-        if (error instanceof katex.ParseError) return false;
-        throw error;
-    }
-}
+function renderCardMath(content: HTMLElement): void {
+    const doc = content.ownerDocument;
+    let macros: NonNullable<KatexOptions["macros"]> = Object.create(null);
 
-function normalizeMathLineBreaks(content: HTMLElement): void {
-    const parents = new Set(Array.from(content.querySelectorAll("br"), br => br.parentElement!));
-    const ignored = mathIgnoredTags.join(", ");
-    for (const parent of parents) {
-        if (parent.closest(ignored)) continue;
+    function renderRun(nodes: (Text | HTMLBRElement)[]): void {
         let text = "";
-        let breaks: { node: HTMLBRElement; offset: number }[] = [];
-
-        function flush(): void {
-            if (breaks.length) {
-                let open: { offset: number; display: boolean } | undefined;
-                let nextBreak = 0;
-                for (const { 0: token, index } of text.matchAll(/\\(?:[()[\]]|\\)/g)) {
-                    if (token === "\\\\") continue;
-                    if (token === "\\(" || token === "\\[") {
-                        open = { offset: index + token.length, display: token === "\\[" };
-                        continue;
-                    }
-                    if (!open || open.display !== (token === "\\]")) continue;
-                    while (nextBreak < breaks.length && breaks[nextBreak].offset < open.offset) nextBreak++;
-                    if (nextBreak < breaks.length && breaks[nextBreak].offset < index
-                        && rendersMath(text.slice(open.offset, index), open.display)) {
-                        while (nextBreak < breaks.length && breaks[nextBreak].offset < index) {
-                            breaks[nextBreak++].node.replaceWith("\n");
-                        }
-                    }
-                    open = undefined;
-                }
-            }
-            text = "";
-            breaks = [];
-        }
-
-        for (const node of Array.from(parent.childNodes)) {
-            if (node.nodeType === Node.TEXT_NODE) {
-                text += node.textContent;
-            } else if (node instanceof HTMLBRElement) {
+        const breaks: { node: HTMLBRElement; offset: number }[] = [];
+        for (const node of nodes) {
+            if (node instanceof Text) {
+                text += node.data;
+            } else {
                 breaks.push({ node, offset: text.length });
                 text += "\n";
-            } else {
-                flush();
             }
         }
-        flush();
+        if (!text.includes("\\(") && !text.includes("\\[")) return;
+
+        const result = doc.createDocumentFragment();
+        let offset = 0;
+        let nextBreak = 0;
+        let open: { start: number; display: boolean; braces: number } | undefined;
+
+        function appendPlain(end: number): void {
+            while (nextBreak < breaks.length && breaks[nextBreak].offset < end) {
+                const entry = breaks[nextBreak++];
+                if (entry.offset >= offset) {
+                    result.append(text.slice(offset, entry.offset), entry.node.cloneNode());
+                    offset = entry.offset + 1;
+                }
+            }
+            result.append(text.slice(offset, end));
+        }
+
+        for (const { 0: token, index } of text.matchAll(/\\[()[\]{}\\]|[{}]/g)) {
+            if (token === "\\(" || token === "\\[") {
+                open = { start: index, display: token === "\\[", braces: 0 };
+            } else if (open && (token === "{" || token === "}")) {
+                open.braces += token === "{" ? 1 : -1;
+            } else if (open && open.braces <= 0 && token === (open.display ? "\\]" : "\\)")) {
+                const formula = text.slice(open.start + 2, index);
+                const span = doc.createElement("span");
+                const attempt = Object.assign(Object.create(null), macros);
+                try {
+                    katex.render(formula, span, {
+                        output: "mathml", trust: false, maxExpand: 1000, throwOnError: true,
+                        displayMode: open.display, globalGroup: true, macros: attempt,
+                    });
+                    macros = attempt;
+                    appendPlain(open.start);
+                    result.append(span);
+                    offset = index + token.length;
+                } catch (error) {
+                    if (!(error instanceof katex.ParseError)) throw error;
+                }
+                open = undefined;
+            }
+        }
+        if (!offset) return;
+        appendPlain(text.length);
+        nodes[0].before(result);
+        for (const node of nodes) node.remove();
     }
+
+    function visit(parent: Element): void {
+        let run: (Text | HTMLBRElement)[] = [];
+        for (const node of Array.from(parent.childNodes)) {
+            if (node instanceof Text || node instanceof HTMLBRElement) {
+                run.push(node);
+            } else {
+                renderRun(run);
+                run = [];
+                if (node instanceof Element && !mathIgnoredTags.has(node.localName)) visit(node);
+            }
+        }
+        renderRun(run);
+    }
+    visit(content);
 }
 
 async function frameSource(
@@ -177,16 +197,7 @@ async function frameSource(
         resolveMediaAttributes(content, resolveMedia),
         insertAvPlayers(content, side.avTags, questionSide, resolveMedia),
     ]);
-    normalizeMathLineBreaks(content);
-    renderMathInElement(content, {
-        ignoredTags: mathIgnoredTags,
-        delimiters: [
-            { left: "\\(", right: "\\)", display: false },
-            { left: "\\[", right: "\\]", display: true },
-        ],
-        ...mathOptions,
-        errorCallback: () => {},
-    });
+    renderCardMath(content);
 
     const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
     const safeCss = css.replace(/<\/style/gi, "<\\/style");

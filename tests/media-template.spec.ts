@@ -55,6 +55,12 @@ test("renders an imported template, plays its local audio and retains media afte
     const invalid = card.locator(".invalid-math");
     await expect(invalid.locator("br")).toHaveCount(1);
     await expect(invalid.locator("math")).toHaveCount(0);
+    const macro = card.locator(".macro-math");
+    await expect(macro.locator("math[display=block] mi")).toHaveText(["x", "y"]);
+    await expect(macro.locator("br")).toHaveCount(0);
+    const leaked = card.locator(".leaked-macro");
+    await expect(leaked.locator("br")).toHaveCount(1);
+    await expect(leaked.locator("math")).toHaveCount(0);
 
     await page.reload();
     await expect(question).toBeVisible({ timeout: 30_000 });

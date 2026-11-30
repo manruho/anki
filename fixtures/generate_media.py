@@ -56,7 +56,10 @@ def main() -> None:
         r"Square the legs, then take the square root: \[c=<br />\sqrt{3^2+4^2}=5\]"
         r"<br>Legacy LaTeX image: [$]5[/$]"
         r'<div class="unclosed-math">\(unfinished<br>\(x^2\)</div>'
-        r'<div class="invalid-math">\(\notacommand<br>x\)</div>',
+        r'<div class="invalid-math">\(\gdef\ankileaked{z}\notacommand<br>x\)</div>'
+        r'<div class="macro-math"><span>\(\gdef\ankifirst{x}\newcommand{\ankisecond}{y}\)</span>'
+        r"\[\ankifirst<br>+\ankisecond\]</div>"
+        r'<div class="leaked-macro">\[\ankileaked<br>+1\]</div>',
     ]))
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
