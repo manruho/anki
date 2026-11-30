@@ -58,6 +58,7 @@ let dialogRequest = 0;
 let renderedHash = "";
 let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
+let closeDeckOptionsModals: (() => Promise<void>) | undefined;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -131,6 +132,11 @@ async function changeRoute(): Promise<void> {
 
 async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     const request = ++navigation;
+    if (closeDeckOptionsModals) {
+        await closeDeckOptionsModals();
+        if (request !== navigation) return;
+        closeDeckOptionsModals = undefined;
+    }
     const route = readRoute();
     renderedHash = location.hash;
     deckOptions = undefined;
@@ -163,7 +169,7 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
         await collection;
         if (request !== navigation) return;
         if (route.page === "deck-options") {
-            const { loadDeckOptions } = await import("./deck-options");
+            const { loadDeckOptions, trackDeckOptionsModals } = await import("./deck-options");
             const options = await loadDeckOptions(route.id, {
                 onBusy(busy) {
                     if (request !== navigation) return;
@@ -184,6 +190,7 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
             });
             if (request !== navigation) return;
             screenTitle.textContent = actionsOptionsFor({ val: options.state.currentDeck.name });
+            closeDeckOptionsModals = trackDeckOptionsModals(screenContent);
             screen = mount(UpstreamScreen, {
                 target: screenContent, props: { screen: options.component, props: { state: options.state } },
             });

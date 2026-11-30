@@ -132,6 +132,29 @@ test("prompts before reloading with an uncommitted learning step edit", async ({
     expect(original).not.toBe("2m 12m");
 });
 
+test("unlocks the study screen when using Back with a deck-options modal open", async ({ page }) => {
+    await page.goto("./");
+    const deckOptions = page.getByRole("link", { name: "Deck Options" });
+    for (const open of [
+        () => page.locator(".setting-title").filter({ hasText: /^Learning steps$/ }).click(),
+        async () => {
+            await page.locator("button.chevron").click();
+            await page.getByText("Add Preset", { exact: true }).click();
+        },
+    ]) {
+        await deckOptions.click();
+        await open();
+        await expect(page.locator(".modal-backdrop")).toBeVisible();
+        await page.evaluate(() => history.back());
+        await expect(page.locator(".modal-backdrop")).toHaveCount(0);
+        await expect(page.locator("body")).not.toHaveClass(/modal-open/);
+        await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+        await expect(deckOptions).toBeVisible();
+    }
+    await deckOptions.click();
+    await expect(page).toHaveURL(/#deck-options\/1$/);
+});
+
 test("enables FSRS, optimizes, evaluates, and simulates from deck options", async ({ page }) => {
     await seedReviewHistory(page);
     await page.goto("./");
