@@ -77,6 +77,13 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await expect(page.locator("html")).toHaveClass(/night-mode/);
     await expect(results.getByRole("button", { name: "What is the capital of Japan?" })).toHaveCSS("color", "rgb(227, 234, 251)");
     await page.screenshot({ path: testInfo.outputPath("browse-dark.png"), animations: "disabled" });
+
+    await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
+    const replace = await openDialog(page, "Actions", "Find and Replace");
+    await replace.getByRole("textbox", { name: "Find", exact: true }).fill("Japan");
+    await replace.getByRole("textbox", { name: "Replace with" }).fill("$10");
+    await replace.getByRole("button", { name: "Apply" }).click();
+    await expect(results.getByRole("button", { name: "What is the capital of $10?" })).toBeVisible();
 });
 
 test("applies bulk changes to a keyboard range and persists them across reload", async ({ page }, testInfo) => {

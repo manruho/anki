@@ -64,9 +64,12 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
         case "replace": {
             const search = String(form.get("find") ?? "");
             if (!search) throw new Error("Enter the text to find.");
+            const regex = checked("regex");
+            const replacement = String(form.get("replacement") ?? "");
             return findAndReplace({
-                nids: await selectedNotes(ids, notesMode), search, replacement: String(form.get("replacement") ?? ""),
-                fieldName: value("field"), regex: checked("regex"), matchCase: checked("case"),
+                nids: await selectedNotes(ids, notesMode), search,
+                replacement: regex ? replacement : replacement.replaceAll("$", () => "$$"),
+                fieldName: value("field"), regex, matchCase: checked("case"),
             }, localErrors);
         }
         case "delete":
