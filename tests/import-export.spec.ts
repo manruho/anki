@@ -106,7 +106,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await expect(page.locator("#tools-dialog")).toBeVisible();
     await page.locator("#import-file-input").setInputFiles(sampleApkg);
     await expect(page.locator("#apkg-import-submit")).toBeVisible();
-    await page.locator("#apkg-with-scheduling").check();
+    await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
     await page.click("#apkg-import-submit");
 
     // Verify import log shows notes found & added
@@ -155,6 +155,34 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
 
     await freshContext.close();
     await context.close();
+});
+
+test("defaults APKG scheduling to on despite a legacy saved off value", async ({ page }) => {
+    await waitForReady(page);
+    await page.locator("#import-scheduling").uncheck();
+    await page.locator("#package").setInputFiles(sampleApkg);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.reload();
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(cardContentApkg);
+    await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
+});
+
+test("remembers an APKG scheduling opt-out when selecting another package after reload", async ({ page }) => {
+    await waitForReady(page);
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(sampleApkg);
+    const scheduling = page.locator("#apkg-with-scheduling");
+    await expect(scheduling).toBeChecked();
+    await scheduling.uncheck();
+    await page.click("#apkg-import-submit");
+    await expect(page.locator("#import-result .import-log")).toBeVisible();
+    await page.click("#tools-dialog-close");
+    await page.reload();
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(cardContentApkg);
+    await expect(scheduling).toBeVisible();
+    await expect(scheduling).not.toBeChecked();
 });
 
 test("imports CSV with preview, field mapping, tags, and duplicate updates, then exports Notes and Cards TSV", async ({ browser }) => {
