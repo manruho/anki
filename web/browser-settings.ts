@@ -1,3 +1,5 @@
+import { hasPendingCollectionWork } from "@generated/post";
+
 const appPath = new URL(".", document.baseURI).pathname;
 const localeKey = "anki-web-locale:" + appPath;
 const profilesKey = "anki-web-profiles:" + appPath;
@@ -25,6 +27,7 @@ export function selectedLocale(): string {
 }
 
 export function selectLocale(locale: string): void {
+    requireIdleCollection();
     if (locale) localStorage.setItem(localeKey, locale);
     else localStorage.removeItem(localeKey);
     location.reload();
@@ -60,10 +63,17 @@ export function readProfiles(): ProfileSettings {
 }
 
 function openProfile(settings: ProfileSettings): void {
+    requireIdleCollection();
     localStorage.setItem(profilesKey, JSON.stringify(settings));
     sessionStorage.setItem(tabProfileKey, settings.activeId);
     history.replaceState(history.state, "", "#study");
     location.reload();
+}
+
+function requireIdleCollection(): void {
+    if (hasPendingCollectionWork()) {
+        throw new Error("Wait for the collection operation to finish, then try again.");
+    }
 }
 
 function readTabProfile(): string {

@@ -13,6 +13,11 @@ const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
+let importing = 0;
+
+export function hasPendingCollectionWork(): boolean {
+    return importing > 0 || pending.size > 0;
+}
 
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
@@ -78,8 +83,13 @@ export async function saveCollection(): Promise<void> {
 }
 
 export async function importPackage(file: File): Promise<void> {
-    const buffer = await file.arrayBuffer();
-    await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+    importing++;
+    try {
+        const buffer = await file.arrayBuffer();
+        await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+    } finally {
+        importing--;
+    }
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {

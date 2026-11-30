@@ -87,6 +87,10 @@ test("keeps Default and named profiles isolated while both collections are open"
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
     await page.goto("./#study");
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+    await page.goto("./#preferences");
+    await language.getByRole("combobox").selectOption("en");
+    await language.getByRole("button").click();
+    await expect(page.locator("#screen-title")).toHaveText("Preferences");
     await page.close();
     await profiles.selectOption({ label: "Default" });
     await other.getByRole("button", { name: "Open", exact: true }).click();
@@ -96,4 +100,34 @@ test("keeps Default and named profiles isolated while both collections are open"
     await other.getByRole("button", { name: "Open", exact: true }).click();
     await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
+});
+
+test("blocks settings reloads during an import", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.evaluate(() => {
+        const read = File.prototype.arrayBuffer;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        window.addEventListener("finish-test-import", release, { once: true });
+        File.prototype.arrayBuffer = async function () {
+            await gate;
+            return read.call(this);
+        };
+    });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    const language = page.locator("#screen-content form").first();
+    await language.getByRole("combobox").selectOption("ar");
+    await language.getByRole("button").click();
+    await expect(language.getByRole("alert")).toHaveText(/Wait for the collection operation/);
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name:" }).fill("Wait for import");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator("#screen-content").getByRole("alert").last()).toHaveText(/Wait for the collection operation/);
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-test-import")));
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
 });
