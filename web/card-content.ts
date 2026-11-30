@@ -4,6 +4,7 @@ import "katex/contrib/mhchem";
 import { extractAvTags, extractLatex } from "../.build/generated/backend";
 import type { AVTag, RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 import { createMediaResolver } from "./media";
+import { IO_CARD_EXTRA_CSS, enhanceImageOcclusionCard } from "./io-review";
 
 type ResolveMedia = ReturnType<typeof createMediaResolver>;
 const readOnly = { persist: false };
@@ -199,10 +200,12 @@ async function frameSource(
         insertAvPlayers(content, side.avTags, questionSide, resolveMedia),
     ]);
     renderCardMath(content);
+    const isIo = await enhanceImageOcclusionCard(content, css);
 
     const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
     const safeCss = css.replace(/<\/style/gi, "<\\/style");
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video,audio{max-width:100%}${safeCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
+    const extraCss = isIo ? IO_CARD_EXTRA_CSS : "";
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video,audio{max-width:100%}${safeCss}${extraCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
 }
 
 export async function renderCardContent(card: RenderCardResponse, ordinal: number): Promise<[string, string]> {

@@ -25,6 +25,7 @@ const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
+const editIo = byId<HTMLAnchorElement>("edit-io");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
@@ -111,6 +112,7 @@ function showEmpty(title: string, description: string): void {
     reveal.hidden = true;
     ratings.hidden = true;
     cardInfo.hidden = true;
+    editIo.hidden = true;
 }
 
 async function refreshDecks(): Promise<void> {
@@ -166,6 +168,13 @@ async function nextCard(): Promise<void> {
     reveal.hidden = false;
     cardInfo.href = routeHref({ page: "card-info", id });
     cardInfo.hidden = false;
+    const isIo = question.includes('id="image-occlusion-svg"') || answer.includes('id="image-occlusion-svg"');
+    if (isIo) {
+        editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
+        editIo.hidden = false;
+    } else {
+        editIo.hidden = true;
+    }
 }
 
 reveal.onclick = () => void run(async () => {
@@ -269,11 +278,14 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    if ((event as CustomEvent).detail !== "browser") return;
-    collectionChanged = true;
-    refreshStudyIfNeeded();
+    const detail = (event as CustomEvent<string>).detail;
+    if (detail === "browser") {
+        collectionChanged = true;
+        refreshStudyIfNeeded();
+    } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
+        collectionChanged = true;
+    }
 });
-
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = route?.page !== "study";
@@ -340,7 +352,6 @@ window.addEventListener("beforeunload", (event) => {
         event.returnValue = "";
     }
 });
-
 void run(async () => {
     try {
         await opened;
