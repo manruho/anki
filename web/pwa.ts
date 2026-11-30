@@ -396,6 +396,12 @@ export function initPwa(options: { announce?: (text: string) => void } = {}): Pw
     });
 
     resetCacheButton?.addEventListener("click", async () => {
+        if (!navigator.onLine) {
+            if (storageFeedbackEl) {
+                storageFeedbackEl.textContent = "Reconnect to the internet before resetting the app cache so the app can reload.";
+            }
+            return;
+        }
         resetCacheButton.disabled = true;
         const worker = await getActiveWorker();
         if (worker) {
