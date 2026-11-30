@@ -175,9 +175,11 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
 
         const upload = el("button", { type: "button", className: "primary", textContent: "Upload current collection", disabled: busy });
         upload.onclick = () => void runWithCollection(async () => {
+            const uploadUid = user?.uid;
+            if (!uploadUid) throw new Error("Sign in with Google before syncing.");
             const currentSlot = service!.normalizeSyncSlot(slot);
             const bytes = await exportColpkgFile(true, false);
-            const uploaded = await service!.uploadSnapshot(currentSlot, bytes);
+            const uploaded = await service!.uploadSnapshot(currentSlot, bytes, uploadUid);
             metadata = uploaded;
             metadataError = "";
             errorText = "";

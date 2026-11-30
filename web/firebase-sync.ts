@@ -124,9 +124,12 @@ export interface SnapshotMetadata {
     uploaderEmail: string;
 }
 
-function requireUser(): SyncUser {
+function requireUser(expectedUid?: string): SyncUser {
     const user = firebaseServices().auth.currentUser;
     if (!user) throw new Error("Sign in with Google before syncing.");
+    if (expectedUid && user.uid !== expectedUid) {
+        throw new Error("The signed-in Google account changed during sync. Try the operation again.");
+    }
     return publicUser(user);
 }
 
@@ -176,8 +179,8 @@ export async function readSnapshotMetadata(slotInput: string): Promise<SnapshotM
     return parseSnapshotMetadata(snapshot.data(), slot);
 }
 
-export async function uploadSnapshot(slotInput: string, bytes: Uint8Array): Promise<SnapshotMetadata> {
-    const user = requireUser();
+export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expectedUid?: string): Promise<SnapshotMetadata> {
+    const user = requireUser(expectedUid);
     const slot = normalizeSyncSlot(slotInput);
     const sha256 = await sha256Hex(bytes);
     const metadata: SnapshotMetadata = {
