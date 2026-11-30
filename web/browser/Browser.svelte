@@ -245,7 +245,11 @@
     function clickRow(event: MouseEvent, id: bigint, checkbox = false) {
         if (locked) return;
         select(id, event.shiftKey, checkbox || event.ctrlKey || event.metaKey);
-        if (!checkbox) tableRegion.querySelector<HTMLInputElement>(`[data-row-id="${id}"]`)?.focus();
+        if (checkbox && event.currentTarget instanceof HTMLInputElement) {
+            event.currentTarget.checked = selected.has(id);
+        } else {
+            tableRegion.querySelector<HTMLInputElement>(`[data-row-id="${id}"]`)?.focus();
+        }
     }
 
     const previewTarget = $derived(focused !== undefined && selected.has(focused) ? focused : [...selected][0]);

@@ -89,6 +89,10 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await first.press("Enter");
     await first.press("Shift+ArrowDown");
     await expect(results.getByRole("checkbox", { name: "Select all results" })).toBeChecked();
+    const last = results.locator("tbody input").last();
+    await last.click({ modifiers: ["Shift"] });
+    await expect(first).toBeChecked();
+    await expect(last).toBeChecked();
 
     const flag = await openDialog(page, "Actions", "Set Flag");
     await flag.getByLabel("Flag").selectOption({ label: "Red" });
