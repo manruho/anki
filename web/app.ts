@@ -4,7 +4,7 @@ import {
 } from "@generated/backend";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
 import { ConfigKey_Bool } from "@generated/anki/config_pb";
-import { importPackage, saveCollection } from "@generated/post";
+import { hasPendingCollectionWrite, importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
 import { renderCardContent, renderCardSide } from "./card-content";
@@ -14,7 +14,7 @@ import { errors, showError, type EditorSession } from "./editor/ui";
 import { initMediaCheck } from "./media-check";
 import { initPwa } from "./pwa";
 import { createReviewerAudio } from "./reviewer-audio";
-import { collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -64,7 +64,8 @@ const pwa = initPwa({
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating && collectionActions === 0 && !activeEditor?.isDirty();
+        return !busy && !pendingRating && collectionActions === 0
+            && !hasPendingCollectionWrite() && !activeEditor?.isDirty();
     },
     async emptyMediaTrash() {
         await withCollection(() => emptyTrash({}, { alertOnError: false }));
@@ -303,6 +304,12 @@ packageInput.onchange = () => {
         }
     });
 };
+
+collectionChanges.addEventListener("change", (event) => {
+    if ((event as CustomEvent).detail !== "browser") return;
+    collectionChanged = true;
+    refreshStudyIfNeeded();
+});
 
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     if (route?.page !== "study") audio.stop();

@@ -53,6 +53,7 @@ let lastSave = 0;
 let unsaved = false;
 const mediaWrites = new Set(["checkMedia", "trashMediaFiles", "restoreTrash"]);
 class RetryEditorWrite extends Error {}
+class RpcSaveError extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -230,7 +231,10 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
                 return writeCollection(module, request);
             }
             const result = call(module, request.method, request.bytes);
-            if (request.persist) await save(module);
+            if (request.persist) {
+                try { await save(module); }
+                catch (error) { throw new RpcSaveError(error instanceof Error ? error.message : String(error)); }
+            }
             return result;
         }
         case "import": {
@@ -267,6 +271,7 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
             self.postMessage({
                 id: data.id, error: error instanceof Error ? error.message : String(error),
                 retryEditorWrite: error instanceof RetryEditorWrite,
+                mutationApplied: error instanceof RpcSaveError,
             });
         }
     });

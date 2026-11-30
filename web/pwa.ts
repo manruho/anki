@@ -118,6 +118,7 @@ export function initPwa(options: {
     const shortcutsDialog = byId<HTMLDialogElement>("shortcuts-dialog");
 
     const updateBanner = byId("update-banner");
+    const updateMessage = byId("update-message");
     const updateNowButton = byId<HTMLButtonElement>("update-now");
     const updateDismissButton = byId<HTMLButtonElement>("update-dismiss");
 
@@ -228,6 +229,7 @@ export function initPwa(options: {
 
     function showUpdateBanner(): void {
         if (!updateBanner) return;
+        if (updateMessage) updateMessage.textContent = "A new version of Anki Study Room is ready.";
         updateBanner.hidden = false;
         announce("A new version of Anki Study Room is ready.");
     }
@@ -381,6 +383,14 @@ export function initPwa(options: {
     storageTrigger?.addEventListener("click", openStorageDialog);
     shortcutsTrigger?.addEventListener("click", toggleShortcutsDialog);
 
+    function blockUpdateDuringSave(): boolean {
+        if (canReload()) return false;
+        if (updateBanner) updateBanner.hidden = false;
+        if (updateMessage) updateMessage.textContent = "Wait for the current import or save to finish, then try updating again.";
+        if (updateNowButton) updateNowButton.disabled = false;
+        return true;
+    }
+
     async function applyRolledBackUpdate(): Promise<void> {
         if (!canReload()) {
             announce("Wait for the current import or save to finish before updating.");
@@ -396,6 +406,11 @@ export function initPwa(options: {
         const result = await sendSwMessage<{ ok: boolean; activeVersion?: string; reason?: string }>(worker, { type: "REAPPLY_UPDATE" });
         if (result?.ok) {
             pendingRolledBackVersion = null;
+            if (blockUpdateDuringSave()) {
+                void refreshSwUi();
+                if (storageFeedbackEl) storageFeedbackEl.textContent = "Wait for the current import or save to finish, then close this dialog and select Update now.";
+                return;
+            }
             announce(`Updated to version ${result.activeVersion}. Reloading…`);
             window.location.reload();
         } else {
@@ -406,10 +421,7 @@ export function initPwa(options: {
     }
 
     updateNowButton?.addEventListener("click", () => {
-        if (!canReload()) {
-            announce("Wait for the current import or save to finish before updating.");
-            return;
-        }
+        if (blockUpdateDuringSave()) return;
         const waiting = swRegistration?.waiting;
         if (waiting) {
             updateNowButton.disabled = true;
@@ -530,9 +542,12 @@ export function initPwa(options: {
         navigator.serviceWorker.addEventListener("controllerchange", () => {
             if (reloadingForSw) return;
             if (pendingUserUpdate) {
-                reloadingForSw = true;
-                window.location.reload();
-                return;
+                pendingUserUpdate = false;
+                if (!blockUpdateDuringSave()) {
+                    reloadingForSw = true;
+                    window.location.reload();
+                    return;
+                }
             }
             swReady = true;
             updateConnectionIndicator();
