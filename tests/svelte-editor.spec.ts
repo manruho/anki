@@ -7,7 +7,7 @@ test("collapses and expands a field with the keyboard", async ({ page }) => {
     const toggle = surface.getByRole("button", { name: "Front", exact: true });
     const front = surface.getByRole("textbox", { name: "Front", exact: true });
     await expect(front).toBeVisible();
-    await page.getByLabel("Deck", { exact: true }).focus();
+    await page.getByRole("combobox", { name: "Deck", exact: true }).focus();
     await page.keyboard.press("Tab");
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Enter");
