@@ -66,6 +66,7 @@ fi
 product="$upstream/target/$target/release"
 cp "$product/web-anki-core.js" dist/core.mjs
 cp "$product/web_anki_core.wasm" dist/
+cp node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm dist/template-runtime.wasm
 cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
 cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \

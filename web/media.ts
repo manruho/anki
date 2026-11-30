@@ -5,7 +5,7 @@ const mimeTypes = new Map([
     ["svg", "image/svg+xml"], ["webp", "image/webp"], ["avif", "image/avif"], ["bmp", "image/bmp"],
     ["mp3", "audio/mpeg"], ["wav", "audio/wav"], ["ogg", "audio/ogg"], ["oga", "audio/ogg"],
     ["opus", "audio/ogg"], ["m4a", "audio/mp4"], ["aac", "audio/aac"], ["flac", "audio/flac"],
-    ["mp4", "video/mp4"], ["webm", "video/webm"], ["ogv", "video/ogg"],
+    ["mp4", "video/mp4"], ["webm", "video/webm"], ["weba", "audio/webm"], ["ogv", "video/ogg"],
 ]);
 
 export function createMediaResolver() {

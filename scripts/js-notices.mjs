@@ -9,6 +9,20 @@ const licenses = {
         copyright: "Copyright (c) 2013-2020 Khan Academy and other contributors",
         files: ["../node_modules/katex/LICENSE"],
     },
+    "mathjax-full@3.2.2": {
+        copyright: "Copyright (c) 2017-2022 The MathJax Consortium",
+        files: ["../node_modules/mathjax-full/LICENSE"],
+    },
+    "mhchemparser@4.2.1": {
+        copyright: "Copyright (c) 2015-2023 Martin Hensel",
+        files: ["../node_modules/mhchemparser/LICENSE.txt"],
+    },
+    ...Object.fromEntries([
+        "quickjs-emscripten", "quickjs-emscripten-core", "@jitl/quickjs-ffi-types", "@jitl/quickjs-wasmfile-release-sync",
+    ].map((name) => [`${name}@0.31.0`, {
+        copyright: "Copyright (c) 2019-2024 Jake Teton-Landis",
+        files: [`../node_modules/${name}/LICENSE`],
+    }])),
 };
 
 const { outputs } = JSON.parse(readFileSync(process.argv[2], "utf8"));

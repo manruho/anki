@@ -56,6 +56,7 @@
         <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
         <input id="package" type="file" accept=".apkg" hidden>
         <a href="./sample.apkg" download>Download a sample deck</a>
+        <button id="check-media" class="outlined" type="button" disabled>Check media</button>
       </div>
     </aside>
     <section id="study-section" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
@@ -75,6 +76,8 @@
         <iframe id="card-content" title="Study card" sandbox referrerpolicy="no-referrer" hidden></iframe>
       </div>
       <div class="study-actions">
+        <button id="replay" class="outlined" type="button" aria-keyshortcuts="R" hidden>Replay audio <kbd aria-hidden="true">R</kbd></button>
+        <button id="edit-note" class="outlined" type="button" hidden>Edit note</button>
         <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
         <div id="ratings" hidden></div>
       </div>
@@ -82,6 +85,34 @@
     </section>
   </main>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
+
+  <dialog id="media-dialog" class="modal" aria-labelledby="media-dialog-title">
+    <div class="modal-header">
+      <h2 id="media-dialog-title">Media check</h2>
+      <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close media check">✕</button>
+    </div>
+    <div class="modal-body">
+      <pre aria-live="polite"></pre>
+      <div class="modal-actions">
+        <button id="trash-unused" class="outlined" type="button" hidden>Move unused files to trash</button>
+        <button id="restore-media" class="outlined" type="button" hidden>Restore trash</button>
+        <button id="empty-media-trash" class="outlined" type="button" hidden>Empty trash</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="edit-dialog" class="modal" aria-labelledby="edit-dialog-title">
+    <div class="modal-header">
+      <h2 id="edit-dialog-title">Edit note</h2>
+      <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close note editor">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted">Edit field HTML, paste media from the clipboard, or record audio into a field.</p>
+      <div id="edit-fields"></div>
+      <p id="edit-feedback" role="status" aria-live="polite"></p>
+      <button id="edit-save" class="primary" type="button">Save note</button>
+    </div>
+  </dialog>
 
   <dialog id="storage-dialog" class="modal" aria-labelledby="storage-dialog-title">
     <div class="modal-header">
@@ -123,6 +154,7 @@
     <div class="modal-body">
       <dl class="shortcuts-list">
         <div><dt><kbd>Space</kbd> / <kbd>Enter</kbd></dt><dd>Show answer, or rate Good</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Replay card audio</dd></div>
         <div><dt><kbd>1</kbd></dt><dd>Rate Again</dd></div>
         <div><dt><kbd>2</kbd></dt><dd>Rate Hard</dd></div>
         <div><dt><kbd>3</kbd></dt><dd>Rate Good</dd></div>

@@ -19,6 +19,8 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect(frame).toHaveAttribute("sandbox", "");
     await expect(question).toBeVisible();
     await expect(card.locator("body")).toHaveClass("card card2");
+    await expect(card.locator("#script-result")).toHaveText("Template script ran in isolation");
+    await expect(card.locator("script")).toHaveCount(0);
     await expect(card.locator("body")).toHaveCSS("color", "rgb(32, 46, 84)");
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(math).toBeVisible();
@@ -30,13 +32,8 @@ test("renders an imported template, plays its local audio and retains media afte
     await player.click({ position: { x: 24, y: 20 } });
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
     await player.evaluate((audio: HTMLAudioElement) => { audio.pause(); audio.currentTime = 0; });
-    const fallbackPlayers = card.locator("#qa > audio");
-    await expect(fallbackPlayers).toHaveCount(3);
-    for (const fallback of await fallbackPlayers.all()) {
-        await expect(fallback).toBeVisible();
-        await expect(fallback).toHaveJSProperty("controls", true);
-        await expect(fallback).toHaveJSProperty("duration", 1);
-    }
+    await expect(card.locator("audio")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Replay audio" })).toBeVisible();
     await expect(card.locator("#qa")).not.toContainText("[anki:play:");
     await expect(card.locator(".solution")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("media-question.png") });
@@ -61,9 +58,50 @@ test("renders an imported template, plays its local audio and retains media afte
     const leaked = card.locator(".leaked-macro");
     await expect(leaked.locator("br")).toHaveCount(1);
     await expect(leaked.locator("math")).toHaveCount(0);
+    await expect(card.locator(".physics-math .mathjax math mfrac")).toHaveCount(1);
+    await card.locator(".physics-math").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("h2-mathjax.png") });
 
     await page.reload();
     await expect(question).toBeVisible({ timeout: 30_000 });
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(player).toHaveJSProperty("duration", 1);
+});
+
+test("autoplays and replays hidden sound tags without adding inline controls, and reads answer TTS", async ({ page }) => {
+    await page.addInitScript(() => {
+        const log: string[] = [];
+        Object.defineProperty(window, "playbackLog", { value: log });
+        window.Audio = class extends Audio {
+            override async play() {
+                log.push("audio");
+                queueMicrotask(() => this.dispatchEvent(new Event("ended")));
+            }
+        } as typeof Audio;
+        speechSynthesis.speak = (utterance) => {
+            log.push(`${utterance.lang} ${utterance.rate.toFixed(1)} ${utterance.text}`);
+            queueMicrotask(() => utterance.dispatchEvent(new Event("end")));
+        };
+    });
+    const logged = (clear = false) => page.evaluate((clear) => {
+        const log = (window as unknown as { playbackLog: string[] }).playbackLog;
+        return clear ? log.splice(0) : log;
+    }, clear);
+    const question = Array<string>(4).fill("audio");
+    const answer = "en-US 1.2 The hypotenuse is five.";
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(fixture);
+    const deck = page.getByRole("button", { name: "Media · Geometry" });
+    await deck.click();
+    await expect.poll(async () => (await logged()).slice(-4)).toEqual(question);
+    await logged(true);
+    await page.getByRole("button", { name: "Replay audio" }).click();
+    await expect.poll(() => logged()).toEqual(question);
+    await logged(true);
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect.poll(() => logged()).toEqual([answer]);
+    await logged(true);
+    await page.getByRole("button", { name: "Replay audio" }).click();
+    await expect.poll(() => logged()).toEqual([...question, answer]);
 });

@@ -1,0 +1,86 @@
+import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+
+const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+
+test("pastes and records media into a note, then checks missing and unused media", async ({ page }, testInfo) => {
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            const audio = new AudioContext();
+            const stream = audio.createMediaStreamDestination();
+            const oscillator = audio.createOscillator();
+            oscillator.connect(stream);
+            oscillator.start();
+            return stream.stream;
+        };
+    });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    const card = page.frameLocator("#card-content");
+    await page.getByRole("button", { name: "Edit note" }).click();
+    const editor = page.getByRole("dialog", { name: "Edit note" });
+    const field = editor.getByLabel("Front", { exact: true });
+    await field.evaluate((input: HTMLTextAreaElement) => {
+        const data = new DataTransfer();
+        data.items.add(new File([
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="blue"/></svg>',
+        ], "pasted.svg", { type: "image/svg+xml" }));
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(editor.getByRole("status")).toContainText("Attached pasted.svg");
+    await editor.getByRole("button", { name: "Record audio" }).first().click();
+    await expect(editor.getByRole("status")).toHaveText("Recording from the microphone…");
+    await page.screenshot({ path: testInfo.outputPath("h2-recording.png") });
+    await editor.getByRole("button", { name: "Stop recording" }).click();
+    await expect(editor.getByRole("status")).toContainText("Attached recording-");
+    await page.screenshot({ path: testInfo.outputPath("h2-paste.png") });
+    await editor.getByRole("button", { name: "Save note" }).click();
+    await expect(editor).not.toBeVisible();
+    await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 24);
+    await expect(card.locator("audio")).toHaveAttribute("src", /^data:audio\//);
+
+    await page.getByRole("button", { name: "Edit note" }).click();
+    await field.fill('Missing image <img src="not-present.png">');
+    await editor.getByRole("button", { name: "Save note" }).click();
+    await page.getByRole("button", { name: "Check media" }).click();
+    const check = page.getByRole("dialog", { name: "Media check" });
+    await expect(check.locator("pre")).toContainText("not-present.png");
+    await expect(check.locator("pre")).toContainText("pasted.svg");
+    await page.screenshot({ path: testInfo.outputPath("h2-media-check.png") });
+    await check.getByRole("button", { name: "Move unused files to trash" }).click();
+    await expect(check.getByRole("button", { name: "Restore trash" })).toBeVisible();
+    await check.getByRole("button", { name: "Restore trash" }).click();
+    await expect(check.locator("pre")).toContainText("pasted.svg");
+});
+
+test("keeps a pasted draft when quota is low and saves it after space is freed", async ({ page }, testInfo) => {
+    await page.addInitScript(() => {
+        navigator.storage.estimate = async () => ({
+            usage: localStorage.getItem("low-space") ? 9999 : 1,
+            quota: 10000,
+        });
+    });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Edit note" }).click();
+    const editor = page.getByRole("dialog", { name: "Edit note" });
+    await editor.getByLabel("Front", { exact: true }).evaluate((input) => {
+        const data = new DataTransfer();
+        data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'],
+            "draft.svg", { type: "image/svg+xml" }));
+        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        localStorage.setItem("low-space", "true");
+    });
+    await editor.getByRole("button", { name: "Save note" }).click();
+    await expect(editor.getByRole("status")).toContainText("Browser storage quota is too low");
+    await expect(editor.getByLabel("Front", { exact: true })).toHaveValue(/media draft/);
+    await page.screenshot({ path: testInfo.outputPath("h2-quota.png") });
+    await page.evaluate(() => localStorage.removeItem("low-space"));
+    await editor.getByRole("button", { name: "Save note" }).click();
+    await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
+});

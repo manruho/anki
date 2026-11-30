@@ -1,11 +1,15 @@
 import {
-    answerCard, describeNextStates, getCurrentDeck, getDeckNames,
+    answerCard, describeNextStates, getConfigBool, getCurrentDeck, getDeck, getDeckConfig, getDeckNames,
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "../.build/generated/backend";
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
+import { ConfigKey_Bool } from "../.build/generated/anki/config_pb";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
 import { renderCardContent } from "./card-content";
+import { initMediaCheck } from "./media-check";
+import { initMediaEditor } from "./media-editor";
 import { initPwa } from "./pwa";
+import { createReviewerAudio } from "./reviewer-audio";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -16,6 +20,9 @@ const study = document.querySelector(".study")!;
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
+const replay = byId<HTMLButtonElement>("replay");
+const edit = byId<HTMLButtonElement>("edit-note");
+const mediaCheck = byId<HTMLButtonElement>("check-media");
 const ratings = byId("ratings");
 const errorBox = byId("error");
 const notice = byId("notice");
@@ -24,7 +31,10 @@ const frame = byId<HTMLIFrameElement>("card-content");
 const readOnly = { persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
 
-let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
+let card: Awaited<ReturnType<typeof renderCardContent>> & {
+    id: bigint; noteId: bigint; states: SchedulingStates; startedAt: number; autoplay: boolean; replayQuestion: boolean;
+} | undefined;
+const audio = createReviewerAudio();
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
@@ -33,15 +43,18 @@ const pwa = initPwa({
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating;
+        return !busy && !pendingRating && editor.canReload();
     },
 });
+const editor = initMediaEditor(run, nextCard);
+initMediaCheck(run);
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = value || !ready || !!pendingRating;
-    for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
+    mediaCheck.disabled = importButton.disabled;
+    for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button, #media-dialog .modal-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
 }
@@ -66,6 +79,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 }
 
 function showEmpty(title: string, description: string): void {
+    audio.stop();
     card = undefined;
     frame.hidden = true;
     frame.removeAttribute("srcdoc");
@@ -73,6 +87,8 @@ function showEmpty(title: string, description: string): void {
     byId("empty-title").textContent = title;
     byId("empty-body").textContent = description;
     reveal.hidden = true;
+    replay.hidden = true;
+    edit.hidden = true;
     ratings.hidden = true;
 }
 
@@ -116,14 +132,36 @@ async function nextCard(): Promise<void> {
         return;
     }
     const id = next.card.id;
-    const rendered = await renderExistingCard({ cardId: id }, readOnly);
-    const [question, answer] = await renderCardContent(rendered, next.card.templateIdx);
-    card = { id, states: next.states, startedAt: performance.now(), answer };
-    frame.srcdoc = question;
+    const [rendered, deck, hideButtons] = await Promise.all([
+        renderExistingCard({ cardId: id, partialRender: true }, readOnly),
+        getDeck({ did: next.card.originalDeckId || next.card.deckId }, readOnly),
+        getConfigBool({ key: ConfigKey_Bool.HIDE_AUDIO_PLAY_BUTTONS }, readOnly),
+    ]);
+    const config = deck.kind.case === "normal"
+        ? (await getDeckConfig({ dcid: deck.kind.value.configId }, readOnly)).config : undefined;
+    const content = await renderCardContent(rendered, next.card.templateIdx, hideButtons.val);
+    card = { ...content, id, noteId: next.card.noteId, states: next.states, startedAt: performance.now(),
+        autoplay: !config?.disableAutoplay, replayQuestion: !config?.skipQuestionWhenReplayingAnswer };
+    frame.srcdoc = card.question;
     frame.hidden = false;
     empty.hidden = true;
     reveal.hidden = false;
+    replay.hidden = !card.questionAudio.length;
+    edit.hidden = false;
+    if (card.autoplay) audio.play(card.questionAudio);
 }
+
+edit.onclick = () => void run(async () => {
+    if (!card) return;
+    audio.stop();
+    await editor.open(card.noteId);
+});
+
+replay.onclick = () => {
+    if (!card) return;
+    audio.play(!reveal.hidden ? card.questionAudio
+        : [...(card.replayQuestion ? card.questionAudio : []), ...card.answerAudio]);
+};
 
 reveal.onclick = () => void run(async () => {
     if (!card) return;
@@ -131,6 +169,9 @@ reveal.onclick = () => void run(async () => {
     const { vals } = await describeNextStates(active.states, readOnly);
     frame.srcdoc = active.answer;
     reveal.hidden = true;
+    replay.hidden = !active.answerAudio.length && !(active.replayQuestion && active.questionAudio.length);
+    if (active.autoplay) audio.play(active.answerAudio);
+    else audio.stop();
     ratings.replaceChildren();
     const states = [active.states.again, active.states.hard, active.states.good, active.states.easy];
     for (const [rating, label] of labels.entries()) {
@@ -200,6 +241,12 @@ document.addEventListener("keydown", (event) => {
 
     if (document.querySelector("dialog[open]")) return;
     if (!ready || busy) return;
+
+    if (event.key.toLowerCase() === "r" && !replay.hidden && !replay.disabled) {
+        event.preventDefault();
+        replay.click();
+        return;
+    }
 
     if (event.key === " " || event.key === "Enter") {
         const active = document.activeElement;

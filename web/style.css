@@ -148,6 +148,10 @@ h1 { font-size: clamp(1.3rem, 4vw, 2rem); line-height: 1.2; margin: 5px 0 0; ove
 #empty p { margin: 0; color: var(--muted); }
 .study-actions { text-align: center; margin-top: 16px; }
 iframe { border: 0; width: 100%; height: 305px; }
+#media-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#edit-fields { display: grid; gap: 14px; }
+#edit-fields label { display: block; font-weight: 700; }
+#edit-fields textarea { display: block; width: 100%; min-height: 52px; margin: 5px 0; resize: vertical; }
 #ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #ratings button { border: 1px solid var(--line); background: #f7f9ff; color: var(--ink); border-radius: 9px; font-weight: 700; padding: 10px 4px; min-height: 54px; }
 #ratings button:hover { border-color: var(--blue); background: var(--blue-soft); }
