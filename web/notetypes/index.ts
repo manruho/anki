@@ -6,7 +6,7 @@ import { Notetype_Config_Kind, Notetype_Field, Notetype_Template, StockNotetype_
 import type { RenderCardResponse } from "../../.build/generated/anki/card_rendering_pb";
 import type { Note } from "../../.build/generated/anki/notes_pb";
 import { saveCollection } from "../../.build/generated/post";
-import { button, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "../editor/ui";
+import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "../editor/ui";
 
 const stock = [
     [StockNotetype_Kind.BASIC, "Basic"],
@@ -29,7 +29,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const stockName = element("input");
     stockName.placeholder = "e.g. Vocabulary";
     const create = element("form");
-    const createButton = element("button", "Add from stock");
+    const createButton = collectionWrite(element("button", "Add from stock"));
     stockName.required = true;
     create.append(row(label("Stock note type", stockChoice), label("New note type name", stockName), createButton));
     const retry = button("Retry saving", () => void run(persist));
@@ -51,9 +51,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             retry.hidden = true;
             message.textContent = "";
             await reload(draft?.id);
-        });
+        }, [retry]);
 
     async function run(action: () => Promise<void>) {
+        if (watcher.isStale()) return;
         controls.disabled = true;
         retry.disabled = true;
         try {
@@ -66,8 +67,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         } catch (err) {
             showError(error, err);
         } finally {
-            controls.disabled = watcher.isStale() || !!pending;
-            retry.disabled = false;
+            controls.disabled = !watcher.isStale() && !!pending;
+            retry.disabled = watcher.isStale();
             retry.hidden = watcher.isStale() || !pending;
         }
     }
@@ -99,6 +100,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const canLeave = () => !draft || draft.equals(original) || confirm("Discard your unsaved note type changes?");
     existing.onchange = () => {
         const value = existing.value;
+        if (watcher.isStale()) {
+            if (draft) existing.value = String(draft.id);
+            return;
+        }
         if (canLeave()) void run(async () => {
             try {
                 await load(BigInt(value));
@@ -138,7 +143,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         const cloneName = element("input");
         cloneName.dataset.cloneName = "";
         cloneName.placeholder = `${type.name} copy`;
-        const clone = button("Clone", () => void run(async () => {
+        const clone = collectionWrite(button("Clone", () => void run(async () => {
             const copy = type.clone();
             copy.id = 0n;
             copy.name = cloneName.value.trim() || `${type.name} copy`;
@@ -149,8 +154,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 message.textContent = "Note type cloned.";
             };
             await persist();
-        }));
-        const remove = button("Delete note type", () => {
+        })));
+        const remove = collectionWrite(button("Delete note type", () => {
             if (!confirm(`Delete “${original!.name}” and all notes and cards that use it?`)) return;
             void run(async () => {
                 await removeNotetype({ ntid: type.id }, readOnly);
@@ -160,7 +165,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 };
                 await persist();
             });
-        });
+        }));
         form.append(label("Note type name", name));
 
         const fields = element("section");
@@ -171,6 +176,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             fieldName.required = true;
             fieldName.oninput = () => field.name = fieldName.value;
             function move(offset: number) {
+                if (watcher.isStale()) return;
                 const to = index + offset;
                 [type.fields[index], type.fields[to]] = [type.fields[to], type.fields[index]];
                 render(templateIndex);
@@ -184,6 +190,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             down.disabled = index === type.fields.length - 1;
             down.setAttribute("aria-label", `Move field ${index + 1} down`);
             const drop = button("Delete", () => {
+                if (watcher.isStale()) return;
                 if (field.ord && !confirm(`Delete field “${field.name}” and its contents when you save?`)) return;
                 type.fields.splice(index, 1);
                 render(templateIndex);
@@ -193,6 +200,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             fields.append(row(label(`Field ${index + 1}`, fieldName), up, down, drop));
         });
         fields.append(button("Add field", () => {
+            if (watcher.isStale()) return;
             type.fields.push(new Notetype_Field({ config: {} }));
             render(templateIndex);
             details.querySelector<HTMLInputElement>(`[data-field-index="${type.fields.length - 1}"]`)?.focus();
@@ -202,12 +210,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         const picker = select(type.templates.map(({ name }, index) => ({ name: name || `Card ${index + 1}`, value: String(index) })), String(templateIndex));
         picker.onchange = () => render(Number(picker.value));
         const add = button("Add template", () => {
+            if (watcher.isStale()) return;
             type.templates.push(new Notetype_Template({ name: `Card ${type.templates.length + 1}`, config: {} }));
             render(type.templates.length - 1);
         });
         add.disabled = type.config?.kind === Notetype_Config_Kind.CLOZE;
         const template = type.templates[templateIndex];
         const drop = button("Delete template", () => {
+            if (watcher.isStale()) return;
             if (template.ord && !confirm(`Delete template “${template.name}” and its cards when you save?`)) return;
             type.templates.splice(templateIndex, 1);
             render(Math.min(templateIndex, type.templates.length - 1));
@@ -273,7 +283,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             }, 250);
         }
         frame.hidden = true;
-        const save = element("button", "Save note type");
+        const save = collectionWrite(element("button", "Save note type"));
         save.className = "primary";
         const templateLayout = row(templates, preview);
         templateLayout.classList.add("editing-template-layout");
@@ -294,6 +304,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             });
         };
         details.replaceChildren(form, row(label("Clone name", cloneName), clone, remove));
+        if (watcher.isStale()) watcher.applyReadOnly();
         updatePreview();
     }
 

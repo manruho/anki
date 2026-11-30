@@ -6,7 +6,7 @@ import {
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
 import { saveCollection } from "../../.build/generated/post";
-import { button, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
+import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
 export interface AddSelection {
     deck: string;
@@ -63,11 +63,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const conversion = element("div");
     const tags = element("input");
     tags.placeholder = "Separate tags with spaces";
-    const submit = element("button", loadedNote ? "Save changes" : "Add note");
+    const submit = collectionWrite(element("button", loadedNote ? "Save changes" : "Add note"));
     submit.className = "primary";
     controls.append(row(label(loadedNote ? "Change note type" : "Note type", typeSelect),
         ...(!loadedNote ? [label("Deck", deckSelect)] : [])), conversion, fields, label("Tags", tags), submit);
-    controls.addEventListener("input", () => { error.hidden = true; });
+    controls.addEventListener("input", () => {
+        if (!watcher.isStale()) error.hidden = true;
+    });
     form.append(controls);
     container.append(form);
 
@@ -80,6 +82,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         () => !!pending || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
         () => deps.refresh(loadedNote ? undefined : { deck: deckSelect.value, noteType: typeSelect.value }));
     const run = async (action: () => Promise<void>, retry = false) => {
+        if (watcher.isStale()) return;
         controls.disabled = true;
         try {
             await deps.withCollection(async () => {
@@ -95,12 +98,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         } catch (err) {
             showError(error, err);
         } finally {
-            controls.disabled = watcher.isStale();
+            controls.disabled = false;
             for (const control of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button")) {
-                if (control !== submit) control.disabled = !!pending;
+                if (control !== submit) control.disabled = !watcher.isStale() && !!pending;
             }
             submit.disabled = conversionOpen && !pending;
             submit.textContent = pending ? "Retry saving" : submitLabel;
+            if (watcher.isStale()) watcher.applyReadOnly();
         }
     };
     async function persist() {
@@ -132,6 +136,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             const field = type.fields[index];
             const group = element("div");
             const surround = (before: string, after: string) => {
+                if (input.readOnly) return;
                 const { selectionStart: start, selectionEnd: end } = input;
                 const selection = input.value.slice(start, end);
                 input.setRangeText(before + selection + after, start, end, "end");
@@ -159,7 +164,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         typeSelect.value = String(note.notetypeId);
     }
 
-    typeSelect.onchange = () => void run(async () => {
+    typeSelect.onchange = () => {
+        if (watcher.isStale()) {
+            typeSelect.value = String(note.notetypeId);
+            return;
+        }
+        void run(changeType);
+    };
+    async function changeType() {
         const next = BigInt(typeSelect.value);
         closeConversion();
         typeSelect.value = String(next);
@@ -193,7 +205,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             conversion.append(element("p", "Map the old fields and cards to the new note type. Unmapped cards may be removed."));
             const fieldMap = mapping("Field", info.oldFieldNames, info.newFieldNames, request.newFields);
             const templateMap = request.isCloze ? [] : mapping("Card", info.oldTemplateNames, info.newTemplateNames, request.newTemplates);
-            conversion.append(row(button("Apply note type", () => void run(async () => {
+            const apply = collectionWrite(button("Apply note type", () => void run(async () => {
                 request.noteIds = [note.id];
                 request.newFields = fieldMap.map((picker) => Number(picker.value));
                 request.newTemplates = templateMap.map((picker) => Number(picker.value));
@@ -208,13 +220,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                     message.textContent = "Note type changed.";
                 };
                 await persist();
-            })), button("Cancel", () => void run(async () => closeConversion()))));
+            })));
+            conversion.append(row(apply, button("Cancel", () => void run(async () => closeConversion()))));
             conversionOpen = true;
         } catch (err) {
             closeConversion();
             throw err;
         }
-    });
+    }
 
     form.onsubmit = (event) => {
         event.preventDefault();

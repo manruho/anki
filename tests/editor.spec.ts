@@ -100,11 +100,43 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
     await file.setInputFiles(sample);
     await expect(page.getByRole("alert")).toHaveText(/collection changed while this form had unsaved edits/);
     await expect(front).toHaveValue("An unsaved draft");
+    await expect(front).toBeEnabled();
+    await expect(front).not.toBeEditable();
+    await front.selectText();
+    await expect(front).toBeFocused();
+    expect(await front.evaluate((input: HTMLTextAreaElement) =>
+        input.value.substring(input.selectionStart, input.selectionEnd))).toBe("An unsaved draft");
     await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeDisabled();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Reload form" }).click();
     await expect(front).toHaveValue("");
     await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeEnabled();
+});
+
+test("keeps stale note-type fields and templates readable without allowing a save", async ({ page }) => {
+    await page.goto("./#note-types");
+    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    const manager = page.getByRole("combobox", { name: "Manage note type" });
+    await manager.selectOption({ label: "Basic (and reversed card) · 0 notes" });
+    const name = page.getByLabel("Note type name", { exact: true });
+    await expect(name).toHaveValue("Basic (and reversed card)");
+    await name.fill("An unsaved name");
+    const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByRole("alert")).toHaveText(/collection changed while this form had unsaved edits/);
+    await expect(name).toHaveValue("An unsaved name");
+    await expect(name).toBeEnabled();
+    await expect(name).not.toBeEditable();
+    await page.getByRole("combobox", { name: "Template", exact: true }).selectOption({ label: "Card 2" });
+    const front = page.getByLabel("Front template");
+    await expect(front).toBeEnabled();
+    await expect(front).not.toBeEditable();
+    await expect(page.getByRole("button", { name: "Save note type" })).toBeDisabled();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Reload form" }).click();
+    await expect(name).toHaveValue("Basic (and reversed card)");
+    await expect(name).toBeEditable();
 });
 
 test("keeps the selected Add-note deck and note type after import", async ({ page }) => {

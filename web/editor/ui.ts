@@ -63,8 +63,14 @@ export interface EditorSession {
     collectionChanged(): Promise<void>;
 }
 
+export function collectionWrite(control: HTMLButtonElement): HTMLButtonElement {
+    control.dataset.collectionWrite = "";
+    return control;
+}
+
 export function watchCollection(
     error: HTMLElement, controls: HTMLFieldSetElement, isDirty: () => boolean, refresh: () => Promise<void>,
+    additionalWrites: HTMLButtonElement[] = [],
 ) {
     let stale = false;
     const reload = button("Reload form", () => {
@@ -74,20 +80,34 @@ export function watchCollection(
     });
     reload.hidden = true;
     error.after(reload);
+    function applyReadOnly() {
+        for (const input of controls.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea")) {
+            input.readOnly = stale;
+        }
+        for (const action of controls.querySelectorAll<HTMLButtonElement>("[data-collection-write]")) {
+            action.disabled = stale;
+        }
+        for (const action of additionalWrites) action.disabled = stale;
+    }
     async function refreshForm() {
         controls.disabled = true;
-        await refresh();
-        stale = false;
-        controls.disabled = false;
-        error.hidden = true;
-        reload.hidden = true;
+        try {
+            await refresh();
+            stale = false;
+            error.hidden = true;
+            reload.hidden = true;
+        } finally {
+            controls.disabled = false;
+            applyReadOnly();
+        }
     }
     const session: EditorSession = {
         isDirty,
         async collectionChanged() {
             if (isDirty()) {
                 stale = true;
-                controls.disabled = true;
+                controls.disabled = false;
+                applyReadOnly();
                 showError(error, "The collection changed while this form had unsaved edits. Reload the form before saving.");
                 reload.hidden = false;
             } else {
@@ -95,11 +115,12 @@ export function watchCollection(
                     await refreshForm();
                 } catch (err) {
                     stale = true;
+                    applyReadOnly();
                     showError(error, err);
                     reload.hidden = false;
                 }
             }
         },
     };
-    return { session, isStale: () => stale };
+    return { session, isStale: () => stale, applyReadOnly };
 }
