@@ -62,6 +62,11 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
     return result;
 }
 
+async function refreshQuickImportScheduling(): Promise<void> {
+    importScheduling.checked = await readApkgScheduling();
+    quickSchedulingChanged = false;
+}
+
 const blocked = () => busy || !!pending;
 const pwa = initPwa({
     profileId: activeProfileId,
@@ -193,10 +198,11 @@ const toolsUI = initImportExportUI({
     onApkgSchedulingSaved(includeScheduling) {
         if (!quickSchedulingChanged) importScheduling.checked = includeScheduling;
     },
-    async onCollectionChanged(noticeText: string): Promise<void> {
+    async onCollectionChanged(noticeText, kind): Promise<void> {
         pwa.acknowledgeCollection();
         collectionDidChange("import");
         await (await mountedEditor)?.collectionChanged();
+        if (kind === "replace") await refreshQuickImportScheduling();
         await changed(noticeText, "home");
     },
     isReady: () => ready && !pending,
@@ -488,7 +494,7 @@ window.addEventListener("beforeunload", (event) => {
 void run(async () => {
     try {
         await pwa.collectionOpened(await shell.opened);
-        importScheduling.checked = await readApkgScheduling();
+        await refreshQuickImportScheduling();
         await refresh();
         deckControls.hidden = false;
         showHome();

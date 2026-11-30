@@ -341,6 +341,8 @@ test("exports and imports a full .colpkg collection with safety backup and media
     const targetPage = await targetContext.newPage();
     await waitForReady(targetPage);
 
+    const scheduling = targetPage.locator("#import-scheduling");
+    await scheduling.uncheck();
     await targetPage.locator("#package").setInputFiles(cardContentApkg);
     await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
@@ -357,6 +359,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await targetPage.click("#colpkg-import-submit");
     await expect(targetPage.locator("#tools-dialog-status")).toContainText("Collection replaced");
     await targetPage.click("#tools-dialog-close");
+    await expect(scheduling).toBeChecked();
 
     // Verify collection & 2x2 media were imported and persist across reload
     await openDeckStudy(targetPage, "Card content test");
@@ -378,6 +381,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await safetyRow.locator("button", { hasText: "Confirm restore" }).click();
     await expect(targetPage.locator("#tools-dialog-status")).toContainText("Restored collection");
     await targetPage.click("#tools-dialog-close");
+    await expect(scheduling).not.toBeChecked();
 
     await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);

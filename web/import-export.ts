@@ -67,7 +67,7 @@ const matchScopeLabels: Array<[CsvMetadata_MatchScope, string]> = [
 ];
 
 export interface ImportExportHost {
-    onCollectionChanged(noticeText: string): Promise<void>;
+    onCollectionChanged(noticeText: string, kind?: "replace"): Promise<void>;
     onApkgSchedulingSaved(includeScheduling: boolean): void;
     isReady(): boolean;
     isBusy(): boolean;
@@ -410,7 +410,7 @@ export function initImportExportUI(host: ImportExportHost): {
 
         submit.onclick = () => void runModal(async () => {
             await importColpkgFile(file, backupBefore.input.checked);
-            await host.onCollectionChanged(`Restored collection from ${file.name}`);
+            await host.onCollectionChanged(`Restored collection from ${file.name}`, "replace");
             showStatus(`Collection replaced from ${file.name}.`);
         });
     }
@@ -890,7 +890,7 @@ export function initImportExportUI(host: ImportExportHost): {
                     confirmBtn.onclick = () => void runModal(async () => {
                         pendingRestore = undefined;
                         await restoreCollectionBackup(item.name, true);
-                        await host.onCollectionChanged(`Restored backup ${item.name}`);
+                        await host.onCollectionChanged(`Restored backup ${item.name}`, "replace");
                         const updated = await listCollectionBackups();
                         renderList(updated);
                         showStatus(`Restored collection from ${item.name}.`);
