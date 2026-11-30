@@ -14,6 +14,7 @@ target=wasm32-unknown-emscripten
 for tool in emcc emar protoc cargo git curl patch; do
   command -v "$tool" >/dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
 done
+command -v cargo-about >/dev/null || { echo "Install cargo-about 0.8.2: cargo install --locked cargo-about --version 0.8.2" >&2; exit 1; }
 mkdir -p "$cache" "$generated" dist
 if [[ ! -d "$upstream/.git" ]]; then
   git clone --branch "$anki_release" --depth 1 --recurse-submodules \
@@ -71,3 +72,25 @@ node_modules/.bin/esbuild web/app.ts web/core-worker.ts --bundle --format=esm \
   --target=es2022 --outdir=dist --external:./core.mjs --minify
 cp web/{index.html,style.css} LICENSE dist/
 cp fixtures/sample.apkg dist/
+(
+  cd "$bridge"
+  cargo about generate --locked --fail --config "$root/scripts/wasm-licenses.toml" \
+    --output-file "$cache/wasm-licenses.txt" "$root/scripts/wasm-licenses.hbs"
+)
+test -s "$cache/wasm-licenses.txt"
+{
+  printf 'Anki Study Room — Third-party notices\n=====================================\n\n'
+  printf 'Anki %s (%s), modified for the browser; the AGPL text is distributed as LICENSE.\n\n' "$anki_release" "$anki_commit"
+  cat "$upstream/LICENSE" "$upstream/CONTRIBUTORS"
+  printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
+  cat "$bridge/fsrs/LICENSE"
+  printf '\nBundled SQLite is in the public domain. See https://www.sqlite.org/copyright.html.\n'
+  printf '\nBundled Zstandard 1.5.7 (BSD-3-Clause):\n\n'
+  cat "$root/scripts/zstd-LICENSE"
+  printf '\nEmscripten 4.0.10 runtime and bundled component notices:\n\n'
+  emscripten_dir=$(dirname "$(realpath "$(command -v emcc)")")
+  cat "$emscripten_dir/LICENSE" "$emscripten_dir/AUTHORS"
+  printf '\n'
+  cat "$cache/wasm-licenses.txt"
+} > "$cache/THIRD_PARTY_NOTICES.txt"
+mv "$cache/THIRD_PARTY_NOTICES.txt" dist/

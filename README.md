@@ -14,6 +14,7 @@ Requirements: Bash, Git, curl, patch, tar, SHA-256 tooling, Node 22+, Python 3 f
 
 ```sh
 rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-emscripten
+cargo install --locked cargo-about --version 0.8.2
 # In the emsdk directory: ./emsdk install 4.0.10 && ./emsdk activate 4.0.10
 source /path/to/emsdk/emsdk_env.sh
 npm ci
@@ -48,3 +49,5 @@ The current app works without Firebase. The [sync work package](docs/ROADMAP.md)
 ## License
 
 This project is **AGPL-3.0-or-later**; see [LICENSE](LICENSE). Anki is copyright Ankitects Pty Ltd and contributors; see the upstream [license notice](https://github.com/ankitects/anki/blob/25.09.4/LICENSE) and [contributors](https://github.com/ankitects/anki/blob/25.09.4/CONTRIBUTORS). The pinned [Anki source](https://github.com/ankitects/anki/tree/25.09.4), [FSRS 5.1.0 source](https://crates.io/crates/fsrs/5.1.0) (BSD-3-Clause), patches, dependency lockfiles and build scripts provide the corresponding source. This is a community port, not the official Anki or AnkiWeb service.
+
+Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and bundled component license files. The static site links to these notices in its footer.

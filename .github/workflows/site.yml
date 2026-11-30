@@ -22,6 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
           rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-emscripten
+          cargo +1.89.0 install --locked cargo-about --version 0.8.2
           git clone --depth 1 --branch 4.0.10 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install 4.0.10
           "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.10
@@ -30,6 +31,7 @@ jobs:
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run build
+          test -s dist/THIRD_PARTY_NOTICES.txt
       - name: Test in Chromium
         run: |
           npx playwright install --with-deps chromium
