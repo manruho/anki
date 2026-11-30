@@ -1,0 +1,148 @@
+import { expect, test, type Page } from "@playwright/test";
+import { join } from "node:path";
+
+async function screenshot(page: Page, file: string) {
+    if (process.env.ANKI_SCREEN_DIR) {
+        await page.screenshot({ path: join(process.env.ANKI_SCREEN_DIR, file), fullPage: true });
+    }
+}
+
+test("adds and checks a note, edits it from review and reopens it by ID", async ({ page }) => {
+    await page.goto("./#add-note");
+    const add = page.getByRole("button", { name: "Add note", exact: true });
+    const front = page.getByLabel("Front", { exact: true });
+    const back = page.getByLabel("Back", { exact: true });
+    await page.getByRole("combobox", { name: "Note type", exact: true }).selectOption({ label: "Basic" }, { timeout: 30_000 });
+    await expect(page.getByRole("combobox", { name: "Deck", exact: true }).locator("option:checked")).toHaveText("Default");
+    await add.click();
+    await expect(page.getByRole("alert")).toHaveText("The first field is empty.");
+    await front.fill("What is spaced repetition?");
+    await back.fill("Reviewing at increasing intervals.");
+    await page.getByLabel("Tags", { exact: true }).fill("learning memory");
+    await expect(page.getByRole("alert")).toBeHidden();
+    await screenshot(page, "add-note.png");
+    await add.click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    const id = await page.getByLabel("Note ID").inputValue();
+    await front.fill("What is spaced repetition?");
+    await back.fill("A duplicate");
+    const duplicate = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.message()).toContain("already has this first field");
+        await dialog.dismiss();
+    });
+    await add.click();
+    await duplicate;
+    await expect(front).toHaveValue("What is spaced repetition?");
+
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    const card = page.frameLocator('[title="Study card"]');
+    await expect(card.getByText("What is spaced repetition?")).toBeVisible();
+    await page.getByRole("link", { name: "Edit note" }).click();
+    await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
+    await expect(page.getByLabel("Note ID")).toHaveValue(id);
+    await expect(page.getByLabel("Tags")).toHaveValue("learning memory");
+    await back.fill("Practice at increasing intervals.");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved.")).toBeVisible();
+    await screenshot(page, "edit-note.png");
+
+    await page.goto("./#add-note");
+    await page.getByLabel("Note ID").fill(id);
+    await page.getByRole("button", { name: "Open note" }).click();
+    await page.reload();
+    await expect(back).toHaveValue("Practice at increasing intervals.", { timeout: 30_000 });
+    const change = page.getByRole("combobox", { name: "Change note type" });
+    await change.selectOption({ label: "Basic (and reversed card)" });
+    await expect(page.getByRole("combobox", { name: "Field: Front" }).locator("option:checked")).toHaveText("Front");
+    await screenshot(page, "change-note-type.png");
+    await page.getByRole("button", { name: "Apply note type" }).click();
+    await expect(page.getByText("Note type changed.")).toBeVisible();
+    await page.reload();
+    await expect(change.locator("option:checked")).toHaveText("Basic (and reversed card)");
+    await expect(front).toHaveValue("What is spaced repetition?");
+    await expect(back).toHaveValue("Practice at increasing intervals.");
+});
+
+test("creates cloze markup from a field selection and uses Anki's cloze check", async ({ page }) => {
+    await page.goto("./#add-note");
+    await page.getByRole("combobox", { name: "Note type", exact: true }).selectOption({ label: "Cloze" }, { timeout: 30_000 });
+    const field = page.getByLabel("Text", { exact: true });
+    await field.fill("A cloze hides a phrase.");
+    const add = page.getByRole("button", { name: "Add note", exact: true });
+    await add.click();
+    await expect(page.getByRole("alert")).toHaveText("Add at least one cloze deletion.");
+    await field.selectText();
+    await page.getByRole("button", { name: "Cloze", exact: true }).click();
+    await expect(field).toHaveValue("{{c1::A cloze hides a phrase.}}");
+    await screenshot(page, "cloze-note.png");
+    await add.click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    const card = page.frameLocator('[title="Study card"]');
+    await expect(card.getByText("[...]", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect(card.getByText("A cloze hides a phrase.", { exact: true })).toBeVisible();
+});
+
+test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
+    await page.goto("./#note-types");
+    const manager = page.getByRole("combobox", { name: "Manage note type" });
+    const name = page.getByLabel("Note type name", { exact: true });
+    const save = page.getByRole("button", { name: "Save note type" });
+    const front = page.getByLabel("Front template");
+    const back = page.getByLabel("Back template");
+    const template = page.getByRole("combobox", { name: "Template", exact: true });
+    const frame = page.frameLocator('[title="Card preview"]');
+    await expect(name).toBeVisible({ timeout: 30_000 });
+    await page.getByLabel("New note type name").fill("Vocabulary");
+    await page.getByRole("button", { name: "Add from stock" }).click();
+    await expect(page.getByText("Note type added.")).toBeVisible();
+    await expect(name).toHaveValue("Vocabulary");
+    await page.getByLabel("Clone name").fill("Vocabulary practice");
+    await page.getByRole("button", { name: "Clone", exact: true }).click();
+    await expect(page.getByText("Note type cloned.")).toBeVisible();
+    await name.fill("Vocabulary trainer");
+    await page.getByRole("button", { name: "Add field" }).click();
+    await page.getByLabel("Field 3", { exact: true }).fill("Hint");
+    await page.getByRole("button", { name: "Move field 3 up" }).click();
+    await expect(page.getByLabel("Field 2", { exact: true })).toHaveValue("Hint");
+    await save.click();
+    await expect(page.getByText("Note type saved.")).toBeVisible();
+    await page.getByLabel("Field 2", { exact: true }).fill("Memory aid");
+    await page.getByRole("button", { name: "Add template" }).click();
+    await page.getByLabel("Template name").fill("Reverse drill");
+    await front.fill('<h2>Reverse drill</h2>{{Back}}<script>document.body.append("unsafe")</script>');
+    await back.fill("<h2>Check your answer</h2>{{Front}}");
+    await page.getByLabel("Card CSS").fill(".card { color: rgb(26, 79, 137); background: #eaf0ff; }");
+    await expect(frame.getByRole("heading", { name: "Reverse drill" })).toBeVisible();
+    await expect(frame.getByText("unsafe")).toHaveCount(0);
+    await expect(page.locator('[title="Card preview"]')).toHaveAttribute("sandbox", "");
+    await expect(frame.locator("body")).toHaveCSS("color", "rgb(26, 79, 137)");
+    await screenshot(page, "note-types-front.png");
+    await page.getByRole("combobox", { name: "Preview side" }).selectOption("back");
+    await expect(frame.getByRole("heading", { name: "Check your answer" })).toBeVisible();
+    await screenshot(page, "note-types-back.png");
+    await save.click();
+    await expect(page.getByText("Note type saved.")).toBeVisible();
+    const selected = await manager.inputValue();
+
+    await page.reload();
+    await manager.selectOption(selected, { timeout: 30_000 });
+    await expect(name).toHaveValue("Vocabulary trainer");
+    await expect(page.getByLabel("Field 2", { exact: true })).toHaveValue("Memory aid");
+    await template.selectOption({ label: "Reverse drill" });
+    await expect(back).toHaveValue("<h2>Check your answer</h2>{{Front}}");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Delete template" }).click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Delete field 2" }).click();
+    await save.click();
+    await expect(page.getByText("Note type saved.")).toBeVisible();
+    await expect(template.locator("option")).toHaveCount(1);
+    await expect(page.getByLabel("Field 3", { exact: true })).toHaveCount(0);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Delete note type" }).click();
+    await expect(page.getByText("Note type deleted.")).toBeVisible();
+    await expect(manager.getByRole("option", { name: /^Vocabulary trainer/ })).toHaveCount(0);
+    await expect(manager.getByRole("option", { name: /^Vocabulary ·/ })).toHaveCount(1);
+});

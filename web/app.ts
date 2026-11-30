@@ -5,6 +5,9 @@ import {
 import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
+import { mount as mountEditor } from "./editor";
+import { mount as mountNotetypes } from "./notetypes";
+import { errors, showError } from "./editor/ui";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -20,6 +23,8 @@ const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
+const editNote = byId<HTMLAnchorElement>("edit-note");
+const workspace = byId("workspace");
 const readOnly = { persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
@@ -34,6 +39,7 @@ let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: str
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
+let collectionChanged = false;
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -61,6 +67,7 @@ async function run(action: () => Promise<void>): Promise<void> {
 
 function showEmpty(title: string, description: string): void {
     card = undefined;
+    editNote.hidden = true;
     frame.hidden = true;
     frame.removeAttribute("srcdoc");
     empty.hidden = false;
@@ -187,6 +194,8 @@ async function nextCard(): Promise<void> {
         frameSource(renderNodes(rendered.answerNodes), rendered.css, false),
     ]);
     card = { id, states: next.states, startedAt: performance.now(), answer };
+    editNote.href = `#edit-note/${next.card.noteId}`;
+    editNote.hidden = false;
     frame.srcdoc = question;
     frame.hidden = false;
     empty.hidden = true;
@@ -245,12 +254,51 @@ packageInput.onchange = () => {
     });
 };
 
+function route(): void {
+    const { hash } = location;
+    const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
+    const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
+        if (link.hash === `#${page}`) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    study.toggleAttribute("hidden", page !== "study");
+    workspace.hidden = page === "study";
+    workspace.replaceChildren();
+    if (page === "study") {
+        if (collectionChanged && !busy && !pendingRating) {
+            collectionChanged = false;
+            void run(async () => {
+                await refreshDecks();
+                await nextCard();
+            });
+        }
+        return;
+    }
+    const panel = document.createElement("div");
+    workspace.append(panel);
+    const changed = () => { collectionChanged = true; };
+    const mounted = page === "note-types" ? mountNotetypes(panel, {
+        changed,
+        renderPreview: (rendered, front, css) => frameSource(
+            renderNodes(front ? rendered.questionNodes : rendered.answerNodes), css, front,
+        ),
+    }) : mountEditor(panel, { changed, noteId: noteId === undefined ? undefined : BigInt(noteId) });
+    void mounted.catch((err) => {
+        const error = errors();
+        panel.append(error);
+        showError(error, err);
+    });
+}
+
 void run(async () => {
     try {
         await openCollection();
         ready = true;
         await refreshDecks();
         await nextCard();
+        window.addEventListener("hashchange", route);
+        route();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
         throw error;
