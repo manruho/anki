@@ -268,7 +268,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableTarget(event.target)) return;
 
     if (event.key === "?") {
