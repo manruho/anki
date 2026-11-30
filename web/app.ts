@@ -41,6 +41,8 @@ let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
 let collectionChanged = false;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
+let activeEditor: EditorSession | undefined;
+let activeHash: string | undefined;
 let collectionQueue = Promise.resolve();
 
 function withCollection<T>(action: () => Promise<T>): Promise<T> {
@@ -267,6 +269,14 @@ packageInput.onchange = () => {
 
 function route(): void {
     const { hash } = location;
+    if (hash === activeHash) return;
+    if (activeEditor?.isDirty() && !confirm("Discard your unsaved changes?")) {
+        const previous = new URL(location.href);
+        previous.hash = activeHash!;
+        history.replaceState(history.state, "", previous);
+        return;
+    }
+    activeHash = hash;
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
     const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
     for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
@@ -277,6 +287,7 @@ function route(): void {
     workspace.hidden = page === "study";
     workspace.replaceChildren();
     mountedEditor = undefined;
+    activeEditor = undefined;
     if (page === "study") {
         if (collectionChanged && !busy && !pendingRating) {
             collectionChanged = false;
@@ -290,6 +301,7 @@ function route(): void {
     function mountPanel() {
         const panel = document.createElement("div");
         workspace.replaceChildren(panel);
+        activeEditor = undefined;
         const changed = () => { collectionChanged = true; };
         const deps = { changed, withCollection };
         const mounted = page === "note-types" ? mountNotetypes(panel, {
@@ -304,7 +316,10 @@ function route(): void {
                 if (panel.isConnected) await mountPanel();
             },
         });
-        mountedEditor = mounted.catch((err) => {
+        mountedEditor = mounted.then((session) => {
+            if (panel.isConnected) activeEditor = session;
+            return session;
+        }, (err) => {
             const error = errors();
             panel.append(error);
             showError(error, err);
@@ -324,6 +339,12 @@ void run(async () => {
     }
     ready = true;
     window.addEventListener("hashchange", route);
+    window.addEventListener("beforeunload", (event) => {
+        if (activeEditor?.isDirty()) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+    });
     route();
     try {
         await refreshDecks();

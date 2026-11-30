@@ -34,6 +34,7 @@ test("adds and checks a note, edits it from review and reopens it by ID", async 
     await duplicate;
     await expect(front).toHaveValue("What is spaced repetition?");
 
+    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("link", { name: "Study", exact: true }).click();
     const card = page.frameLocator('[title="Study card"]');
     await expect(card.getByText("What is spaced repetition?")).toBeVisible();
@@ -155,6 +156,47 @@ test("opens editing routes when the first card cannot render on startup", async 
     await expect(page.getByLabel("Front", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Note types", exact: true }).click();
     await expect(page.getByLabel("Note type name", { exact: true })).toBeVisible();
+});
+
+test("protects unsaved edits when leaving the note editor or note type manager", async ({ page }) => {
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    const manager = page.getByRole("link", { name: "Note types", exact: true });
+    await front.fill("Keep this draft", { timeout: 30_000 });
+    const cancel = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.message()).toBe("Discard your unsaved changes?");
+        await dialog.dismiss();
+    });
+    await manager.click();
+    await cancel;
+    await expect(page).toHaveURL(/#add-note$/);
+    await expect(front).toHaveValue("Keep this draft");
+
+    const beforeUnload = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.type()).toBe("beforeunload");
+        await dialog.dismiss();
+    });
+    await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+    await beforeUnload;
+    await expect(front).toHaveValue("Keep this draft");
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await manager.click();
+    const name = page.getByLabel("Note type name", { exact: true });
+    await name.fill("Unsaved note type name");
+    const study = page.getByRole("link", { name: "Study", exact: true });
+    const keepType = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.message()).toBe("Discard your unsaved changes?");
+        await dialog.dismiss();
+    });
+    await study.click();
+    await keepType;
+    await expect(page).toHaveURL(/#note-types$/);
+    await expect(name).toHaveValue("Unsaved note type name");
+    page.once("dialog", (dialog) => dialog.accept());
+    await study.click();
+    await expect(page).toHaveURL(/#study$/);
+    await expect(name).toHaveCount(0);
 });
 
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
