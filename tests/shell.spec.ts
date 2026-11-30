@@ -105,6 +105,11 @@ test("removes invalid Statistics results and recovers on the next valid search",
     const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
     const category = counts.getByRole("button", { name: "New", exact: true });
     await expect(category).toBeVisible();
+    const reviews = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Reviews", exact: true }) });
+    const time = reviews.getByRole("checkbox", { name: "Time", exact: true });
+    const threeMonths = reviews.getByRole("radio", { name: /3\p{Cf}* months/u });
+    await time.check();
+    await threeMonths.check();
 
     const search = page.locator("#statisticsSearchText");
     const error = page.locator("#workspace").getByRole("alert");
@@ -117,6 +122,8 @@ test("removes invalid Statistics results and recovers on the next valid search",
     await search.press("Tab");
     await expect(category).toBeVisible();
     await expect(error).toHaveCount(0);
+    await expect(time).toBeChecked();
+    await expect(threeMonths).toBeChecked();
     await category.click();
     await expect(page.getByRole("dialog", { name: "Matching cards" }).getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
 });
