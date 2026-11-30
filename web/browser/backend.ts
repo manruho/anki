@@ -10,7 +10,7 @@ import { StripHtmlRequest_Mode } from "@generated/anki/card_rendering_pb";
 import { BuryOrSuspendCardsRequest_Mode, ScheduleCardsAsNewRequest_Context } from "@generated/anki/scheduler_pb";
 import {
     actionsFlagBlue, actionsFlagGreen, actionsFlagOrange, actionsFlagPink, actionsFlagPurple,
-    actionsFlagRed, actionsFlagTurquoise, browsingNoFlag, browsingNoSelection,
+    actionsFlagRed, actionsFlagTurquoise, browsingEnterTagsToAdd, browsingEnterTagsToDelete, browsingNoFlag, browsingNoSelection,
 } from "@generated/ftl";
 
 export const localErrors = { alertOnError: false };
@@ -35,7 +35,7 @@ export async function filterText(filter: Filter): Promise<string> {
     return (await buildSearchString({ filter }, localErrors)).val;
 }
 
-async function selectedCards(ids: bigint[], notesMode: boolean): Promise<bigint[]> {
+export async function selectedCards(ids: bigint[], notesMode: boolean): Promise<bigint[]> {
     if (!notesMode) return ids;
     return (await Promise.all(ids.map((nid) => cardsOfNote({ nid }, localErrors)))).flatMap(({ cids }) => cids);
 }
@@ -58,7 +58,7 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
         case "add-tags":
         case "remove-tags": {
             const request = { noteIds: await selectedNotes(ids, notesMode), tags: value("tags") };
-            if (!request.tags) throw new Error("Enter at least one tag.");
+            if (!request.tags) throw new Error(action === "add-tags" ? browsingEnterTagsToAdd() : browsingEnterTagsToDelete());
             return action === "add-tags" ? addNoteTags(request, localErrors) : removeNoteTags(request, localErrors);
         }
         case "replace": {

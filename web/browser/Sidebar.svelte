@@ -48,7 +48,7 @@
 </script>
 
 <aside aria-label={browsingSidebar()}>
-    <h2>Filters</h2>
+    <h2>{browsingSidebar()}</h2>
     {#each groups as group (group.title)}
         <details open={group.open}>
             <summary>{group.title}</summary>
