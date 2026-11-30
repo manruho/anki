@@ -324,10 +324,6 @@ async function createFullSafetyBackup(module: CoreModule): Promise<string> {
 }
 
 async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
-    let safetyPath: string | null = null;
-    if (backupBefore) {
-        safetyPath = await createFullSafetyBackup(module);
-    }
     const stageDir = makeTempPath("colpkg-stage");
     const stageCol = `${stageDir}/collection.anki2`;
     const stageMedia = `${stageDir}/collection.media`;
@@ -340,10 +336,31 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
     ensureDir(module, stageMedia);
     ensureDir(module, rollbackDir);
     ensureDir(module, rollbackMedia);
-    const hadMediaDb = module.FS.analyzePath(mediaDbPath).exists;
+    let safetyPath: string | null = null;
     let swapped = false;
     let closed = false;
+    let hadMediaDb = false;
     try {
+        // 1. Validate and extract the package into an isolated staging directory
+        //    before creating a safety backup or touching any live files.
+        call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
+        closed = true;
+        call(module, "importCollectionPackage", new ImportCollectionPackageRequest({
+            colPath: stageCol,
+            backupPath,
+            mediaFolder: stageMedia,
+            mediaDb: stageMediaDb,
+        }).toBinary());
+        openBackendCollection(module);
+        closed = false;
+
+        // 2. Package is valid: now create the full-media safety backup if requested.
+        if (backupBefore) {
+            safetyPath = await createFullSafetyBackup(module);
+        }
+
+        // 3. Snapshot live files for atomic rollback, then swap in staged files.
+        hadMediaDb = module.FS.analyzePath(mediaDbPath).exists;
         call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
         closed = true;
         if (module.FS.analyzePath(collectionPath).exists) {
@@ -353,13 +370,6 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
         if (hadMediaDb) {
             module.FS.writeFile(rollbackMediaDb, module.FS.readFile(mediaDbPath));
         }
-
-        call(module, "importCollectionPackage", new ImportCollectionPackageRequest({
-            colPath: stageCol,
-            backupPath,
-            mediaFolder: stageMedia,
-            mediaDb: stageMediaDb,
-        }).toBinary());
 
         // Stage succeeded: replace live collection and merge any extracted media
         // (media-less local backups leave existing collection.media intact).
@@ -408,7 +418,11 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
         removeTree(module, rollbackDir);
     }
     if (safetyPath && pruneOldBackups(module, new Set([safetyPath]))) {
-        await save(module);
+        try {
+            await save(module);
+        } catch {
+            // Non-fatal: the collection replacement already persisted.
+        }
     }
 }
 
