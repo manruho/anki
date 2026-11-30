@@ -155,6 +155,23 @@ test("unlocks the study screen when using Back with a deck-options modal open", 
     await expect(page).toHaveURL(/#deck-options\/1$/);
 });
 
+test("focuses the study and editor screens when leaving deck options", async ({ page }) => {
+    await page.goto("./");
+    const deckOptions = page.getByRole("link", { name: "Deck Options" });
+    const skip = page.getByRole("link", { name: "Skip to study card" });
+    const learningSteps = page.locator(".setting-title").filter({ hasText: /^Learning steps$/ });
+    await deckOptions.click();
+    await expect(learningSteps).toBeVisible();
+    await skip.focus();
+    await skip.press("Enter");
+    await expect(page.locator("#study-section")).toBeFocused();
+
+    await deckOptions.click();
+    await expect(learningSteps).toBeVisible();
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await expect(page.locator("#editor-panel")).toBeFocused();
+});
+
 test("enables FSRS, optimizes, evaluates, and simulates from deck options", async ({ page }) => {
     await seedReviewHistory(page);
     await page.goto("./");
