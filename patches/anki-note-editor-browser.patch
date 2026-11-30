@@ -1,8 +1,8 @@
 diff --git a/ts/editor/CollapseLabel.svelte b/ts/editor/CollapseLabel.svelte
-index 57efba4..7a0c2cb 100644
+index 57efba4..e9a6d31 100644
 --- a/ts/editor/CollapseLabel.svelte
 +++ b/ts/editor/CollapseLabel.svelte
-@@ -10,20 +10,28 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+@@ -10,20 +10,32 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
  
      export let collapsed: boolean;
      export let tooltip: string;
@@ -14,11 +14,15 @@ index 57efba4..7a0c2cb 100644
          dispatch("toggle");
      }
 +
++    const desktopKeydown = onEnterOrSpace(toggle);
++
 +    function keydown(event: KeyboardEvent) {
-+        onEnterOrSpace(() => {
-+            if (tabbable) event.preventDefault();
++        if (!tabbable) {
++            desktopKeydown(event);
++        } else if (event.key === "Enter" || event.key === " ") {
++            event.preventDefault();
 +            toggle();
-+        })(event);
++        }
 +    }
  </script>
  

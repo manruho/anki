@@ -16,6 +16,9 @@ test("collapses and expands a field with the keyboard", async ({ page }) => {
     await page.keyboard.press("Space");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
     await expect(front).toBeVisible();
+    await page.keyboard.press("NumpadEnter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(front).toBeHidden();
 });
 
 test("flushes the upstream editor's field and tag draft on Add and Edit", async ({ page }) => {
