@@ -1,0 +1,1118 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index fe88eb3..f9a9590 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -118,7 +118,7 @@ dependencies = [
+  "id_tree",
+  "inflections",
+  "itertools 0.14.0",
+- "nom 8.0.0",
++ "nom",
+  "num_cpus",
+  "num_enum",
+  "once_cell",
+@@ -646,7 +646,6 @@ dependencies = [
+  "burn-ndarray",
+  "burn-rocm",
+  "burn-router",
+- "burn-train",
+  "burn-wgpu",
+ ]
+
+@@ -810,9 +809,7 @@ dependencies = [
+  "burn-common",
+  "burn-ir",
+  "burn-tensor",
+- "bytemuck",
+  "derive-new 0.7.0",
+- "itertools 0.14.0",
+  "libm",
+  "macerator",
+  "matrixmultiply",
+@@ -821,7 +818,6 @@ dependencies = [
+  "paste",
+  "portable-atomic-util",
+  "rand 0.9.2",
+- "seq-macro",
+  "spin 0.10.0",
+ ]
+
+@@ -874,27 +870,6 @@ dependencies = [
+  "serde_bytes",
+ ]
+
+-[[package]]
+-name = "burn-train"
+-version = "0.17.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "140182cf5f1255d60e1d8c677fa45c6f71018c3c3c66aad093a9e4c3c222cf1c"
+-dependencies = [
+- "async-channel",
+- "burn-core",
+- "burn-ndarray",
+- "derive-new 0.7.0",
+- "log",
+- "nvml-wrapper",
+- "rstest",
+- "serde",
+- "sysinfo",
+- "systemstat",
+- "tracing-appender",
+- "tracing-core",
+- "tracing-subscriber",
+-]
+-
+ [[package]]
+ name = "burn-wgpu"
+ version = "0.17.1"
+@@ -938,12 +913,6 @@ version = "1.10.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d71b6127be86fdcfddb610f7182ac57211d4b18a3e9c82eb2d17662f2227ad6a"
+
+-[[package]]
+-name = "bytesize"
+-version = "1.3.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2e93abca9e28e0a1b9877922aacb20576e05d4679ffa78c3d6dc22a26a216659"
+-
+ [[package]]
+ name = "camino"
+ version = "1.1.12"
+@@ -2234,8 +2203,6 @@ dependencies = [
+ [[package]]
+ name = "fsrs"
+ version = "5.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "04954cc67c3c11ee342a2ee1f5222bf76d73f7772df08d37dc9a6cdd73c467eb"
+ dependencies = [
+  "burn",
+  "itertools 0.14.0",
+@@ -2360,12 +2327,6 @@ version = "0.3.31"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f90f7dce0722e95104fcb095585910c0977252f286e354b5e3bd38902cd99988"
+
+-[[package]]
+-name = "futures-timer"
+-version = "3.0.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f288b0a4f20f9a56b5d1da57e2227c661b7b16168e2f72365f57b63326e29b24"
+-
+ [[package]]
+ name = "futures-util"
+ version = "0.3.31"
+@@ -2684,12 +2645,6 @@ dependencies = [
+  "xml-rs",
+ ]
+
+-[[package]]
+-name = "glob"
+-version = "0.3.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0cc23270f6e1808e30a928bdc84dea0b9b4136a8bc82338574f23baf47bbd280"
+-
+ [[package]]
+ name = "globset"
+ version = "0.4.16"
+@@ -3979,12 +3934,6 @@ dependencies = [
+  "which",
+ ]
+
+-[[package]]
+-name = "minimal-lexical"
+-version = "0.2.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+-
+ [[package]]
+ name = "miniz_oxide"
+ version = "0.8.9"
+@@ -4128,16 +4077,6 @@ dependencies = [
+  "which",
+ ]
+
+-[[package]]
+-name = "nom"
+-version = "7.1.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
+-dependencies = [
+- "memchr",
+- "minimal-lexical",
+-]
+-
+ [[package]]
+ name = "nom"
+ version = "8.0.0"
+@@ -4192,15 +4131,6 @@ version = "2.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "5e0826a989adedc2a244799e823aece04662b66609d96af8dff7ac6df9a8925d"
+
+-[[package]]
+-name = "ntapi"
+-version = "0.4.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e8a3895c6391c39d7fe7ebc444a87eb2991b2a0bc718fdabd071eec617fc68e4"
+-dependencies = [
+- "winapi",
+-]
+-
+ [[package]]
+ name = "nu-ansi-term"
+ version = "0.50.1"
+@@ -4348,29 +4278,6 @@ dependencies = [
+  "syn 2.0.106",
+ ]
+
+-[[package]]
+-name = "nvml-wrapper"
+-version = "0.10.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0c9bff0aa1d48904a1385ea2a8b97576fbdcbc9a3cfccd0d31fe978e1c4038c5"
+-dependencies = [
+- "bitflags 2.9.3",
+- "libloading",
+- "nvml-wrapper-sys",
+- "static_assertions",
+- "thiserror 1.0.69",
+- "wrapcenum-derive",
+-]
+-
+-[[package]]
+-name = "nvml-wrapper-sys"
+-version = "0.8.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "698d45156f28781a4e79652b6ebe2eaa0589057d588d3aec1333f6466f13fcb5"
+-dependencies = [
+- "libloading",
+-]
+-
+ [[package]]
+ name = "objc"
+ version = "0.2.7"
+@@ -5337,12 +5244,6 @@ version = "0.8.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "caf4aa5b0f434c91fe5c7f1ecb6a5ece2130b02ad2a590589dda5146df959001"
+
+-[[package]]
+-name = "relative-path"
+-version = "1.9.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
+-
+ [[package]]
+ name = "renderdoc-sys"
+ version = "1.1.0"
+@@ -5480,36 +5381,6 @@ dependencies = [
+  "pyo3",
+ ]
+
+-[[package]]
+-name = "rstest"
+-version = "0.25.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "6fc39292f8613e913f7df8fa892b8944ceb47c247b78e1b1ae2f09e019be789d"
+-dependencies = [
+- "futures-timer",
+- "futures-util",
+- "rstest_macros",
+- "rustc_version",
+-]
+-
+-[[package]]
+-name = "rstest_macros"
+-version = "0.25.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1f168d99749d307be9de54d23fd226628d99768225ef08f6ffb52e0182a27746"
+-dependencies = [
+- "cfg-if",
+- "glob",
+- "proc-macro-crate",
+- "proc-macro2",
+- "quote",
+- "regex",
+- "relative-path",
+- "rustc_version",
+- "syn 2.0.106",
+- "unicode-ident",
+-]
+-
+ [[package]]
+ name = "runner"
+ version = "0.0.0"
+@@ -6225,20 +6096,6 @@ dependencies = [
+  "walkdir",
+ ]
+
+-[[package]]
+-name = "sysinfo"
+-version = "0.33.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4fc858248ea01b66f19d8e8a6d55f41deaf91e9d495246fd01368d99935c6c01"
+-dependencies = [
+- "core-foundation-sys",
+- "libc",
+- "memchr",
+- "ntapi",
+- "rayon",
+- "windows 0.57.0",
+-]
+-
+ [[package]]
+ name = "system-configuration"
+ version = "0.5.1"
+@@ -6260,20 +6117,6 @@ dependencies = [
+  "libc",
+ ]
+
+-[[package]]
+-name = "systemstat"
+-version = "0.2.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5021f5184d44b26fb184acd689671bbe1e4bbd24bbdaa6bc7ec383fad32d2033"
+-dependencies = [
+- "bytesize",
+- "lazy_static",
+- "libc",
+- "nom 7.1.3",
+- "time",
+- "winapi",
+-]
+-
+ [[package]]
+ name = "tar"
+ version = "0.4.44"
+@@ -7172,6 +7015,18 @@ dependencies = [
+  "web-sys",
+ ]
+
++[[package]]
++name = "web-anki-core"
++version = "0.1.0"
++dependencies = [
++ "anki",
++ "anki_proto",
++ "anki_proto_gen",
++ "inflections",
++ "prost-reflect",
++ "serde_json",
++]
++
+ [[package]]
+ name = "web-sys"
+ version = "0.3.77"
+@@ -7377,22 +7232,6 @@ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "dd7cf3379ca1aac9eea11fba24fd7e315d621f8dfe35c8d7d2be8b793726e07d"
+
+-[[package]]
+-name = "winapi"
+-version = "0.3.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+-dependencies = [
+- "winapi-i686-pc-windows-gnu",
+- "winapi-x86_64-pc-windows-gnu",
+-]
+-
+-[[package]]
+-name = "winapi-i686-pc-windows-gnu"
+-version = "0.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+-
+ [[package]]
+ name = "winapi-util"
+ version = "0.1.10"
+@@ -7402,22 +7241,6 @@ dependencies = [
+  "windows-sys 0.60.2",
+ ]
+
+-[[package]]
+-name = "winapi-x86_64-pc-windows-gnu"
+-version = "0.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+-
+-[[package]]
+-name = "windows"
+-version = "0.57.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "12342cb4d8e3b046f3d80effd474a7a02447231330ef77d71daa6fbc40681143"
+-dependencies = [
+- "windows-core 0.57.0",
+- "windows-targets 0.52.6",
+-]
+-
+ [[package]]
+ name = "windows"
+ version = "0.58.0"
+@@ -7450,18 +7273,6 @@ dependencies = [
+  "windows-core 0.61.2",
+ ]
+
+-[[package]]
+-name = "windows-core"
+-version = "0.57.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "d2ed2439a290666cd67ecce2b0ffaad89c2a56b976b736e6ece670297897832d"
+-dependencies = [
+- "windows-implement 0.57.0",
+- "windows-interface 0.57.0",
+- "windows-result 0.1.2",
+- "windows-targets 0.52.6",
+-]
+-
+ [[package]]
+ name = "windows-core"
+ version = "0.58.0"
+@@ -7499,17 +7310,6 @@ dependencies = [
+  "windows-threading",
+ ]
+
+-[[package]]
+-name = "windows-implement"
+-version = "0.57.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9107ddc059d5b6fbfbffdfa7a7fe3e22a226def0b2608f72e9d552763d3e1ad7"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 2.0.106",
+-]
+-
+ [[package]]
+ name = "windows-implement"
+ version = "0.58.0"
+@@ -7532,17 +7332,6 @@ dependencies = [
+  "syn 2.0.106",
+ ]
+
+-[[package]]
+-name = "windows-interface"
+-version = "0.57.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "29bee4b38ea3cde66011baa44dba677c432a78593e202392d1e9070cf2a7fca7"
+-dependencies = [
+- "proc-macro2",
+- "quote",
+- "syn 2.0.106",
+-]
+-
+ [[package]]
+ name = "windows-interface"
+ version = "0.58.0"
+@@ -7581,15 +7370,6 @@ dependencies = [
+  "windows-link",
+ ]
+
+-[[package]]
+-name = "windows-result"
+-version = "0.1.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5e383302e8ec8515204254685643de10811af0ed97ea37210dc26fb0032647f8"
+-dependencies = [
+- "windows-targets 0.52.6",
+-]
+-
+ [[package]]
+ name = "windows-result"
+ version = "0.2.0"
+@@ -7922,18 +7702,6 @@ version = "0.45.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "052283831dbae3d879dc7f51f3d92703a316ca49f91540417d38591826127814"
+
+-[[package]]
+-name = "wrapcenum-derive"
+-version = "0.4.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a76ff259533532054cfbaefb115c613203c73707017459206380f03b3b3f266e"
+-dependencies = [
+- "darling",
+- "proc-macro2",
+- "quote",
+- "syn 2.0.106",
+-]
+-
+ [[package]]
+ name = "writeable"
+ version = "0.6.1"
+diff --git a/Cargo.toml b/Cargo.toml
+index 2e9489c..4fc06f0 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -21,9 +21,13 @@ members = [
+   "rslib/proto",
+   "rslib/sync",
+   "tools/minilints",
++  "web-anki-core",
+ ]
+ resolver = "2"
+
++[patch.crates-io]
++fsrs = { path = "web-anki-core/fsrs" }
++
+ [workspace.dependencies.percent-encoding-iri]
+ git = "https://github.com/ankitects/rust-url.git"
+ rev = "bb930b8d089f4d30d7d19c12e54e66191de47b88"
+diff --git a/rslib/Cargo.toml b/rslib/Cargo.toml
+index 9be9e8d..4f0755b 100644
+--- a/rslib/Cargo.toml
++++ b/rslib/Cargo.toml
+@@ -43,11 +43,6 @@ ammonia.workspace = true
+ anki_i18n.workspace = true
+ anki_io.workspace = true
+ anki_proto.workspace = true
+-async-compression.workspace = true
+-async-trait.workspace = true
+-axum.workspace = true
+-axum-client-ip.workspace = true
+-axum-extra.workspace = true
+ bitflags.workspace = true
+ blake3.workspace = true
+ bytes.workspace = true
+@@ -58,7 +53,6 @@ csv.workspace = true
+ data-encoding.workspace = true
+ difflib.workspace = true
+ dirs.workspace = true
+-envy.workspace = true
+ flate2.workspace = true
+ fluent.workspace = true
+ fluent-bundle.workspace = true
+@@ -67,25 +61,20 @@ fsrs.workspace = true
+ futures.workspace = true
+ hex.workspace = true
+ htmlescape.workspace = true
+-hyper.workspace = true
+ id_tree.workspace = true
+ itertools.workspace = true
+ nom.workspace = true
+ num_cpus.workspace = true
+ num_enum.workspace = true
+ once_cell.workspace = true
+-pbkdf2.workspace = true
+ percent-encoding-iri.workspace = true
+ phf.workspace = true
+-pin-project.workspace = true
+ prost.workspace = true
+ pulldown-cmark.workspace = true
+ rand.workspace = true
+ rayon.workspace = true
+ regex.workspace = true
+-reqwest.workspace = true
+ rusqlite.workspace = true
+-rustls-pemfile.workspace = true
+ scopeguard.workspace = true
+ serde.workspace = true
+ serde-aux.workspace = true
+@@ -96,16 +85,30 @@ sha1.workspace = true
+ snafu.workspace = true
+ strum.workspace = true
+ tempfile.workspace = true
+-tokio.workspace = true
+-tokio-util.workspace = true
+-tower-http.workspace = true
+ tracing.workspace = true
+-tracing-appender.workspace = true
+-tracing-subscriber.workspace = true
+ unic-ucd-category.workspace = true
+ unicase.workspace = true
+ unicode-normalization.workspace = true
+ zip.workspace = true
++zstd = "0.13.3"
++
++[target.'cfg(not(target_os = "emscripten"))'.dependencies]
++async-compression.workspace = true
++async-trait.workspace = true
++axum.workspace = true
++axum-client-ip.workspace = true
++axum-extra.workspace = true
++envy.workspace = true
++hyper.workspace = true
++pbkdf2.workspace = true
++pin-project.workspace = true
++reqwest.workspace = true
++rustls-pemfile.workspace = true
++tokio.workspace = true
++tokio-util.workspace = true
++tower-http.workspace = true
++tracing-appender.workspace = true
++tracing-subscriber.workspace = true
+ zstd.workspace = true
+
+ [target.'cfg(windows)'.dependencies]
+diff --git a/rslib/proto/rust.rs b/rslib/proto/rust.rs
+index 85834f1..e0dede2 100644
+--- a/rslib/proto/rust.rs
++++ b/rslib/proto/rust.rs
+@@ -21,6 +21,7 @@ pub fn write_rust_protos(descriptors_path: PathBuf) -> Result<DescriptorPool> {
+     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+     let tmp_descriptors = out_dir.join("descriptors.tmp");
+     prost_build::Config::new()
++        .protoc_arg("--experimental_allow_proto3_optional")
+         .out_dir(&out_dir)
+         .file_descriptor_set_path(&tmp_descriptors)
+         .type_attribute(
+diff --git a/rslib/rust_interface.rs b/rslib/rust_interface.rs
+index 6861df7..bafc395 100644
+--- a/rslib/rust_interface.rs
++++ b/rslib/rust_interface.rs
+@@ -107,6 +107,13 @@ fn render_backend_trait(service: &BackendService, buf: &mut String) {
+     buf.push('}');
+ }
+
++fn backend_service_is_native(name: &str) -> bool {
++    matches!(
++        name,
++        "BackendSyncService" | "BackendAnkiwebService" | "BackendAnkiHubService"
++    )
++}
++
+ fn render_delegating_backend_methods(service: &BackendService, buf: &mut String) {
+     buf.push_str("impl crate::backend::Backend {");
+     for method in &service.delegating_methods {
+@@ -143,6 +150,9 @@ fn render_top_level_run_method<'a>(
+ "#,
+     ).unwrap();
+     for (idx, service) in services {
++        if backend_service_is_native(service) {
++            writeln!(buf, "#[cfg(not(target_os = \"emscripten\"))]").unwrap();
++        }
+         writeln!(
+             buf,
+             "{idx} => self.run_{service}_method(method, input),",
+@@ -190,6 +200,9 @@ fn render_individual_service_run_method_for_collection(
+ }
+
+ fn render_individual_service_run_method_for_backend(buf: &mut String, service: &BackendService) {
++    if backend_service_is_native(&service.name) {
++        writeln!(buf, "#[cfg(not(target_os = \"emscripten\"))]").unwrap();
++    }
+     let service_name = &service.name.to_snake_case();
+     writeln!(
+         buf,
+diff --git a/rslib/src/backend/collection.rs b/rslib/src/backend/collection.rs
+index 5cef743..d29b0fd 100644
+--- a/rslib/src/backend/collection.rs
++++ b/rslib/src/backend/collection.rs
+@@ -39,6 +39,7 @@ impl BackendCollectionService for Backend {
+             None
+         };
+
++        #[cfg(not(target_os = "emscripten"))]
+         self.abort_media_sync_and_wait();
+         let mut guard = self.lock_open_collection()?;
+         let col_inner = guard.take().unwrap();
+diff --git a/rslib/src/backend/import_export.rs b/rslib/src/backend/import_export.rs
+index 6b2a6cb..906c249 100644
+--- a/rslib/src/backend/import_export.rs
++++ b/rslib/src/backend/import_export.rs
+@@ -13,6 +13,7 @@ impl BackendImportExportService for Backend {
+         &self,
+         input: anki_proto::import_export::ExportCollectionPackageRequest,
+     ) -> Result<()> {
++        #[cfg(not(target_os = "emscripten"))]
+         self.abort_media_sync_and_wait();
+
+         let mut guard = self.lock_open_collection()?;
+diff --git a/rslib/src/backend/mod.rs b/rslib/src/backend/mod.rs
+index d156526..aac90b3 100644
+--- a/rslib/src/backend/mod.rs
++++ b/rslib/src/backend/mod.rs
+@@ -3,7 +3,9 @@
+
+ mod adding;
+ mod ankidroid;
++#[cfg(not(target_os = "emscripten"))]
+ mod ankihub;
++#[cfg(not(target_os = "emscripten"))]
+ mod ankiweb;
+ mod card_rendering;
+ mod collection;
+@@ -13,22 +15,29 @@ mod error;
+ mod i18n;
+ mod import_export;
+ mod ops;
++#[cfg(not(target_os = "emscripten"))]
+ mod sync;
+
+ use std::ops::Deref;
+ use std::result;
+ use std::sync::Arc;
+ use std::sync::Mutex;
++#[cfg(not(target_os = "emscripten"))]
+ use std::sync::OnceLock;
+ use std::thread::JoinHandle;
+
++#[cfg(not(target_os = "emscripten"))]
+ use futures::future::AbortHandle;
+ use prost::Message;
++#[cfg(not(target_os = "emscripten"))]
+ use reqwest::Client;
++#[cfg(not(target_os = "emscripten"))]
+ use tokio::runtime;
++#[cfg(not(target_os = "emscripten"))]
+ use tokio::runtime::Runtime;
+
+ use crate::backend::dbproxy::db_command_bytes;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::backend::sync::SyncState;
+ use crate::prelude::*;
+ use crate::progress::Progress;
+@@ -51,15 +60,21 @@ pub struct BackendInner {
+     col: Mutex<Option<Collection>>,
+     pub(crate) tr: I18n,
+     server: bool,
++    #[cfg(not(target_os = "emscripten"))]
+     sync_abort: Mutex<Option<AbortHandle>>,
+     progress_state: Arc<Mutex<ProgressState>>,
++    #[cfg(not(target_os = "emscripten"))]
+     runtime: OnceLock<Runtime>,
++    #[cfg(not(target_os = "emscripten"))]
+     state: Mutex<BackendState>,
+     backup_task: Mutex<Option<JoinHandle<Result<()>>>>,
++    #[cfg(not(target_os = "emscripten"))]
+     media_sync_task: Mutex<Option<JoinHandle<Result<()>>>>,
++    #[cfg(not(target_os = "emscripten"))]
+     web_client: Mutex<Option<Client>>,
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ #[derive(Default)]
+ struct BackendState {
+     sync: SyncState,
+@@ -83,15 +98,20 @@ impl Backend {
+             col: Mutex::new(None),
+             tr,
+             server,
++            #[cfg(not(target_os = "emscripten"))]
+             sync_abort: Mutex::new(None),
+             progress_state: Arc::new(Mutex::new(ProgressState {
+                 want_abort: false,
+                 last_progress: None,
+             })),
++            #[cfg(not(target_os = "emscripten"))]
+             runtime: OnceLock::new(),
++            #[cfg(not(target_os = "emscripten"))]
+             state: Mutex::new(BackendState::default()),
+             backup_task: Mutex::new(None),
++            #[cfg(not(target_os = "emscripten"))]
+             media_sync_task: Mutex::new(None),
++            #[cfg(not(target_os = "emscripten"))]
+             web_client: Mutex::new(None),
+         }))
+     }
+@@ -125,6 +145,7 @@ impl Backend {
+         )
+     }
+
++    #[cfg(not(target_os = "emscripten"))]
+     fn runtime_handle(&self) -> runtime::Handle {
+         self.runtime
+             .get_or_init(|| {
+@@ -171,6 +192,7 @@ impl Backend {
+         Err(AnkiError::InvalidCertificateFormat)
+     }
+
++    #[cfg(not(target_os = "emscripten"))]
+     fn web_client(&self) -> Client {
+         // currently limited to http1, as nginx doesn't support http2 proxies
+         let mut web_client = self.web_client.lock().unwrap();
+diff --git a/rslib/src/error/network.rs b/rslib/src/error/network.rs
+index eb293c3..03fda6f 100644
+--- a/rslib/src/error/network.rs
++++ b/rslib/src/error/network.rs
+@@ -2,11 +2,13 @@
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+ use anki_i18n::I18n;
++#[cfg(not(target_os = "emscripten"))]
+ use reqwest::StatusCode;
+ use snafu::Snafu;
+
+ use super::AnkiError;
+ use crate::sync::collection::sanity::SanityCheckCounts;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::error::HttpError;
+
+ #[derive(Debug, PartialEq, Eq, Snafu)]
+@@ -65,6 +67,7 @@ impl AnkiError {
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl From<&reqwest::Error> for AnkiError {
+     fn from(err: &reqwest::Error) -> Self {
+         let url = err.url().map(|url| url.as_str()).unwrap_or("");
+@@ -87,12 +90,14 @@ impl From<&reqwest::Error> for AnkiError {
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl From<reqwest::Error> for AnkiError {
+     fn from(err: reqwest::Error) -> Self {
+         (&err).into()
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ fn error_for_status_code(info: String, code: StatusCode) -> AnkiError {
+     use reqwest::StatusCode as S;
+     match code {
+@@ -143,6 +148,7 @@ fn error_for_status_code(info: String, code: StatusCode) -> AnkiError {
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ fn guess_reqwest_error(mut info: String) -> AnkiError {
+     if info.contains("dns error: cancelled") {
+         return AnkiError::Interrupted;
+@@ -211,6 +217,7 @@ impl NetworkError {
+
+ // This needs rethinking; we should be attaching error context as errors are
+ // encountered instead of trying to determine the problem later.
++#[cfg(not(target_os = "emscripten"))]
+ impl From<HttpError> for AnkiError {
+     fn from(err: HttpError) -> Self {
+         if let Some(reqwest_error) = err
+diff --git a/rslib/src/import_export/package/colpkg/export.rs b/rslib/src/import_export/package/colpkg/export.rs
+index 20f25a1..f5681b6 100644
+--- a/rslib/src/import_export/package/colpkg/export.rs
++++ b/rslib/src/import_export/package/colpkg/export.rs
+@@ -208,6 +208,7 @@ impl Collection {
+ fn zstd_copy(reader: &mut impl Read, writer: &mut impl Write, size: usize) -> Result<()> {
+     let mut encoder = Encoder::new(writer, 0)?;
+     if size > MULTITHREAD_MIN_BYTES {
++        #[cfg(not(target_os = "emscripten"))]
+         encoder.multithread(num_cpus::get() as u32)?;
+     }
+     io::copy(reader, &mut encoder)?;
+diff --git a/rslib/src/lib.rs b/rslib/src/lib.rs
+index 2258c35..efcdd08 100644
+--- a/rslib/src/lib.rs
++++ b/rslib/src/lib.rs
+@@ -5,6 +5,7 @@
+
+ pub mod adding;
+ pub(crate) mod ankidroid;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod ankihub;
+ pub mod backend;
+ pub mod browser_table;
+@@ -23,6 +24,7 @@ pub mod image_occlusion;
+ pub mod import_export;
+ pub mod latex;
+ pub mod links;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod log;
+ mod markdown;
+ pub mod media;
+diff --git a/rslib/src/media/mod.rs b/rslib/src/media/mod.rs
+index 259dd52..c1983f0 100644
+--- a/rslib/src/media/mod.rs
++++ b/rslib/src/media/mod.rs
+@@ -11,6 +11,7 @@ use std::path::Path;
+ use std::path::PathBuf;
+
+ use anki_io::create_dir_all;
++#[cfg(not(target_os = "emscripten"))]
+ use reqwest::Client;
+
+ use crate::media::files::add_data_to_folder_uniquely;
+@@ -18,13 +19,18 @@ use crate::media::files::mtime_as_i64;
+ use crate::media::files::remove_files;
+ use crate::media::files::sha1_of_data;
+ use crate::prelude::*;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::progress::ThrottlingProgressHandler;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::http_client::HttpSyncClient;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::login::SyncAuth;
+ use crate::sync::media::database::client::changetracker::ChangeTracker;
+ use crate::sync::media::database::client::MediaDatabase;
+ use crate::sync::media::database::client::MediaEntry;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::media::progress::MediaSyncProgress;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::media::syncer::MediaSyncer;
+
+ pub type Sha1Hash = [u8; 20];
+@@ -142,6 +148,7 @@ impl MediaManager {
+     }
+
+     /// Sync media.
++    #[cfg(not(target_os = "emscripten"))]
+     pub async fn sync_media(
+         self,
+         progress: ThrottlingProgressHandler<MediaSyncProgress>,
+diff --git a/rslib/src/progress.rs b/rslib/src/progress.rs
+index c0858c4..be8c6f5 100644
+--- a/rslib/src/progress.rs
++++ b/rslib/src/progress.rs
+@@ -17,10 +17,14 @@ use crate::prelude::Collection;
+ use crate::scheduler::fsrs::memory_state::ComputeMemoryProgress;
+ use crate::scheduler::fsrs::params::ComputeParamsProgress;
+ use crate::scheduler::fsrs::retention::ComputeRetentionProgress;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::normal::NormalSyncProgress;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::progress::FullSyncProgress;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::progress::SyncStage;
+ use crate::sync::media::progress::MediaCheckProgress;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::media::progress::MediaSyncProgress;
+
+ /// Stores progress state that can be updated cheaply, and will update a
+@@ -131,9 +135,12 @@ impl ProgressState {
+
+ #[derive(Clone, Copy, Debug)]
+ pub enum Progress {
++    #[cfg(not(target_os = "emscripten"))]
+     MediaSync(MediaSyncProgress),
+     MediaCheck(MediaCheckProgress),
++    #[cfg(not(target_os = "emscripten"))]
+     FullSync(FullSyncProgress),
++    #[cfg(not(target_os = "emscripten"))]
+     NormalSync(NormalSyncProgress),
+     DatabaseCheck(DatabaseCheckProgress),
+     Import(ImportProgress),
+@@ -149,12 +156,15 @@ pub(crate) fn progress_to_proto(
+ ) -> anki_proto::collection::Progress {
+     let progress = if let Some(progress) = progress {
+         match progress {
++            #[cfg(not(target_os = "emscripten"))]
+             Progress::MediaSync(p) => Value::MediaSync(media_sync_progress(p, tr)),
+             Progress::MediaCheck(n) => Value::MediaCheck(tr.media_check_checked(n.checked).into()),
++            #[cfg(not(target_os = "emscripten"))]
+             Progress::FullSync(p) => Value::FullSync(anki_proto::collection::progress::FullSync {
+                 transferred: p.transferred_bytes as u32,
+                 total: p.total_bytes as u32,
+             }),
++            #[cfg(not(target_os = "emscripten"))]
+             Progress::NormalSync(p) => {
+                 let stage = match p.stage {
+                     SyncStage::Connecting => tr.sync_syncing(),
+@@ -249,6 +259,7 @@ pub(crate) fn progress_to_proto(
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ fn media_sync_progress(p: MediaSyncProgress, tr: &I18n) -> anki_proto::sync::MediaSyncProgress {
+     anki_proto::sync::MediaSyncProgress {
+         checked: tr.sync_media_checked_count(p.checked).into(),
+@@ -261,12 +272,14 @@ fn media_sync_progress(p: MediaSyncProgress, tr: &I18n) -> anki_proto::sync::Med
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl From<FullSyncProgress> for Progress {
+     fn from(p: FullSyncProgress) -> Self {
+         Progress::FullSync(p)
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl From<MediaSyncProgress> for Progress {
+     fn from(p: MediaSyncProgress) -> Self {
+         Progress::MediaSync(p)
+@@ -279,6 +292,7 @@ impl From<MediaCheckProgress> for Progress {
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl From<NormalSyncProgress> for Progress {
+     fn from(p: NormalSyncProgress) -> Self {
+         Progress::NormalSync(p)
+diff --git a/rslib/src/storage/sqlite.rs b/rslib/src/storage/sqlite.rs
+index 3ce1baf..0cdc9ce 100644
+--- a/rslib/src/storage/sqlite.rs
++++ b/rslib/src/storage/sqlite.rs
+@@ -66,9 +66,12 @@ fn open_or_create_collection_db(path: &Path) -> Result<Connection> {
+     db.pragma_update(None, "page_size", 4096)?;
+     db.pragma_update(None, "cache_size", -40 * 1024)?;
+     db.pragma_update(None, "legacy_file_format", false)?;
++    #[cfg(not(target_os = "emscripten"))]
+     db.pragma_update(None, "journal_mode", "wal")?;
++    #[cfg(target_os = "emscripten")]
++    db.pragma_update(None, "journal_mode", "delete")?;
+     // Android has no /tmp folder, and fails in the default config.
+-    #[cfg(target_os = "android")]
++    #[cfg(any(target_os = "android", target_os = "emscripten"))]
+     db.pragma_update(None, "temp_store", &"memory")?;
+
+     db.set_prepared_statement_cache_capacity(50);
+diff --git a/rslib/src/sync/collection/graves.rs b/rslib/src/sync/collection/graves.rs
+index c5f8256..ce179dd 100644
+--- a/rslib/src/sync/collection/graves.rs
++++ b/rslib/src/sync/collection/graves.rs
+@@ -5,7 +5,9 @@ use serde::Deserialize;
+ use serde::Serialize;
+
+ use crate::prelude::*;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::chunks::CHUNK_SIZE;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::start::ServerSyncState;
+
+ #[derive(Serialize, Deserialize, Debug, Default, Clone)]
+@@ -20,6 +22,7 @@ pub struct Graves {
+     pub(crate) notes: Vec<NoteId>,
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl Graves {
+     pub(in crate::sync) fn take_chunk(&mut self) -> Option<Graves> {
+         let mut limit = CHUNK_SIZE;
+@@ -62,6 +65,7 @@ impl Collection {
+     }
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ pub fn server_apply_graves(
+     req: ApplyGravesRequest,
+     col: &mut Collection,
+diff --git a/rslib/src/sync/collection/mod.rs b/rslib/src/sync/collection/mod.rs
+index 618e2f7..0266d3e 100644
+--- a/rslib/src/sync/collection/mod.rs
++++ b/rslib/src/sync/collection/mod.rs
+@@ -1,17 +1,29 @@
+ // Copyright: Ankitects Pty Ltd and contributors
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
++#[cfg(not(target_os = "emscripten"))]
+ pub mod changes;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod chunks;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod download;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod finish;
+ pub mod graves;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod meta;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod normal;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod progress;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod protocol;
+ pub mod sanity;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod start;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod status;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod tests;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod upload;
+diff --git a/rslib/src/sync/collection/sanity.rs b/rslib/src/sync/collection/sanity.rs
+index 17afece..23b9444 100644
+--- a/rslib/src/sync/collection/sanity.rs
++++ b/rslib/src/sync/collection/sanity.rs
+@@ -4,14 +4,19 @@
+ use serde::Deserialize;
+ use serde::Serialize;
+ use serde_tuple::Serialize_tuple;
++#[cfg(not(target_os = "emscripten"))]
+ use tracing::debug;
+ use tracing::info;
+
++#[cfg(not(target_os = "emscripten"))]
+ use crate::error::SyncErrorKind;
+ use crate::prelude::*;
+ use crate::serde::default_on_invalid;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::normal::NormalSyncer;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::collection::protocol::SyncProtocol;
++#[cfg(not(target_os = "emscripten"))]
+ use crate::sync::request::IntoSyncRequest;
+
+ #[derive(Serialize, Deserialize, Debug)]
+@@ -50,6 +55,7 @@ pub struct SanityCheckDueCounts {
+     pub review: u32,
+ }
+
++#[cfg(not(target_os = "emscripten"))]
+ impl NormalSyncer<'_> {
+     /// Caller should force full sync after rolling back.
+     pub(in crate::sync) async fn sanity_check(&mut self) -> Result<()> {
+diff --git a/rslib/src/sync/media/database/client/mod.rs b/rslib/src/sync/media/database/client/mod.rs
+index f9c6e5e..fd24d1e 100644
+--- a/rslib/src/sync/media/database/client/mod.rs
++++ b/rslib/src/sync/media/database/client/mod.rs
+@@ -301,7 +301,10 @@ pub(crate) fn open_or_create<P: AsRef<Path>>(path: P) -> error::Result<Connectio
+
+     db.pragma_update(None, "page_size", 4096)?;
+     db.pragma_update(None, "legacy_file_format", false)?;
++    #[cfg(not(target_os = "emscripten"))]
+     db.pragma_update_and_check(None, "journal_mode", "wal", |_| Ok(()))?;
++    #[cfg(target_os = "emscripten")]
++    db.pragma_update_and_check(None, "journal_mode", "delete", |_| Ok(()))?;
+
+     initial_db_setup(&mut db)?;
+
+diff --git a/rslib/src/sync/media/database/mod.rs b/rslib/src/sync/media/database/mod.rs
+index da14a1d..a8c0ce5 100644
+--- a/rslib/src/sync/media/database/mod.rs
++++ b/rslib/src/sync/media/database/mod.rs
+@@ -2,4 +2,5 @@
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+ pub mod client;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod server;
+diff --git a/rslib/src/sync/media/mod.rs b/rslib/src/sync/media/mod.rs
+index 69616aa..c99a071 100644
+--- a/rslib/src/sync/media/mod.rs
++++ b/rslib/src/sync/media/mod.rs
+@@ -1,16 +1,25 @@
+ // Copyright: Ankitects Pty Ltd and contributors
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
++#[cfg(not(target_os = "emscripten"))]
+ pub mod begin;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod changes;
+ pub mod database;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod download;
+ pub mod progress;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod protocol;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod sanity;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod syncer;
++#[cfg(not(target_os = "emscripten"))]
+ mod tests;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod upload;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod zip;
+
+ /// The maximum length we allow a filename to be. When combined
+diff --git a/rslib/src/sync/mod.rs b/rslib/src/sync/mod.rs
+index 447c6f3..e798265 100644
+--- a/rslib/src/sync/mod.rs
++++ b/rslib/src/sync/mod.rs
+@@ -2,11 +2,18 @@
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+ pub mod collection;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod error;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod http_client;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod http_server;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod login;
+ pub mod media;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod request;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod response;
++#[cfg(not(target_os = "emscripten"))]
+ pub mod version;
