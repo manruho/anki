@@ -58,6 +58,39 @@ function wave() {
     return wav;
 }
 
+test("rolls back an attachment when its storage write exceeds quota", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (String(key).endsWith('/quota-attachment.wav')) {
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    await front.fill("Draft survives attachment failure", { timeout: 30_000 });
+    const [picker] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.getByRole("button", { name: "Attach media to Front", exact: true }).click(),
+    ]);
+    await picker.setFiles({ name: "quota-attachment.wav", mimeType: "audio/wav", buffer: wave() });
+    await expect(page.getByRole("alert").filter({ hasText: "Could not save the collection to this browser." }).first()).toBeVisible();
+    await expect(front).toHaveValue("Draft survives attachment failure");
+
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("button", { name: "Open note", exact: true }).click();
+    await page.reload();
+    await expect(front).toHaveValue("Draft survives attachment failure");
+});
+
 test("pastes and drops images, attaches audio, and renders stored media after reload", async ({ page }) => {
     await page.goto("./#add-note");
     const front = page.getByLabel("Front", { exact: true });
