@@ -5,7 +5,7 @@ import {
 import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
-import { mount as mountEditor } from "./editor";
+import { mount as mountEditor, type AddSelection } from "./editor";
 import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
 
@@ -302,7 +302,7 @@ function route(): void {
         }
         return;
     }
-    function mountPanel() {
+    function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
         workspace.replaceChildren(panel);
         activeEditor = undefined;
@@ -316,8 +316,9 @@ function route(): void {
         }) : mountEditor(panel, {
             ...deps,
             noteId: noteId === undefined ? undefined : BigInt(noteId),
-            refresh: async () => {
-                if (panel.isConnected) await mountPanel();
+            selection,
+            refresh: async (selection) => {
+                if (panel.isConnected) await mountPanel(selection);
             },
         });
         mountedEditor = mounted.then((session) => {

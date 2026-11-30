@@ -107,6 +107,27 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
     await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeEnabled();
 });
 
+test("keeps the selected Add-note deck and note type after import", async ({ page }) => {
+    await page.goto("./#add-note");
+    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const file = page.locator('input[type="file"]');
+    const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
+    const deck = page.getByRole("combobox", { name: "Deck", exact: true });
+    const type = page.getByRole("combobox", { name: "Note type", exact: true });
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await file.setInputFiles(sample);
+    await deck.selectOption({ label: "Sample · Geography" });
+    await type.selectOption({ label: "Cloze" });
+    await expect(page.getByLabel("Text", { exact: true })).toBeVisible();
+    await expect(importButton).toBeEnabled();
+    const oldPicker = await type.elementHandle();
+    await file.setInputFiles(sample);
+    await oldPicker.waitForElementState("hidden");
+    await expect(deck.locator("option:checked")).toHaveText("Sample · Geography");
+    await expect(type.locator("option:checked")).toHaveText("Cloze");
+    await expect(page.getByLabel("Text", { exact: true })).toBeVisible();
+});
+
 test("carries Add-note fields by position and restores fields hidden by a shorter type", async ({ page }) => {
     await page.goto("./#add-note");
     const type = page.getByRole("combobox", { name: "Note type", exact: true });

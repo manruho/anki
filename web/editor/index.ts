@@ -8,9 +8,15 @@ import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
 import { saveCollection } from "../../.build/generated/post";
 import { button, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
+export interface AddSelection {
+    deck: string;
+    noteType: string;
+}
+
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     noteId?: bigint;
-    refresh(): Promise<void>;
+    selection?: AddSelection;
+    refresh(selection?: AddSelection): Promise<void>;
 }): Promise<EditorSession> {
     const error = errors();
     const message = status();
@@ -35,7 +41,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         getDeckNames({ includeFiltered: false }, readOnly),
         deps.noteId === undefined ? undefined : getNote({ nid: deps.noteId }, readOnly),
     ]);
-    let note = loadedNote ?? await newNote({ ntid: defaults.notetypeId }, readOnly);
+    const selectedType = names.entries.find(({ id }) => String(id) === deps.selection?.noteType);
+    let note = loadedNote ?? await newNote({ ntid: selectedType?.id ?? defaults.notetypeId }, readOnly);
     let type: Notetype;
     let clozeFields: number[];
     const loadType = async (ntid: bigint) => {
@@ -48,7 +55,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     if (loadedNote) idInput.value = String(note.id);
     const choices = names.entries.map(({ id, name }) => ({ value: String(id), name }));
     const typeSelect = select(choices, String(note.notetypeId));
-    const deckSelect = select(decks.entries.map(({ id, name }) => ({ value: String(id), name })), String(defaults.deckId));
+    const selectedDeck = decks.entries.find(({ id }) => String(id) === deps.selection?.deck);
+    const deckSelect = select(decks.entries.map(({ id, name }) => ({ value: String(id), name })), String(selectedDeck?.id ?? defaults.deckId));
     const form = element("form");
     const controls = element("fieldset");
     const fields = element("div");
@@ -70,7 +78,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const submitLabel = submit.textContent;
     const watcher = watchCollection(error, controls,
         () => !!pending || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
-        deps.refresh);
+        () => deps.refresh(loadedNote ? undefined : { deck: deckSelect.value, noteType: typeSelect.value }));
     const run = async (action: () => Promise<void>, retry = false) => {
         controls.disabled = true;
         try {
