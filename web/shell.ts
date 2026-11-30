@@ -1,7 +1,7 @@
 import { cardStats, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, statisticsTitle,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
@@ -9,8 +9,14 @@ import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "browse" } | { page: "card-info" | "deck-options"; id: bigint }
-    | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
+export type Route =
+    | { page: "study" }
+    | { page: "stats" }
+    | { page: "browse" }
+    | { page: "card-info" | "deck-options"; id: bigint }
+    | { page: "image-occlusion"; noteId?: bigint }
+    | { page: "add-note"; noteId?: bigint }
+    | { page: "note-types" };
 export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options";
 export const collectionChanges = new EventTarget();
 
@@ -25,6 +31,7 @@ export function routeHref(route: Route): string {
         case "browse": return "#browse";
         case "card-info": return `#card-info/${route.id}`;
         case "deck-options": return `#deck-options/${route.id}`;
+        case "image-occlusion": return route.noteId !== undefined ? `#image-occlusion/${route.noteId}` : "#image-occlusion";
         case "add-note": return route.noteId === undefined ? "#add-note" : `#edit-note/${route.noteId}`;
         case "note-types": return "#note-types";
     }
@@ -33,6 +40,12 @@ export function routeHref(route: Route): string {
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#image-occlusion") return { page: "image-occlusion" };
+    const ioId = /^#image-occlusion\/(\d+)$/.exec(location.hash)?.[1];
+    if (ioId) {
+        const value = BigInt(ioId);
+        if (BigInt.asIntN(64, value) === value) return { page: "image-occlusion", noteId: value };
+    }
     if (location.hash === "#browse") return { page: "browse" };
     if (location.hash === "#add-note") return { page: "add-note" };
     if (location.hash === "#note-types") return { page: "note-types" };
@@ -57,6 +70,7 @@ const screenStatus = document.querySelector<HTMLElement>("#screen-status")!;
 const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
+const ioLink = document.querySelector<HTMLAnchorElement>("#io-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
 const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
 const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
@@ -146,6 +160,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     screenContent.inert = false;
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
+    setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
     setCurrent(browseLink, route?.page === "browse");
     setCurrent(addNoteLink, route?.page === "add-note");
@@ -156,8 +171,11 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info"
-        : route?.page === "deck-options" ? "Deck options" : "Page not found";
+        : route?.page === "browse" ? "Browse"
+        : route?.page === "card-info" ? "Card info"
+        : route?.page === "image-occlusion" ? "Image Occlusion"
+        : route?.page === "deck-options" ? "Deck options"
+        : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route) {
         showScreenError("Select a page from the navigation to continue.");
@@ -204,11 +222,19 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
         }
-        screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
+        screenTitle.textContent = route.page === "stats" ? statisticsTitle()
+            : route.page === "card-info" ? actionsCardInfo()
+            : notetypesImageOcclusionName();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
-            : await import("@anki/routes/card-info/CardInfo.svelte");
-        const props = route.page === "card-info" ? { stats: await cardStats({ cid: route.id }, readOnly) } : {};
+            : route.page === "card-info"
+            ? await import("@anki/routes/card-info/CardInfo.svelte")
+            : await import("./ImageOcclusionScreen.svelte");
+        const props = route.page === "card-info"
+            ? { stats: await cardStats({ cid: route.id }, readOnly) }
+            : route.page === "image-occlusion"
+            ? { initialNoteId: route.noteId }
+            : {};
         if (request === navigation) screen = mount(UpstreamScreen, { target: screenContent, props: { screen: component, props } });
     } catch (error) {
         if (request === navigation) showScreenError(error);
@@ -296,6 +322,7 @@ export function startShell({ canLeave, onRoute }: {
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
+        ioLink.textContent = notetypesImageOcclusionName();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();

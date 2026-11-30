@@ -26,6 +26,7 @@ const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
 const deckOptions = byId<HTMLAnchorElement>("deck-options");
+const editIo = byId<HTMLAnchorElement>("edit-io");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
@@ -112,6 +113,7 @@ function showEmpty(title: string, description: string): void {
     reveal.hidden = true;
     ratings.hidden = true;
     cardInfo.hidden = true;
+    editIo.hidden = true;
 }
 
 async function refreshDecks(): Promise<void> {
@@ -169,6 +171,13 @@ async function nextCard(): Promise<void> {
     reveal.hidden = false;
     cardInfo.href = routeHref({ page: "card-info", id });
     cardInfo.hidden = false;
+    const isIo = question.includes('id="image-occlusion-svg"') || answer.includes('id="image-occlusion-svg"');
+    if (isIo) {
+        editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
+        editIo.hidden = false;
+    } else {
+        editIo.hidden = true;
+    }
 }
 
 reveal.onclick = () => void run(async () => {
@@ -272,12 +281,14 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    const change = (event as CustomEvent<CollectionChange>).detail;
-    if (change !== "browser" && change !== "deck-options") return;
-    collectionChanged = true;
-    refreshStudyIfNeeded();
+    const detail = (event as CustomEvent<CollectionChange>).detail;
+    if (detail === "browser" || detail === "deck-options") {
+        collectionChanged = true;
+        refreshStudyIfNeeded();
+    } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
+        collectionChanged = true;
+    }
 });
-
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = route?.page !== "study";
@@ -340,7 +351,6 @@ window.addEventListener("beforeunload", (event) => {
         event.returnValue = "";
     }
 });
-
 void run(async () => {
     try {
         await opened;
