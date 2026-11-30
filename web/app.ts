@@ -201,7 +201,7 @@ const reviewer = createReviewer({
 });
 
 function updateCounts(newCount: number, learning: number, review: number): void {
-    byId("counts").hidden = reviewingPreferences?.showRemainingDueCounts === false;
+    byId("counts").hidden = view === "review" && reviewingPreferences?.showRemainingDueCounts === false;
     byId("new-count").textContent = String(newCount);
     byId("learn-count").textContent = String(learning);
     byId("review-count").textContent = String(review);

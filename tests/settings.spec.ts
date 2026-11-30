@@ -35,6 +35,7 @@ test("persists scheduling and reviewer preferences and applies them to study", a
     await screenshot(page, "preferences.png");
     await page.getByRole("link", { name: "Study", exact: true }).click();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page.locator("#counts")).toBeVisible();
     await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(page.getByRole("button", { name: "Good" })).toBeVisible();
