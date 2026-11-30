@@ -6,7 +6,7 @@ import { Notetype_Config_Kind, Notetype_Field, Notetype_Template, StockNotetype_
 import type { RenderCardResponse } from "../../.build/generated/anki/card_rendering_pb";
 import type { Note } from "../../.build/generated/anki/notes_pb";
 import { saveCollection } from "../../.build/generated/post";
-import { button, element, errors, label, readOnly, row, select, showError, status, type EditorDeps } from "../editor/ui";
+import { button, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "../editor/ui";
 
 const stock = [
     [StockNotetype_Kind.BASIC, "Basic"],
@@ -19,7 +19,7 @@ const stock = [
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     renderPreview(card: RenderCardResponse, questionSide: boolean, css: string): Promise<string>;
-}): Promise<void> {
+}): Promise<EditorSession> {
     const controls = element("fieldset");
     const existing = element("select");
     const details = element("div");
@@ -43,20 +43,32 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     let pending: (() => Promise<void>) | undefined;
     let previewRevision = 0;
     let previewTimer: number | undefined;
+    const watcher = watchCollection(error, controls,
+        () => !!pending || !!draft && !draft.equals(original) || !!stockName.value || !!details.querySelector<HTMLInputElement>("[data-clone-name]")?.value,
+        async () => {
+            pending = undefined;
+            stockName.value = "";
+            retry.hidden = true;
+            message.textContent = "";
+            await reload(draft?.id);
+        });
 
     async function run(action: () => Promise<void>) {
         controls.disabled = true;
         retry.disabled = true;
-        error.hidden = true;
-        message.textContent = "";
         try {
-            await action();
+            await deps.withCollection(async () => {
+                if (watcher.isStale() || !container.isConnected) return;
+                error.hidden = true;
+                message.textContent = "";
+                await action();
+            });
         } catch (err) {
             showError(error, err);
         } finally {
-            controls.disabled = !!pending;
+            controls.disabled = watcher.isStale() || !!pending;
             retry.disabled = false;
-            retry.hidden = !pending;
+            retry.hidden = watcher.isStale() || !pending;
         }
     }
     async function persist() {
@@ -124,6 +136,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         name.required = true;
         name.oninput = () => type.name = name.value;
         const cloneName = element("input");
+        cloneName.dataset.cloneName = "";
         cloneName.placeholder = `${type.name} copy`;
         const clone = button("Clone", () => void run(async () => {
             const copy = type.clone();
@@ -285,4 +298,5 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
 
     await reload();
+    return watcher.session;
 }

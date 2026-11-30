@@ -7,7 +7,7 @@ import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
 import { mount as mountEditor } from "./editor";
 import { mount as mountNotetypes } from "./notetypes";
-import { errors, showError } from "./editor/ui";
+import { errors, showError, type EditorSession } from "./editor/ui";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -40,6 +40,14 @@ let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
 let collectionChanged = false;
+let mountedEditor: Promise<EditorSession | undefined> | undefined;
+let collectionQueue = Promise.resolve();
+
+function withCollection<T>(action: () => Promise<T>): Promise<T> {
+    const result = collectionQueue.then(action);
+    collectionQueue = result.then(() => undefined, () => undefined);
+    return result;
+}
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -247,7 +255,10 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await importPackage(file);
+        await withCollection(async () => {
+            await importPackage(file);
+            await (await mountedEditor)?.collectionChanged();
+        });
         await refreshDecks();
         await nextCard();
         notice.textContent = `Imported ${file.name}`;
@@ -265,6 +276,7 @@ function route(): void {
     study.toggleAttribute("hidden", page !== "study");
     workspace.hidden = page === "study";
     workspace.replaceChildren();
+    mountedEditor = undefined;
     if (page === "study") {
         if (collectionChanged && !busy && !pendingRating) {
             collectionChanged = false;
@@ -275,20 +287,32 @@ function route(): void {
         }
         return;
     }
-    const panel = document.createElement("div");
-    workspace.append(panel);
-    const changed = () => { collectionChanged = true; };
-    const mounted = page === "note-types" ? mountNotetypes(panel, {
-        changed,
-        renderPreview: (rendered, front, css) => frameSource(
-            renderNodes(front ? rendered.questionNodes : rendered.answerNodes), css, front,
-        ),
-    }) : mountEditor(panel, { changed, noteId: noteId === undefined ? undefined : BigInt(noteId) });
-    void mounted.catch((err) => {
-        const error = errors();
-        panel.append(error);
-        showError(error, err);
-    });
+    function mountPanel() {
+        const panel = document.createElement("div");
+        workspace.replaceChildren(panel);
+        const changed = () => { collectionChanged = true; };
+        const deps = { changed, withCollection };
+        const mounted = page === "note-types" ? mountNotetypes(panel, {
+            ...deps,
+            renderPreview: (rendered, front, css) => frameSource(
+                renderNodes(front ? rendered.questionNodes : rendered.answerNodes), css, front,
+            ),
+        }) : mountEditor(panel, {
+            ...deps,
+            noteId: noteId === undefined ? undefined : BigInt(noteId),
+            refresh: async () => {
+                if (panel.isConnected) await mountPanel();
+            },
+        });
+        mountedEditor = mounted.catch((err) => {
+            const error = errors();
+            panel.append(error);
+            showError(error, err);
+            return undefined;
+        });
+        return mountedEditor;
+    }
+    void mountPanel();
 }
 
 void run(async () => {

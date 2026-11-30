@@ -6,9 +6,12 @@ import {
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
 import { saveCollection } from "../../.build/generated/post";
-import { button, element, errors, label, readOnly, row, select, showError, status, type EditorDeps } from "./ui";
+import { button, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
-export async function mount(container: HTMLElement, deps: EditorDeps & { noteId?: bigint }): Promise<void> {
+export async function mount(container: HTMLElement, deps: EditorDeps & {
+    noteId?: bigint;
+    refresh(): Promise<void>;
+}): Promise<EditorSession> {
     const error = errors();
     const message = status();
     const heading = element("h1", deps.noteId === undefined ? "Add note" : "Edit note");
@@ -63,22 +66,28 @@ export async function mount(container: HTMLElement, deps: EditorDeps & { noteId?
     let editors: HTMLTextAreaElement[] = [];
     let pending: (() => void | Promise<void>) | undefined;
     let conversionOpen = false;
+    let hasCarriedFields = false;
     const submitLabel = submit.textContent;
+    const watcher = watchCollection(error, controls,
+        () => !!pending || conversionOpen || hasCarriedFields || !note.equals(draft()),
+        deps.refresh);
     const run = async (action: () => Promise<void>, retry = false) => {
         controls.disabled = true;
-        error.hidden = true;
-        message.textContent = "";
         try {
-            if (pending) {
-                if (!retry) return;
-                await persist();
-            } else {
-                await action();
-            }
+            await deps.withCollection(async () => {
+                if (watcher.isStale() || !container.isConnected) return;
+                error.hidden = true;
+                message.textContent = "";
+                if (pending) {
+                    if (retry) await persist();
+                } else {
+                    await action();
+                }
+            });
         } catch (err) {
             showError(error, err);
         } finally {
-            controls.disabled = false;
+            controls.disabled = watcher.isStale();
             for (const control of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button")) {
                 if (control !== submit) control.disabled = !!pending;
             }
@@ -155,6 +164,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & { noteId?
                 await loadType(next);
                 replacement.fields = type.fields.map((field) => previous.fields[names.indexOf(field.name)] ?? "");
                 replacement.tags = previous.tags;
+                hasCarriedFields = replacement.fields.some(Boolean) || previous.tags.join(" ") !== note.tags.join(" ");
                 note = replacement;
                 renderFields();
                 return;
@@ -219,10 +229,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & { noteId?
                 idInput.value = String(noteId);
                 note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
                 if (!loadedNote) note.tags = updated.tags;
+                hasCarriedFields = false;
                 renderFields();
                 editors[0]?.focus();
             };
             await persist();
         }, true);
     };
+    return watcher.session;
 }

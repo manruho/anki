@@ -84,6 +84,27 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
     await expect(card.getByText("A cloze hides a phrase.", { exact: true })).toBeVisible();
 });
 
+test("reloads a clean form after import and blocks saving a dirty form", async ({ page }) => {
+    await page.goto("./#add-note");
+    const file = page.locator('input[type="file"]');
+    const deck = page.getByRole("combobox", { name: "Deck", exact: true });
+    const front = page.getByLabel("Front", { exact: true });
+    const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
+    await expect(front).toBeVisible({ timeout: 30_000 });
+    await file.setInputFiles(sample);
+    await expect(deck.getByRole("option", { name: "Sample · Geography" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await front.fill("An unsaved draft");
+    await file.setInputFiles(sample);
+    await expect(page.getByRole("alert")).toHaveText(/collection changed while this form had unsaved edits/);
+    await expect(front).toHaveValue("An unsaved draft");
+    await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeDisabled();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Reload form" }).click();
+    await expect(front).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeEnabled();
+});
+
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
     await page.goto("./#note-types");
     const manager = page.getByRole("combobox", { name: "Manage note type" });
