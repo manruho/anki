@@ -100,7 +100,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         } catch (err) {
             if (err instanceof RetryEditorWrite) {
                 pending ??= action;
-                showError(error, `${err.message} You can use Check media without leaving the editor, then retry saving.`);
+                showError(error, `${err.message} You can use Check media without leaving the editor, or empty media trash from Offline & storage, then retry saving.`);
             } else {
                 pending = undefined;
                 showError(error, err);

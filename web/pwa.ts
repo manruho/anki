@@ -101,7 +101,11 @@ function setupDialogClose(dialog: HTMLDialogElement | null): void {
     }
 }
 
-export function initPwa(options: { announce?: (text: string) => void; canReload?: () => boolean } = {}): PwaController {
+export function initPwa(options: {
+    announce?: (text: string) => void;
+    canReload?: () => boolean;
+    emptyMediaTrash?: () => Promise<void>;
+} = {}): PwaController {
     const announce = options.announce ?? (() => {});
     const canReload = options.canReload ?? (() => true);
 
@@ -124,6 +128,10 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     const storageWarning = byId("storage-warning");
     const storageWarningText = byId("storage-warning-text");
     const storageWarningOpen = byId<HTMLButtonElement>("storage-warning-open");
+    const trashButtons = [
+        byId<HTMLButtonElement>("storage-warning-empty-trash"),
+        byId<HTMLButtonElement>("storage-empty-trash"),
+    ];
 
     const persistStatusEl = byId("persist-status");
     const requestPersistButton = byId<HTMLButtonElement>("request-persist");
@@ -339,6 +347,22 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
         writeSentinel(null);
     });
     storageWarningOpen?.addEventListener("click", () => openStorageDialog());
+    for (const button of trashButtons) {
+        button?.addEventListener("click", async () => {
+            if (!options.emptyMediaTrash || !confirm("Permanently delete all files in the media trash? This cannot be undone.")) return;
+            openStorageDialog();
+            for (const control of trashButtons) if (control) control.disabled = true;
+            try {
+                await options.emptyMediaTrash();
+                await refreshStorageUi();
+                if (storageFeedbackEl) storageFeedbackEl.textContent = "Media trash emptied.";
+            } catch (error) {
+                if (storageFeedbackEl) storageFeedbackEl.textContent = error instanceof Error ? error.message : String(error);
+            } finally {
+                for (const control of trashButtons) if (control) control.disabled = false;
+            }
+        });
+    }
 
     function openStorageDialog(): void {
         if (!storageDialog) return;
@@ -570,7 +594,7 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
         },
         notifyQuotaError(): void {
             if (storageWarning && storageWarningText) {
-                storageWarningText.textContent = "Browser storage is full or blocked. Free up space, enable persistent storage, and retry saving.";
+                storageWarningText.textContent = "Browser storage is full or blocked. Empty media trash or free up space, then retry saving.";
                 storageWarning.hidden = false;
             }
             void refreshStorageUi();

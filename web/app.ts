@@ -1,5 +1,5 @@
 import {
-    answerCard, describeNextStates, getConfigBool, getCurrentDeck, getDeck, getDeckConfig, getDeckNames,
+    answerCard, describeNextStates, emptyTrash, getConfigBool, getCurrentDeck, getDeck, getDeckConfig, getDeckNames,
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
@@ -65,6 +65,9 @@ const pwa = initPwa({
     },
     canReload() {
         return !busy && !pendingRating && collectionActions === 0 && !activeEditor?.isDirty();
+    },
+    async emptyMediaTrash() {
+        await withCollection(() => emptyTrash({}, { alertOnError: false }));
     },
 });
 initMediaCheck((action) => run(() => withCollection(action)), async () => {

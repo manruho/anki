@@ -5,6 +5,8 @@ import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
 type SyncCallback = (error?: unknown) => void;
+type IDBEntries = Record<string, { timestamp: Date }>;
+type RemoteSet = { type: "remote"; db: IDBDatabase; entries: IDBEntries };
 
 interface CoreModule {
     HEAPU8: Uint8Array;
@@ -15,11 +17,14 @@ interface CoreModule {
         syncfs(populate: boolean, callback: (error: unknown) => void): void;
         writeFile(path: string, bytes: Uint8Array): void;
         readFile(path: string): Uint8Array;
+        readdir(path: string): string[];
         unlink(path: string): void;
         analyzePath(path: string): { exists: boolean };
         utime(path: string, atime: number, mtime: number): void;
     };
     IDBFS: {
+        getRemoteSet(mount: { mountpoint: string }, callback: (error: unknown, set: RemoteSet) => void): void;
+        reconcile(local: { type: "local"; entries: IDBEntries }, remote: RemoteSet, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
         removeRemoteEntry(store: IDBObjectStore, path: string, callback: SyncCallback): void;
     };
@@ -42,10 +47,11 @@ const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathnam
 const collectionPath = root + "/collection.anki2";
 const mediaFolderPath = root + "/collection.media";
 const mediaDbPath = root + "/collection.media.db";
+const trashFolderPath = root + "/media.trash";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
-const mediaWrites = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
+const mediaWrites = new Set(["checkMedia", "trashMediaFiles", "restoreTrash"]);
 class RetryEditorWrite extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
@@ -131,14 +137,32 @@ async function restoreSavedCollection(module: CoreModule): Promise<void> {
     core = module;
 }
 
+async function emptyMediaTrash(module: CoreModule): Promise<Uint8Array> {
+    const prefix = trashFolderPath + "/";
+    await new Promise<void>((resolve, reject) => {
+        module.IDBFS.getRemoteSet({ mountpoint: root }, (error, remote) => {
+            if (error) return reject(error);
+            const entries = Object.fromEntries(Object.entries(remote.entries)
+                .filter(([path]) => path.startsWith(prefix)));
+            module.IDBFS.reconcile({ type: "local", entries: {} }, { ...remote, entries },
+                (error) => error ? reject(error) : resolve());
+        });
+    });
+    if (module.FS.analyzePath(trashFolderPath).exists) {
+        for (const name of module.FS.readdir(trashFolderPath)) {
+            if (name !== "." && name !== "..") module.FS.unlink(prefix + name);
+        }
+    }
+    return new Uint8Array();
+}
+
 async function writeCollection(
     module: CoreModule, request: Extract<Request, { action: "rpc" }>,
 ): Promise<Uint8Array> {
     try {
         const result = call(module, request.method, request.bytes);
         await save(module,
-            request.method === "emptyTrash" ? []
-                : request.method === "trashMediaFiles" || request.method === "restoreTrash" ? [mediaDbPath]
+            request.method === "trashMediaFiles" || request.method === "restoreTrash" ? [mediaDbPath]
                 : undefined,
         );
         return result;
@@ -198,6 +222,7 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
         await save(module);
         return;
     }
+    if (request.action === "rpc" && request.method === "emptyTrash") return emptyMediaTrash(module);
     if (unsaved) await save(module);
     switch (request.action) {
         case "rpc": {
