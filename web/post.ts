@@ -4,7 +4,7 @@ type WorkerAction =
     | { action: "init"; languages: readonly string[] }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
@@ -73,9 +73,9 @@ export async function saveCollection(): Promise<void> {
     await send({ action: "save" });
 }
 
-export async function importPackage(file: File): Promise<void> {
+export async function importPackage(file: File, withScheduling = false): Promise<void> {
     const buffer = await file.arrayBuffer();
-    await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+    await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {

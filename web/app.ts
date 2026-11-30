@@ -17,6 +17,7 @@ const decks = byId("decks");
 const study = document.querySelector(".study")!;
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
+const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
@@ -43,6 +44,7 @@ function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = value || !ready || !!pendingRating;
+    importScheduling.disabled = importButton.disabled;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -264,7 +266,7 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await importPackage(file);
+        await importPackage(file, importScheduling.checked);
         collectionDidChange("import");
         await refreshDecks();
         await nextCard();

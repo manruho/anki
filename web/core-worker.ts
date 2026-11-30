@@ -33,7 +33,7 @@ type Request = { id: number } & (
     | { action: "init"; languages: string[] }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string }
 );
 
@@ -172,7 +172,10 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             const packagePath = "/tmp/anki/import.apkg";
             module.FS.writeFile(packagePath, request.bytes);
             try {
-                call(module, "importAnkiPackage", new ImportAnkiPackageRequest({ packagePath }).toBinary());
+                call(module, "importAnkiPackage", new ImportAnkiPackageRequest({
+                    packagePath,
+                    options: { withScheduling: request.withScheduling },
+                }).toBinary());
                 await save(module);
             } finally {
                 module.FS.unlink(packagePath);
