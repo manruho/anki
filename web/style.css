@@ -161,6 +161,7 @@ aside { padding: 19px 16px; }
 #decks button:hover, #decks [aria-current="true"] { background: var(--blue-soft); color: var(--accent); }
 #decks [aria-current="true"] { font-weight: 700; }
 .import-area { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; text-align: center; }
+.import-area label { display: block; font-size: .8rem; margin-top: 12px; }
 .import-area a { display: inline-block; font-size: .8rem; margin-top: 12px; padding: 4px 0; }
 .outlined, .primary { border: 1px solid #bdccfa; border-radius: 9px; font-weight: 700; padding: 10px 15px; min-height: 44px; }
 .outlined { color: var(--accent); width: 100%; background: var(--surface); }
