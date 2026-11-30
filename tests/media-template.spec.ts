@@ -23,6 +23,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(math).toBeVisible();
     await expect(math.locator("mi")).toHaveText("c");
+    await expect(card.locator("b br")).toHaveCount(0);
     await expect(player).toBeVisible();
     await expect(player).toHaveJSProperty("controls", true);
     await expect(player).toHaveJSProperty("duration", 1);
@@ -44,6 +45,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect(question).toBeVisible();
     await expect(card.locator(".solution")).toBeVisible();
     await expect(card.locator("math[display=block] msqrt")).toBeVisible();
+    await expect(card.locator(".solution br")).toHaveCount(1);
     await expect(card.locator("img.latex")).toHaveJSProperty("naturalWidth", 24);
     await page.screenshot({ path: testInfo.outputPath("media-answer.png") });
 

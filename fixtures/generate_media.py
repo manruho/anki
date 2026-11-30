@@ -29,7 +29,7 @@ def main() -> None:
             {
                 "name": "Diagram",
                 "qfmt": '{{#Diagram}}<article><h2>{{Title}}</h2><div class="figure">{{Diagram}}'
-                '<div>Find the hypotenuse <b>\\(c\\)</b>.<div class="listen">{{Sound}}</div></div>'
+                '<div>Find the hypotenuse <b>\\(<br>c\\)</b>.<div class="listen">{{Sound}}</div></div>'
                 '</div></article>{{/Diagram}}',
                 "afmt": '{{FrontSide}}<div class="solution">{{Explanation}}</div>',
             },
@@ -53,8 +53,8 @@ def main() -> None:
         "<!-- [sound:geometry tone.wav] -->"
         '<span hidden>[sound:geometry tone.wav]</span>'
         '<span style="display:none">[sound:geometry tone.wav]</span>',
-        r"Square the legs, then take the square root: \[c=\sqrt{3^2+4^2}=5\]"
-        r" Legacy LaTeX image: [$]5[/$]",
+        r"Square the legs, then take the square root: \[c=<br />\sqrt{3^2+4^2}=5\]"
+        r"<br>Legacy LaTeX image: [$]5[/$]",
     ]))
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)

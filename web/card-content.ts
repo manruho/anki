@@ -8,6 +8,7 @@ import { createMediaResolver } from "./media";
 type ResolveMedia = ReturnType<typeof createMediaResolver>;
 const readOnly = { persist: false };
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
+const mathIgnoredTags = ["script", "noscript", "style", "textarea", "pre", "code", "option"];
 
 function renderNodes(nodes: RenderedTemplateNode[]): string {
     return nodes.map(({ value }) => value.case === "text" ? value.value
@@ -101,6 +102,43 @@ function supportsInlinePlayer(node: Text): boolean {
     return true;
 }
 
+function normalizeMathLineBreaks(content: HTMLElement): void {
+    const parents = new Set(Array.from(content.querySelectorAll("br"), br => br.parentElement!));
+    const ignored = mathIgnoredTags.join(", ");
+    for (const parent of parents) {
+        if (parent.closest(ignored)) continue;
+        let text = "";
+        let breaks: { node: HTMLBRElement; offset: number }[] = [];
+
+        function flush(): void {
+            if (breaks.length) {
+                let index = 0;
+                for (const match of text.matchAll(/\\\(.*?\\\)|\\\[.*?\\\]/gs)) {
+                    const end = match.index + match[0].length;
+                    while (index < breaks.length && breaks[index].offset < end) {
+                        const { node, offset } = breaks[index++];
+                        if (offset > match.index) node.replaceWith("\n");
+                    }
+                }
+            }
+            text = "";
+            breaks = [];
+        }
+
+        for (const node of Array.from(parent.childNodes)) {
+            if (node.nodeType === Node.TEXT_NODE) {
+                text += node.textContent;
+            } else if (node instanceof HTMLBRElement) {
+                breaks.push({ node, offset: text.length });
+                text += "\n";
+            } else {
+                flush();
+            }
+        }
+        flush();
+    }
+}
+
 async function frameSource(
     text: string, { css, latexSvg }: RenderCardResponse,
     ordinal: number, questionSide: boolean, resolveMedia: ResolveMedia,
@@ -117,7 +155,9 @@ async function frameSource(
         resolveMediaAttributes(content, resolveMedia),
         insertAvPlayers(content, side.avTags, questionSide, resolveMedia),
     ]);
+    normalizeMathLineBreaks(content);
     renderMathInElement(content, {
+        ignoredTags: mathIgnoredTags,
         delimiters: [
             { left: "\\(", right: "\\)", display: false },
             { left: "\\[", right: "\\]", display: true },
