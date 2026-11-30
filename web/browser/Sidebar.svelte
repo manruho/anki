@@ -4,7 +4,7 @@
         browsingEditedToday, browsingSidebar, browsingSidebarCardState, browsingSidebarCardStateReview,
         browsingSidebarDecks, browsingSidebarDueToday, browsingSidebarFlags, browsingSidebarNotetypes,
         browsingSidebarSavedSearches, browsingSidebarTags, browsingSidebarUntagged, browsingStudiedToday,
-        browsingSuspended, browsingToday, browsingWholeCollection,
+        browsingSuspended, browsingToday, browsingWholeCollection, schedulingLearning,
     } from "@generated/ftl";
     import { flags } from "./backend";
     import type { Filter, sidebarData } from "./backend";
@@ -30,7 +30,7 @@
             raw(browsingSidebarDueToday(), "prop:due=0"),
         ] },
         { title: browsingSidebarCardState(), open: true, items: [
-            raw(actionsNew(), "is:new"), raw("Learning", "is:learn"),
+            raw(actionsNew(), "is:new"), raw(schedulingLearning(), "is:learn"),
             raw(browsingSidebarCardStateReview(), "is:review"), raw(browsingSuspended(), "is:suspended"),
             raw(browsingBuried(), "is:buried"),
         ] },

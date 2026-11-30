@@ -2,9 +2,13 @@
     import { onMount } from "svelte";
     import {
         actionsCancel, actionsClose, actionsDelete, actionsEmptyCards, actionsForgetCard, actionsReposition,
-        actionsSearch, actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingChangeDeck,
-        browsingDeleteNotes, browsingFindAndReplace, browsingFindDuplicates, browsingMoveCardsToDeck,
-        browsingRandomizeOrder, browsingShiftPositionOfExistingCards, databaseCheckRebuilt, mediaCheckCheckMediaAction,
+        actionsSearch, actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingAddTags2, browsingAllFields,
+        browsingChangeDeck, browsingDeleteNotes, browsingFind, browsingFindAndReplace, browsingFindDuplicates,
+        browsingFlag, browsingIgnoreCase, browsingMoveCardsToDeck, browsingOptionalFilter, browsingRandomizeOrder, browsingRemoveTags,
+        browsingReplaceWith, browsingShiftPositionOfExistingCards, browsingStartPosition, browsingStep,
+        browsingTreatInputAsRegularExpression, databaseCheckRebuilt, databaseCheckTitle, editingTags,
+        emptyCardsDeletedCount, emptyCardsDeleteEmptyCards, emptyCardsNotFound, emptyCardsPreserveNotesCheckbox,
+        fieldsFieldName, mediaCheckCheckMediaAction, qtMiscProcessing, schedulingResetCounts, schedulingRestorePosition,
     } from "@generated/ftl";
     import { checkDatabase, checkMedia, getEmptyCards, removeCards } from "@generated/backend";
     import type { EmptyCardsReport_NoteWithEmptyCards } from "@generated/anki/card_rendering_pb";
@@ -22,11 +26,12 @@
 
     const titles: Record<Operation, () => string> = {
         deck: browsingChangeDeck, suspend: actionsSuspendCard, unsuspend: () => "Unsuspend",
-        flag: actionsSetFlag, "add-tags": () => "Add Tags", "remove-tags": () => "Remove Tags",
+        flag: actionsSetFlag, "add-tags": browsingAddTags2, "remove-tags": browsingRemoveTags,
         replace: browsingFindAndReplace, due: actionsSetDueDate, reposition: actionsReposition,
         reset: actionsForgetCard, delete: browsingDeleteNotes, duplicates: browsingFindDuplicates,
-        empty: actionsEmptyCards, database: () => "Check Database", media: mediaCheckCheckMediaAction,
+        empty: actionsEmptyCards, database: databaseCheckTitle, media: mediaCheckCheckMediaAction,
     };
+    const plainLabel = (label: string) => label.replace(/<\/?b>/gi, "");
     let dialog: HTMLDialogElement;
     let busy = $state(false);
     let pendingSave = $state(false);
@@ -96,7 +101,7 @@
     function deleteEmpty() {
         return run(async () => {
             const { count } = await removeCards({ cardIds: deleteIds }, localErrors);
-            changed(`${count} empty cards deleted.`);
+            changed(emptyCardsDeletedCount({ cards: count }));
             close();
         });
     }
@@ -109,16 +114,16 @@
         <p>This check may repair the collection. Anki clears undo history when you run it.</p>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    {#if busy}<p role="status">Working…</p>{/if}
+    {#if busy}<p role="status">{qtMiscProcessing()}</p>{/if}
     {#if report}
         <div class="report" role="status">{#each report as line}<p>{line}</p>{/each}</div>
     {:else if emptyNotes}
         {#if emptyNotes.length}
             <p>Found empty cards on {emptyNotes.length} notes.</p>
-            <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy || pendingSave}> Keep at least one card per note</label>
+            <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy || pendingSave}> {emptyCardsPreserveNotesCheckbox()}</label>
             {#if !keepNotes}<p>Notes with no cards left will also be deleted.</p>{/if}
         {:else}
-            <p role="status">No empty cards found.</p>
+            <p role="status">{emptyCardsNotFound()}</p>
         {/if}
     {/if}
 
@@ -129,33 +134,33 @@
                     <select name="deck" required>{#each decks as deck}<option value={String(deck.id)}>{deck.name}</option>{/each}</select>
                 </label>
             {:else if operation === "flag"}
-                <label>Flag<select name="flag">{#each flags as flag, index}<option value={index}>{flag()}</option>{/each}</select></label>
+                <label>{browsingFlag()}<select name="flag">{#each flags as flag, index}<option value={index}>{flag()}</option>{/each}</select></label>
             {:else if operation === "add-tags" || operation === "remove-tags"}
-                <label>Tags <input name="tags" placeholder="tag-one tag-two" required></label>
+                <label>{editingTags()} <input name="tags" placeholder="tag-one tag-two" required></label>
                 <small>Separate tags with spaces.</small>
             {:else if operation === "replace"}
-                <label>Find <input name="find" required></label>
-                <label>Replace with <input name="replacement"></label>
-                <label>Field name <input name="field" placeholder="All fields"></label>
-                <label class="check"><input type="checkbox" name="regex"> Regular expression</label>
-                <label class="check"><input type="checkbox" name="case"> Match case</label>
+                <label>{plainLabel(browsingFind())} <input name="find" required></label>
+                <label>{plainLabel(browsingReplaceWith())} <input name="replacement"></label>
+                <label>{fieldsFieldName()} <input name="field" placeholder={browsingAllFields()}></label>
+                <label class="check"><input type="checkbox" name="regex"> {browsingTreatInputAsRegularExpression()}</label>
+                <label class="check"><input type="checkbox" name="ignoreCase" checked> {browsingIgnoreCase()}</label>
             {:else if operation === "due"}
                 <label>Days from today <input name="days" required placeholder="0 or 3-7"></label>
                 <small>Use a number or range of days. Append ! to reset the interval.</small>
             {:else if operation === "reposition"}
-                <label>Start position <input type="number" name="start" min="0" max="4294967295" value="0" required></label>
-                <label>Step <input type="number" name="step" min="1" max="4294967295" value="1" required></label>
+                <label>{browsingStartPosition()} <input type="number" name="start" min="0" max="4294967295" value="0" required></label>
+                <label>{browsingStep()} <input type="number" name="step" min="1" max="4294967295" value="1" required></label>
                 <label class="check"><input type="checkbox" name="randomize"> {browsingRandomizeOrder()}</label>
                 <label class="check"><input type="checkbox" name="shift"> {browsingShiftPositionOfExistingCards()}</label>
             {:else if operation === "reset"}
                 <p>Return these cards to the new queue.</p>
-                <label class="check"><input type="checkbox" name="restore" checked> Restore original position where possible</label>
-                <label class="check"><input type="checkbox" name="counts" checked> Reset repetition and lapse counts</label>
+                <label class="check"><input type="checkbox" name="restore" checked> {schedulingRestorePosition()}</label>
+                <label class="check"><input type="checkbox" name="counts" checked> {schedulingResetCounts()}</label>
             {:else if operation === "delete"}
                 <p>This deletes the selected notes and all of their cards.</p>
             {:else if operation === "duplicates"}
-                <label>Field name <input name="field" value="Front" required></label>
-                <label>Optional filter <input name="scope" value={search}></label>
+                <label>{fieldsFieldName()} <input name="field" value="Front" required></label>
+                <label>{browsingOptionalFilter()} <input name="scope" value={search}></label>
             {/if}
         </fieldset>
         {#if duplicates}
@@ -180,7 +185,7 @@
             {:else if !isTool}
                 <button class="accent" type="submit" disabled={busy}>{operation === "delete" ? actionsDelete() : "Apply"}</button>
             {:else if deleteIds.length}
-                <button class="accent" type="button" onclick={deleteEmpty} disabled={busy}>{actionsDelete()} {deleteIds.length} cards</button>
+                <button class="accent" type="button" onclick={deleteEmpty} disabled={busy}>{emptyCardsDeleteEmptyCards()}</button>
             {/if}
         </div>
     </form>

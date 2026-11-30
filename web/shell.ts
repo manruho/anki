@@ -1,5 +1,5 @@
 import { cardStats, searchCards } from "@generated/backend";
-import { actionsCardInfo, firstLanguage, statisticsTitle } from "@generated/ftl";
+import { actionsCardInfo, firstLanguage, qtMiscBrowse, statisticsTitle } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, unmount } from "svelte";
 import { openCollection } from "@generated/post";
@@ -139,7 +139,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
     workspace.hidden = collectionPage;
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info" : "Page not found";
+        : route?.page === "browse" ? browseLink.textContent : route?.page === "card-info" ? "Card info" : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route) {
         showScreenError("Select a page from the navigation to continue.");
@@ -151,6 +151,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
         await collection;
         if (request !== navigation) return;
         if (route.page === "browse") {
+            screenTitle.textContent = qtMiscBrowse();
             const { default: Browser } = await import("./browser/Browser.svelte");
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
@@ -229,6 +230,7 @@ export function startShell({ canLeave, onRoute }: {
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
+        browseLink.textContent = qtMiscBrowse();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
     });
