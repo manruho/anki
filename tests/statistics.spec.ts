@@ -40,6 +40,7 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     await enableFsrs(page);
     await page.goto("./");
     await page.getByRole("combobox", { name: "Theme" }).selectOption("light");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
     await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
     await page.locator('input[type="file"]').setInputFiles({
         name: "statistics.apkg",
@@ -130,6 +131,7 @@ test("explains why re-importing an existing deck does not add its review history
         buffer: execFileSync("python3", [fixture]),
     };
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).uncheck();
     await upload.setInputFiles(contents);
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
 
