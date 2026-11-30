@@ -91,6 +91,15 @@ test("launches, studies, and persists reviews while completely offline", async (
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
 
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Card Counts", exact: true })).toBeVisible();
+    await page.locator("a.skip-link").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#study-section")).toBeFocused();
+    await page.getByRole("link", { name: "Card Info", exact: true }).click();
+    await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(card.getByText("Tokyo")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("offline-study.png") });

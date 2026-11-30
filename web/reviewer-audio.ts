@@ -33,7 +33,7 @@ function playFile(entry: Extract<Playback, { url: string }>, signal: AbortSignal
         if (video && overlay) {
             video.src = entry.url;
             video.controls = true;
-            overlay.className = "modal reviewer-video";
+            overlay.className = "pwa-dialog reviewer-video";
             overlay.setAttribute("aria-label", "Card video");
             const close = document.createElement("button");
             close.type = "button";

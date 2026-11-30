@@ -3,22 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#2d55d9">
   <meta name="description" content="Offline-capable spaced-repetition study powered by Anki’s Rust core in WebAssembly.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Anki">
   <title>Anki Study Room</title>
-  <link rel="manifest" href="./manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="apple-touch-icon" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="manifest" href="./manifest.webmanifest" vite-ignore>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" vite-ignore>
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" vite-ignore>
 </head>
 <body>
   <a class="skip-link" href="#study-section">Skip to study card</a>
   <header class="top">
-    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <a class="brand" href="#study"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <nav class="shell-nav" aria-label="Collection">
+      <a id="study-link" href="#study" aria-current="page">Study</a>
+      <a id="stats-link" href="#stats">Statistics</a>
+      <a id="add-note-link" href="#add-note">Add note</a>
+      <a id="note-types-link" href="#note-types">Note types</a>
+    </nav>
+    <label class="theme-control" for="theme">Theme
+      <select id="theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
     <div class="top-controls">
       <span id="connection-status" class="local" data-state="local" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Local collection</span></span>
       <button id="install-app" class="ghost-button" type="button" hidden>Install app</button>
@@ -48,12 +60,7 @@
       </div>
     </div>
   </div>
-  <main>
-    <nav class="app-nav" aria-label="Collection">
-      <a href="#study" aria-current="page">Study</a>
-      <a href="#add-note">Add note</a>
-      <a href="#note-types">Note types</a>
-    </nav>
+  <main id="study-view">
     <div id="error" role="alert" hidden></div>
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
@@ -67,7 +74,7 @@
     </aside>
     <section id="study-section" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
       <header class="study-heading">
-        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title">Your collection</h1></div>
+        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
@@ -78,29 +85,41 @@
           <h2 id="empty-title">Opening your collection…</h2>
           <p id="empty-body">Starting the Anki engine in your browser.</p>
         </div>
-        <iframe id="card-content" title="Study card" sandbox referrerpolicy="no-referrer" hidden></iframe>
+        <iframe id="card-content" title="Study card" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
       </div>
       <div class="study-actions">
         <button id="replay" class="outlined" type="button" aria-keyshortcuts="R" hidden>Replay audio <kbd aria-hidden="true">R</kbd></button>
-        <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
+        <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
         <div id="ratings" hidden></div>
+        <a id="card-info" hidden>Card info</a>
         <a id="edit-note" href="#add-note" hidden>Edit note</a>
       </div>
       <p id="notice" role="status" aria-live="polite"></p>
     </section>
-    <section id="workspace" class="study editing" aria-label="Collection editor" hidden></section>
+    <section id="editor-panel" class="study editing" aria-label="Collection editor" tabindex="-1" hidden></section>
   </main>
+  <main id="workspace" aria-labelledby="screen-title" hidden>
+    <h1 id="screen-title" tabindex="-1"></h1>
+    <p id="screen-status" role="status"></p>
+    <p id="screen-error" class="error" role="alert" hidden></p>
+    <div id="screen-content"></div>
+  </main>
+  <dialog id="shell-dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-body"></div>
+    <form method="dialog"><button type="submit" autofocus>Close</button></form>
+  </dialog>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
 
-  <dialog id="media-dialog" class="modal" aria-labelledby="media-dialog-title">
-    <div class="modal-header">
+  <dialog id="media-dialog" class="pwa-dialog" aria-labelledby="media-dialog-title">
+    <div class="pwa-dialog-header">
       <h2 id="media-dialog-title">Media check</h2>
       <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close media check">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="pwa-dialog-body">
       <pre aria-live="polite"></pre>
       <p class="editing-error" role="alert" hidden></p>
-      <div class="modal-actions">
+      <div class="pwa-dialog-actions">
         <button id="trash-unused" class="outlined" type="button" hidden>Move unused files to trash</button>
         <button id="restore-media" class="outlined" type="button" hidden>Restore trash</button>
         <button id="empty-media-trash" class="outlined" type="button" hidden>Empty trash</button>
@@ -113,7 +132,7 @@
       <h2 id="storage-dialog-title">Offline &amp; storage</h2>
       <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close offline and storage dialog">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="pwa-dialog-body">
       <div class="setting-block">
         <h3>Disk-eviction protection</h3>
         <p id="persist-status" class="muted">Checking browser storage persistence…</p>
@@ -130,7 +149,7 @@
         <h3>Offline app cache</h3>
         <p class="muted">Version: <strong id="sw-version">Checking…</strong></p>
         <p id="sw-cache-status" class="muted">Checking offline cache…</p>
-        <div class="modal-actions">
+        <div class="pwa-dialog-actions">
           <button id="check-update" class="outlined" type="button">Check for updates</button>
           <button id="reapply-version" class="outlined" type="button" hidden>Update to newer version</button>
           <button id="rollback-version" class="outlined" type="button" hidden>Roll back to previous version</button>
@@ -141,12 +160,12 @@
     </div>
   </dialog>
 
-  <dialog id="shortcuts-dialog" class="modal" aria-labelledby="shortcuts-dialog-title">
-    <div class="modal-header">
+  <dialog id="shortcuts-dialog" class="pwa-dialog" aria-labelledby="shortcuts-dialog-title">
+    <div class="pwa-dialog-header">
       <h2 id="shortcuts-dialog-title">Keyboard shortcuts</h2>
       <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close keyboard shortcuts dialog">✕</button>
     </div>
-    <div class="modal-body">
+    <div class="pwa-dialog-body">
       <dl class="shortcuts-list">
         <div><dt><kbd>Space</kbd> / <kbd>Enter</kbd></dt><dd>Show answer, or rate Good</dd></div>
         <div><dt><kbd>R</kbd></dt><dd>Replay card audio</dd></div>
@@ -160,6 +179,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.ts"></script>
 </body>
 </html>

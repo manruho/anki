@@ -17,7 +17,7 @@ test("renders an imported template, plays its local audio and retains media afte
     const diagram = card.getByAltText("Right triangle with sides 3 and 4");
     const player = card.locator(".listen audio");
     const math = card.locator("math");
-    await expect(frame).toHaveAttribute("sandbox", "");
+    await expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
     await expect(question).toBeVisible();
     await expect(card.locator("body")).toHaveClass("card card2");
     await expect(card.locator("#script-result")).toHaveText("Template script ran in isolation");

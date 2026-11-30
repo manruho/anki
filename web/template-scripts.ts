@@ -1,4 +1,6 @@
-import { newQuickJSWASMModule, newVariant, RELEASE_SYNC } from "quickjs-emscripten";
+import releaseSync from "@jitl/quickjs-wasmfile-release-sync";
+import runtimeUrl from "@jitl/quickjs-wasmfile-release-sync/wasm?url&no-inline";
+import { newQuickJSWASMModuleFromVariant, newVariant } from "quickjs-emscripten-core";
 
 const environment = `
     const document = (() => {
@@ -46,12 +48,12 @@ const environment = `
     const window = globalThis;
 `;
 
-let engine: ReturnType<typeof newQuickJSWASMModule> | undefined;
+let engine: ReturnType<typeof newQuickJSWASMModuleFromVariant> | undefined;
 
 export async function runTemplateScripts(content: HTMLElement, scripts: string[]): Promise<void> {
     if (!scripts.length) return;
-    engine ??= newQuickJSWASMModule(newVariant(RELEASE_SYNC, {
-        wasmLocation: new URL("./template-runtime.wasm", import.meta.url).href,
+    engine ??= newQuickJSWASMModuleFromVariant(newVariant(releaseSync, {
+        wasmLocation: new URL(runtimeUrl, document.baseURI).href,
     }));
     const module = await engine;
     const runtime = module.newRuntime();

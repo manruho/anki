@@ -1,10 +1,12 @@
 # Anki Study Room
 
-A browser port using [Anki’s Rust core](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. This first milestone imports APKG decks, lists them, renders the next card, and schedules reviews with Again, Hard, Good, and Easy. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
+A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG decks, study and rate cards locally, and open Anki’s Statistics and Card Info screens. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
 
 ## Use it
 
 Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck, reveal the answer, and rate the card. The app saves the import or rating to IndexedDB before reporting success.
+
+Use **Statistics** to view the active deck or collection and **Card Info** beneath a study card to see its review history. Selecting a linked category in a chart opens matching cards in a browser dialog. The **Theme** control can follow the system or override it; upstream screens use Anki’s Fluent translations for the browser’s preferred languages and right-to-left layout where applicable. The legacy study text remains English.
 
 Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them.
 
@@ -31,12 +33,13 @@ npm test
 ANKI_CHROME_PATH=/path/to/chrome npm test
 ```
 
-The tests serve the production build under `/anki/`, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
+The tests serve the production build under `/anki/`, exercise the upstream screens, import the real fixture in `fixtures/`, reveal and rate its card, reload and check the saved collection, and guard against a second tab opening a concurrent writer.
 
 ## Architecture
 
 - `scripts/build.sh` fetches pinned Anki and Fluent translations into `.build/`, applies the [browser patches](patches/), and compiles Rust with bundled SQLite and zstd. Emscripten supplies the C runtime and filesystem. The browser build does not require cross-origin isolation.
-- `core/` is a C-ABI adapter to `Backend::run_service_method`. It uses Emscripten’s JS bindings instead of wasm-bindgen, which does not target Emscripten. Typed protobuf clients and RPC IDs come from upstream descriptors. `web/post.ts` replaces desktop IPC so future upstream Svelte screens can use the same clients.
+- `core/` is a C-ABI adapter to `Backend::run_service_method`. It uses Emscripten’s JS bindings instead of wasm-bindgen, which does not target Emscripten. Typed protobuf clients and RPC IDs come from upstream descriptors. `web/post.ts` replaces desktop IPC with the worker transport for both the study screen and upstream Svelte screens.
+- `web/shell.ts` defines hash routes (so deep links work on static Pages), initializes Fluent, and adapts navigation, theme, focus, and desktop bridge callbacks. Vite compiles the pinned upstream `ts/` components and styles; `web/UpstreamScreen.svelte` supplies their shared Svelte contexts. Additional roadmap packages can mount their screens there and use the generated clients. The study screen dispatches `collectionChanges` events for imports, deck selection, and answers only after their writes are saved. The chart search dialog is a read-only handoff, not the full card browser.
 - `web/core-worker.ts` serializes WASM access and saves the collection, media database, and imported media via IDBFS. The browser SQLite databases use rollback journals so the saved database does not depend on an in-memory WAL; Web Locks exclude concurrent writers.
 - `scripts/generate-sw-manifest.mjs` hashes all static files in `dist/` into `dist/sw-manifest.json` and embeds the build version in `dist/sw.js` (`web/sw.ts`). The service worker caches the active version and retains the previous version for safe offline rollback; `web/pwa.ts` wires install prompts, update/rollback controls, and storage persistence/eviction detection.
 - The reviewer expands templates in Anki’s core and displays the result in a script-free sandboxed frame. Visible sound tags get inline controls. Hidden tags remain in the playback queue but do not add controls; use **Replay audio** or **R** if the browser blocks autoplay. Anki TTS tags use the browser’s speech engine and installed voices.

@@ -1,5 +1,7 @@
 import { checkMedia, emptyTrash, restoreTrash, trashMediaFiles } from "../.build/generated/backend";
 
+const options = { alertOnError: false };
+
 export function initMediaCheck(
     run: (action: () => Promise<void>) => Promise<void>, checked: () => Promise<void>,
 ) {
@@ -26,7 +28,7 @@ export function initMediaCheck(
 
     async function refresh() {
         trash.hidden = restore.hidden = remove.hidden = true;
-        const result = await checkMedia({});
+        const result = await checkMedia({}, options);
         await checked();
         unused = result.unused;
         trash.hidden = !result.unused.length;
@@ -39,17 +41,17 @@ export function initMediaCheck(
         dialog.showModal();
     });
     trash.onclick = () => runMaintenance(async () => {
-        await trashMediaFiles({ fnames: unused });
+        await trashMediaFiles({ fnames: unused }, options);
         await refresh();
     });
     restore.onclick = () => runMaintenance(async () => {
-        await restoreTrash({});
+        await restoreTrash({}, options);
         await refresh();
     });
     remove.onclick = () => {
         if (!window.confirm("Permanently delete all files in the media trash? This cannot be undone.")) return;
         runMaintenance(async () => {
-            await emptyTrash({});
+            await emptyTrash({}, options);
             await refresh();
         });
     };

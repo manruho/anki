@@ -14,7 +14,7 @@ export interface AddSelection {
     noteType: string;
 }
 
-const editorWrite = { editorWrite: true };
+const editorWrite = { editorWrite: true, alertOnError: false };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     noteId?: bigint;
