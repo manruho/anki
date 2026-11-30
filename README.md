@@ -53,4 +53,4 @@ The current app works without Firebase. The [sync work package](docs/ROADMAP.md)
 
 This project is **AGPL-3.0-or-later**; see [LICENSE](LICENSE). Anki is copyright Ankitects Pty Ltd and contributors; see the upstream [license notice](https://github.com/ankitects/anki/blob/25.09.4/LICENSE) and [contributors](https://github.com/ankitects/anki/blob/25.09.4/CONTRIBUTORS). The pinned [Anki source](https://github.com/ankitects/anki/tree/25.09.4), [FSRS 5.1.0 source](https://crates.io/crates/fsrs/5.1.0) (BSD-3-Clause), patches, dependency lockfiles and build scripts provide the corresponding source. This is a community port, not the official Anki or AnkiWeb service.
 
-Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and bundled browser component license files. The static site links to these notices in its footer.
+Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and the licenses of bundled components and npm packages. The static site links to these notices in its footer.

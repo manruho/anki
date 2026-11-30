@@ -4,6 +4,18 @@ import { fileURLToPath } from "node:url";
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 
+test("serves the bundled JavaScript license notices from the footer", async ({ page }) => {
+    await page.goto("./");
+    const link = page.getByRole("link", { name: "Third-party notices" });
+    const href = await link.getAttribute("href");
+    const response = await page.request.get(new URL(href!, page.url()).href);
+    expect(response.ok()).toBe(true);
+    const text = await response.text();
+    expect(text).toContain("@bufbuild/protobuf@");
+    expect(text).toContain("Buf Technologies, Inc.");
+    expect(text).toContain("Copyright 2008 Google Inc.");
+});
+
 test("imports a real Anki package, reviews a card, and retains the answer on reload", async ({ page }, testInfo) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
