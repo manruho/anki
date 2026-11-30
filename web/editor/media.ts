@@ -134,7 +134,7 @@ export function bindAttachments(
     toolbar.append(pick);
 
     input.addEventListener("dragover", (event) => {
-        if (!event.dataTransfer?.types.includes(uiText("Files", "ファイル"))) return;
+        if (!event.dataTransfer?.types.includes("Files")) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = canEdit() ? "copy" : "none";
     });
