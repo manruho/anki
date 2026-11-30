@@ -110,13 +110,13 @@ test("autoplays and replays hidden sound tags without adding inline controls, an
 test("plays a hidden video in an overlay without showing an inline player", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
-    await page.locator('input[type="file"]').setInputFiles(fixture);
-    await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)));
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
-    const sound = editor.getByLabel("Sound", { exact: true });
-    await sound.fill("");
-    await sound.evaluate((input) => {
+    const field = editor.getByLabel("Front", { exact: true });
+    await field.fill("Video playback question");
+    await field.evaluate((input: HTMLTextAreaElement) => {
         const file = document.createElement("input");
         file.type = "file";
         file.hidden = true;
@@ -124,17 +124,18 @@ test("plays a hidden video in an overlay without showing an inline player", asyn
         file.onchange = () => {
             const data = new DataTransfer();
             data.items.add(file.files![0]);
+            input.setSelectionRange(input.value.length, input.value.length);
             input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
         };
         document.body.append(file);
     });
     await page.locator("#video-paste-fixture").setInputFiles(video);
-    await sound.fill(`<span hidden>${await sound.inputValue()}</span>`);
+    await field.fill((await field.inputValue()).replace(/\[media draft [^\]]+\]/, "<span hidden>$&</span>"));
     await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study" }).click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study", exact: true }).click();
     const card = page.frameLocator("#card-content");
-    await expect(card.getByRole("heading", { name: "The Pythagorean theorem" })).toBeVisible();
+    await expect(card.getByText("Video playback question")).toBeVisible();
     await expect(card.locator("video:visible")).toHaveCount(0);
     const overlay = page.getByRole("dialog", { name: "Card video" });
     await expect(overlay).toBeVisible();

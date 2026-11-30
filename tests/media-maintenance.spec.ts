@@ -30,30 +30,30 @@ test("pastes and records media into a note, then checks missing and unused media
         input.setSelectionRange(input.value.length, input.value.length);
         input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     });
-    await expect(editor.getByRole("status")).toContainText("Attached pasted 日本語 & art.svg");
+    await expect(editor.locator(".editing-status")).toContainText("Attached pasted 日本語 & art.svg");
     await editor.getByRole("button", { name: "Record audio" }).first().click();
-    await expect(editor.getByRole("status")).toHaveText("Recording from the microphone…");
+    await expect(editor.locator(".editing-status")).toHaveText("Recording from the microphone…");
     await page.screenshot({ path: testInfo.outputPath("h2-recording.png") });
     await editor.getByRole("button", { name: "Stop recording" }).click();
-    await expect(editor.getByRole("status")).toContainText("Attached recording-");
+    await expect(editor.locator(".editing-status")).toContainText("Attached recording-");
     await page.screenshot({ path: testInfo.outputPath("h2-paste.png") });
     await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study" }).click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study", exact: true }).click();
     await expect(editor).not.toBeVisible();
     await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 24);
     await expect(card.locator("audio")).toHaveAttribute("src", /^data:audio\//);
     const check = page.getByRole("dialog", { name: "Media check" });
     await page.getByRole("button", { name: "Check media" }).click();
-    await expect(check.locator("pre")).toContainText("Unused files: 0");
-    await expect(check.locator("pre")).toContainText("Missing files: 0");
+    await expect(check.locator("pre")).toContainText(/Unused files: \u20680\u2069/);
+    await expect(check.locator("pre")).toContainText(/Missing files: \u20680\u2069/);
     await check.getByRole("button", { name: "Close media check" }).click();
 
     await page.getByRole("link", { name: "Edit note" }).click();
     await field.fill('Missing image <img src="not-present.png">');
     await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study" }).click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study", exact: true }).click();
     await page.getByRole("button", { name: "Check media" }).click();
     await expect(check.locator("pre")).toContainText("not-present.png");
     await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
@@ -74,8 +74,8 @@ test("keeps both media files when two unused files have the same name in trash",
     const check = page.getByRole("dialog", { name: "Media check" });
     async function save() {
         await editor.getByRole("button", { name: "Save changes" }).click();
-        await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-        await page.getByRole("link", { name: "Study" }).click();
+        await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+        await page.getByRole("link", { name: "Study", exact: true }).click();
     }
     for (const width of [10, 20]) {
         await page.getByRole("link", { name: "Edit note" }).click();
@@ -91,11 +91,11 @@ test("keeps both media files when two unused files have the same name in trash",
         await save();
         await page.getByRole("button", { name: "Check media" }).click();
         await check.getByRole("button", { name: "Move unused files to trash" }).click();
-        await expect(check.locator("pre")).toContainText("Unused files: 0");
+        await expect(check.locator("pre")).toContainText(/Unused files: \u20680\u2069/);
         if (width === 10) await check.getByRole("button", { name: "Close media check" }).click();
     }
     await check.getByRole("button", { name: "Restore trash" }).click();
-    await expect(check.locator("pre")).toContainText("Unused files: 2");
+    await expect(check.locator("pre")).toContainText(/Unused files: \u20682\u2069/);
     await expect(check.locator("pre")).toContainText("duplicate.svg");
     await expect(check.locator("pre")).toContainText(/duplicate-[0-9a-f]{40}\.svg/);
 });
@@ -126,8 +126,8 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await page.screenshot({ path: testInfo.outputPath("h2-quota.png") });
     await page.evaluate(() => localStorage.removeItem("low-space"));
     await editor.getByRole("button", { name: "Save changes" }).click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study" }).click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study", exact: true }).click();
     await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
 });
 
@@ -167,7 +167,7 @@ test("opens media check after an IndexedDB quota failure and retries the pending
     });
     const save = editor.getByRole("button", { name: "Save changes" });
     await save.click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     await front.fill("Quota retry draft");
     await save.click();
     await expect(editor.getByRole("alert")).toContainText("You can use Check media without leaving the editor");
@@ -183,7 +183,7 @@ test("opens media check after an IndexedDB quota failure and retries the pending
     await check.getByRole("button", { name: "Close media check" }).click();
     await expect(front).toHaveValue("Quota retry draft");
     await retry.click();
-    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study" }).click();
-    await expect(page.frameLocator("#card-content").getByText("Quota retry draft")).toBeVisible();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.reload();
+    await expect(front).toHaveValue("Quota retry draft", { timeout: 30_000 });
 });
