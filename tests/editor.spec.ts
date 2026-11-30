@@ -56,6 +56,16 @@ test("adds and checks a note, edits it from review and reopens it by ID", async 
     await change.selectOption({ label: "Basic (and reversed card)" });
     await expect(page.getByRole("combobox", { name: "Field: Front" }).locator("option:checked")).toHaveText("Front");
     await screenshot(page, "change-note-type.png");
+    await back.fill("Unsaved during mapping");
+    const keepDraft = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.message()).toBe("Discard unsaved edits before changing the note type?");
+        await dialog.dismiss();
+    });
+    await page.getByRole("button", { name: "Apply note type" }).click();
+    await keepDraft;
+    await expect(back).toHaveValue("Unsaved during mapping");
+    await expect(page.getByRole("combobox", { name: "Field: Front" })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Apply note type" }).click();
     await expect(page.getByText("Note type changed.")).toBeVisible();
     await page.reload();

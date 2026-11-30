@@ -187,10 +187,6 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 renderFields(addFields, previous.tags);
                 return;
             }
-            if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) {
-                closeConversion();
-                return;
-            }
             const info = await getChangeNotetypeInfo({ oldNotetypeId: note.notetypeId, newNotetypeId: next }, readOnly);
             const request = info.input!;
             function mapping(kind: string, from: string[], to: string[], defaults: number[]) {
@@ -211,6 +207,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 request.newTemplates = templateMap.map((picker) => Number(picker.value));
                 const assigned = request.newTemplates.filter((index) => index !== -1);
                 if (new Set(assigned).size !== assigned.length) throw new Error("Map each old card to at most one new card.");
+                if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) return;
                 await changeNotetype(request, readOnly);
                 pending = async () => {
                     note = await getNote({ nid: note.id }, readOnly);
