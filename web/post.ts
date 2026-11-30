@@ -1,4 +1,5 @@
 import type { Message } from "@bufbuild/protobuf";
+import { ImportResponse } from "./anki/import_export_pb";
 
 export interface BackupInfo {
     name: string;
@@ -10,7 +11,7 @@ type WorkerAction =
     | { action: "init"; languages: readonly string[] }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string }
     | { action: "stageFile"; name: string; bytes: Uint8Array }
     | { action: "allocTempPath"; name: string }
@@ -25,8 +26,13 @@ type WorkerAction =
     | { action: "restoreBackup"; name: string; backupBefore?: boolean };
 
 type WorkerResult = unknown;
-type Reply = { id: number; data?: WorkerResult; error?: string };
-const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
+type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+export class RpcSaveError extends Error {}
+const pending = new Map<number, {
+    resolve: (value: WorkerResult) => void;
+    reject: (reason: Error) => void;
+    writes: boolean;
+}>();
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
@@ -39,7 +45,7 @@ function send<T = WorkerResult>(input: WorkerAction, transfer: Transferable[] = 
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(new Error(data.error));
+            if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
         worker.onerror = (event) => {
@@ -51,9 +57,23 @@ function send<T = WorkerResult>(input: WorkerAction, transfer: Transferable[] = 
     }
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-        pending.set(id, { resolve: resolve as (value: WorkerResult) => void, reject });
         worker!.postMessage({ id, ...input }, transfer);
+        const writes = input.action === "save"
+            || input.action === "import"
+            || input.action === "importColpkg"
+            || input.action === "createBackup"
+            || input.action === "deleteBackup"
+            || input.action === "restoreBackup"
+            || (input.action === "rpc" && input.persist);
+        pending.set(id, { resolve: resolve as (value: WorkerResult) => void, reject, writes });
     });
+}
+
+export function hasPendingCollectionWrite(): boolean {
+    for (const request of pending.values()) {
+        if (request.writes) return true;
+    }
+    return false;
 }
 
 export interface PostProtoOptions {
@@ -61,7 +81,13 @@ export interface PostProtoOptions {
     persist?: boolean;
 }
 
-const readOnlyMethods = new Set(["cardStats", "getGraphPreferences", "graphs", "i18nResources", "searchCards"]);
+const readOnlyMethods = new Set([
+    "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
+    "extractAvTags", "getAllConfig", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
+    "getFieldNames", "getGraphPreferences", "getNote", "getNotetypeNames", "getUndoStatus", "graphs",
+    "i18nResources", "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes",
+    "stripHtml",
+]);
 
 export async function postProto<T>(
     method: string,
@@ -90,9 +116,10 @@ export async function saveCollection(): Promise<void> {
     await send({ action: "save" });
 }
 
-export async function importPackage(file: File): Promise<void> {
+export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
     const buffer = await file.arrayBuffer();
-    await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+    const output = await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+    return ImportResponse.fromBinary(output!).log;
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {

@@ -20,6 +20,7 @@
     <a class="brand" href="#study"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
     <nav class="shell-nav" aria-label="Collection">
       <a id="study-link" href="#study" aria-current="page">Study</a>
+      <a id="browse-link" href="#browse">Browse</a>
       <a id="stats-link" href="#stats">Statistics</a>
       <a id="add-note-link" href="#add-note">Add note</a>
       <a id="note-types-link" href="#note-types">Note types</a>
@@ -45,7 +46,7 @@
   </header>
   <div class="banners">
     <div id="update-banner" class="banner banner-info" role="status" aria-live="polite" hidden>
-      <span>A new version of Anki Study Room is ready.</span>
+      <span id="update-message">A new version of Anki Study Room is ready.</span>
       <div class="banner-actions">
         <button id="update-now" class="primary small-button" type="button">Update now</button>
         <button id="update-dismiss" class="ghost-button small-button" type="button">Later</button>
@@ -73,6 +74,7 @@
       <div class="import-area">
         <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
         <input id="package" type="file" accept=".apkg" hidden>
+        <label for="import-scheduling"><input id="import-scheduling" type="checkbox" disabled> Keep scheduling and review history</label>
         <a href="./sample.apkg" download>Download a sample deck</a>
       </div>
     </aside>
@@ -109,7 +111,7 @@
   </main>
   <dialog id="tools-dialog" class="tools-dialog" aria-labelledby="tools-dialog-title">
     <header class="tools-dialog-header">
-      <h2 id="tools-dialog-title">Tools</h2>
+      <h2 id="tools-dialog-title"></h2>
       <button id="tools-dialog-close" class="modal-close" type="button" aria-label="Close">×</button>
     </header>
     <div id="tools-dialog-error" class="modal-error" role="alert" hidden></div>

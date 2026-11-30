@@ -563,7 +563,7 @@ test("keeps tools dialog open on Escape and blocks PWA reload while a dialog imp
         const btn = document.getElementById("update-now") as HTMLButtonElement | null;
         btn?.click();
     });
-    await expect(page.locator("#notice")).toContainText("Wait for the current import or save to finish before updating.");
+    await expect(page.locator("#update-message")).toContainText("Wait for the current import or save to finish, then try updating again.");
     await expect(page.locator("#tools-dialog")).toHaveAttribute("open", "");
 
     // 3. Release the paused worker message; it fails cleanly on the dummy bytes and unlocks the dialog
