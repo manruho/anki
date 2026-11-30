@@ -42,6 +42,9 @@ fi
 if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-fsrs-emscripten.patch" 2>/dev/null; then
   git -C "$upstream" apply "$root/patches/anki-fsrs-emscripten.patch"
 fi
+if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-typeanswer-escape.patch" 2>/dev/null; then
+  git -C "$upstream" apply "$root/patches/anki-typeanswer-escape.patch"
+fi
 
 (
   cd "$upstream"

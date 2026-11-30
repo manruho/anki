@@ -1,0 +1,10 @@
+diff --git a/rslib/src/typeanswer.rs b/rslib/src/typeanswer.rs
+--- a/rslib/src/typeanswer.rs
++++ b/rslib/src/typeanswer.rs
+@@ -59,5 +59,5 @@ trait DiffTrait {
+             format_typeans!(format!(
+                 "<span class=typeGood>{}</span>",
+-                self.get_expected_original()
++                htmlescape::encode_minimal(&self.get_expected_original())
+             ))
+         } else {

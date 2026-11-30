@@ -31,6 +31,11 @@ def main() -> None:
         "Tokyo", "It begins with T. [sound:review-tone.wav]",
     ], tags=["capitals"]))
 
+    punctuation = genanki.Deck(1702376678, "Typed punctuation")
+    punctuation.add_note(genanki.Note(model=model, fields=[
+        "Type the example markup.", "&lt;b&gt;Markup&lt;/b&gt; &amp; text", "",
+    ]))
+
     basic = genanki.Model(
         1987290083,
         "Web Anki deck count test",
@@ -49,7 +54,7 @@ def main() -> None:
             output.writeframes(b"".join(
                 struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / rate))) for i in range(rate)
             ))
-        package = genanki.Package([typed, capped], media_files=[str(tone)])
+        package = genanki.Package([typed, capped, punctuation], media_files=[str(tone)])
         package.write_to_file(str(Path(__file__).parents[1] / "tests" / "deck-review.apkg"), timestamp=1764288000)
 
 
