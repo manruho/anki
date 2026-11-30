@@ -1,5 +1,5 @@
 diff --git a/ts/routes/image-occlusion/mask-editor.ts b/ts/routes/image-occlusion/mask-editor.ts
-index 1d44b3c..5c7e8b1 100644
+index 6d4d0d2..a47d409 100644
 --- a/ts/routes/image-occlusion/mask-editor.ts
 +++ b/ts/routes/image-occlusion/mask-editor.ts
 @@ -5,6 +5,7 @@ import { protoBase64 } from "@bufbuild/protobuf";
@@ -27,3 +27,160 @@ index 1d44b3c..5c7e8b1 100644
          throw "error getting cloze";
      }
  
+@@ -171,18 +173,59 @@ const getImageData = (imageData, path): string => {
+         "png": "png",
+     };
+ 
+-    const type = mimeTypes[extension] || "png";
++    const type = mimeTypes[extension.toLowerCase()] || "png";
+     return `data:image/${type};base64,${b64encoded}`;
+ };
+ 
++const SAFE_NOTE_TAGS = new Set([
++    "B", "STRONG", "I", "EM", "U", "S", "SUB", "SUP", "BR",
++    "DIV", "P", "SPAN", "UL", "OL", "LI", "CODE", "PRE",
++]);
++
++function sanitizeNoteFieldHtml(html: string): string {
++    if (!html) return "";
++    const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
++    const root = parsed.body.firstElementChild;
++    if (!root) return "";
++    const sanitizeNode = (node: Node): Node | null => {
++        if (node.nodeType === Node.TEXT_NODE) return parsed.createTextNode(node.textContent ?? "");
++        if (node.nodeType !== Node.ELEMENT_NODE) return null;
++        const el = node as Element;
++        const tag = el.tagName.toUpperCase();
++        if (["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH"].includes(tag)) return null;
++        if (SAFE_NOTE_TAGS.has(tag)) {
++            const clean = parsed.createElement(tag.toLowerCase());
++            for (const child of Array.from(el.childNodes)) {
++                const safeChild = sanitizeNode(child);
++                if (safeChild) clean.append(safeChild);
++            }
++            return clean;
++        }
++        const frag = parsed.createDocumentFragment();
++        for (const child of Array.from(el.childNodes)) {
++            const safeChild = sanitizeNode(child);
++            if (safeChild) frag.append(safeChild);
++        }
++        return frag;
++    };
++    const out = parsed.createElement("div");
++    for (const child of Array.from(root.childNodes)) {
++        const safeChild = sanitizeNode(child);
++        if (safeChild) out.append(safeChild);
++    }
++    return out.innerHTML;
++}
++
+ const addClozeNotesToTextEditor = (header: string, backExtra: string, tags: string[]) => {
++    const safeHeader = sanitizeNoteFieldHtml(header);
++    const safeBackExtra = sanitizeNoteFieldHtml(backExtra);
+     const noteFieldsData: { id: string; title: string; divValue: string; textareaValue: string }[] = get(
+         notesDataStore,
+     );
+-    noteFieldsData[0].divValue = header;
+-    noteFieldsData[1].divValue = backExtra;
+-    noteFieldsData[0].textareaValue = header;
+-    noteFieldsData[1].textareaValue = backExtra;
++    noteFieldsData[0].divValue = safeHeader;
++    noteFieldsData[1].divValue = safeBackExtra;
++    noteFieldsData[0].textareaValue = safeHeader;
++    noteFieldsData[1].textareaValue = safeBackExtra;
+     tagsWritable.set(tags);
+ 
+     noteFieldsData.forEach((note) => {
+diff --git a/ts/routes/image-occlusion/shapes/to-cloze.ts b/ts/routes/image-occlusion/shapes/to-cloze.ts
+index 102e9bb..5446ef8 100644
+--- a/ts/routes/image-occlusion/shapes/to-cloze.ts
++++ b/ts/routes/image-occlusion/shapes/to-cloze.ts
+@@ -21,14 +21,19 @@ export function exportShapesToClozeDeletions(occludeInactive: boolean): {
+     let clozes = "";
+     let noteCount = 0;
+ 
+-    // take out all ordinal values from shapes
+-    const ordinalList = shapes.map((shape) => {
+-        if (Array.isArray(shape)) {
+-            return shape[0].ordinal;
+-        } else {
+-            return shape.ordinal;
++    const existingOrdinal = (shapeOrShapes: ShapeOrShapes): number | undefined => {
++        if (Array.isArray(shapeOrShapes)) {
++            const maskOrd = shapeOrShapes.find(
++                (s) => !(s instanceof Text) && typeof s.ordinal === "number" && s.ordinal > 0,
++            )?.ordinal;
++            if (maskOrd !== undefined) return maskOrd;
++            return shapeOrShapes.every((s) => s instanceof Text) ? shapeOrShapes[0]?.ordinal : undefined;
+         }
+-    });
++        return shapeOrShapes.ordinal;
++    };
++
++    // take out all ordinal values from shapes
++    const ordinalList = shapes.map((shape) => existingOrdinal(shape));
+ 
+     const filterOrdinalList: number[] = ordinalList.flatMap(v => typeof v === "number" ? [v] : []);
+     const maxOrdinal = Math.max(...filterOrdinalList, 0);
+@@ -48,16 +53,13 @@ export function exportShapesToClozeDeletions(occludeInactive: boolean): {
+         }
+ 
+         // Maintain existing ordinal in editing mode
+-        let ordinal: number | undefined;
+-        if (Array.isArray(shapeOrShapes)) {
+-            ordinal = shapeOrShapes[0].ordinal;
+-        } else {
+-            ordinal = shapeOrShapes.ordinal;
+-        }
++        let ordinal = existingOrdinal(shapeOrShapes);
+ 
+         if (ordinal === undefined) {
+             // if ordinal is undefined, assign a missing ordinal if available
+-            if (shapeOrShapes instanceof Text) {
++            const isTextOnly = shapeOrShapes instanceof Text
++                || (Array.isArray(shapeOrShapes) && shapeOrShapes.every((s) => s instanceof Text));
++            if (isTextOnly) {
+                 ordinal = 0;
+             } else if (missingOrdinals.length > 0) {
+                 ordinal = missingOrdinals.shift()!;
+diff --git a/ts/routes/image-occlusion/tools/tool-zoom.ts b/ts/routes/image-occlusion/tools/tool-zoom.ts
+index a2af9dd..03353e2 100644
+--- a/ts/routes/image-occlusion/tools/tool-zoom.ts
++++ b/ts/routes/image-occlusion/tools/tool-zoom.ts
+@@ -208,10 +208,22 @@ export const constrainBoundsAroundBgImage = (canvas: fabric.Canvas) => {
+     ioImage.style.top = `${top}px`;
+ };
+ 
++function getStageBounds(): { width: number; height: number } {
++    const stage = document.querySelector<HTMLElement>(".io-editor-stage");
++    if (stage && stage.clientWidth > 60 && stage.clientHeight > 80) {
++        return {
++            width: stage.clientWidth - 42,
++            height: stage.clientHeight - 48,
++        };
++    }
++    return {
++        width: window.innerWidth - 39,
++        height: isDesktop() ? window.innerHeight - 76 : window.innerHeight - 46,
++    };
++}
++
+ export const setCanvasSize = (canvas: fabric.Canvas) => {
+-    const width = window.innerWidth - 39;
+-    let height = window.innerHeight;
+-    height = isDesktop() ? height - 76 : height - 46;
++    const { width, height } = getStageBounds();
+     canvas.setHeight(height);
+     canvas.setWidth(width);
+     redraw(canvas);
+@@ -241,8 +253,6 @@ const fitCanvasVptScale = (canvas: fabric.Canvas) => {
+ const getScaleRatio = (boundingBox: Size) => {
+     const h1 = boundingBox.height!;
+     const w1 = boundingBox.width!;
+-    const w2 = innerWidth - 42;
+-    let h2 = window.innerHeight;
+-    h2 = isDesktop() ? h2 - 79 : h2 - 48;
++    const { width: w2, height: h2 } = getStageBounds();
+     return Math.min(w2 / w1, h2 / h1);
+ };
