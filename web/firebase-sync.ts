@@ -15,7 +15,7 @@ import {
     setDoc,
     type Firestore,
 } from "@firebase/firestore/lite";
-import { getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
+import { deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
 
 const env: Record<string, string | undefined> = {
     VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -122,6 +122,7 @@ export interface SnapshotMetadata {
     uploadedAtMs: number;
     uploaderUid: string;
     uploaderEmail: string;
+    objectName?: string;
 }
 
 function requireUser(expectedUid?: string): SyncUser {
@@ -145,8 +146,12 @@ function snapshotDocument(slot: string, user = requireUser()) {
     return doc(firebaseServices().firestore, "users", user.uid, "syncSlots", slot);
 }
 
-function snapshotObject(slot: string, user = requireUser()) {
-    return ref(firebaseServices().storage, `users/${user.uid}/syncSlots/${slot}/latest.colpkg`);
+function snapshotObject(slot: string, user = requireUser(), objectName = "latest.colpkg") {
+    return ref(firebaseServices().storage, `users/${user.uid}/syncSlots/${slot}/${objectName}`);
+}
+
+function validSnapshotObjectName(value: unknown): value is string {
+    return typeof value === "string" && (value === "latest.colpkg" || /^[a-f0-9]{64}[.]colpkg$/.test(value));
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -158,7 +163,8 @@ function parseSnapshotMetadata(data: unknown, slot: string): SnapshotMetadata {
     const value = data as Partial<SnapshotMetadata> | undefined;
     if (!value || value.formatVersion !== 1 || value.slot !== slot
         || typeof value.size !== "number" || typeof value.sha256 !== "string"
-        || typeof value.uploadedAtMs !== "number" || typeof value.uploaderUid !== "string") {
+        || typeof value.uploadedAtMs !== "number" || typeof value.uploaderUid !== "string"
+        || (value.objectName !== undefined && !validSnapshotObjectName(value.objectName))) {
         throw new Error("The cloud snapshot metadata is missing or uses an unsupported format.");
     }
     return {
@@ -169,6 +175,7 @@ function parseSnapshotMetadata(data: unknown, slot: string): SnapshotMetadata {
         uploadedAtMs: value.uploadedAtMs,
         uploaderUid: value.uploaderUid,
         uploaderEmail: typeof value.uploaderEmail === "string" ? value.uploaderEmail : "",
+        objectName: value.objectName,
     };
 }
 
@@ -183,6 +190,7 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
     const user = requireUser(expectedUid);
     const slot = normalizeSyncSlot(slotInput);
     const sha256 = await sha256Hex(bytes);
+    const objectName = `${sha256}.colpkg`;
     const metadata: SnapshotMetadata = {
         formatVersion: 1,
         slot,
@@ -191,8 +199,10 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
         uploadedAtMs: Date.now(),
         uploaderUid: user.uid,
         uploaderEmail: user.email,
+        objectName,
     };
-    await uploadBytes(snapshotObject(slot, user), bytes, {
+    const previous = await readSnapshotMetadata(slot).catch(() => null);
+    await uploadBytes(snapshotObject(slot, user, objectName), bytes, {
         contentType: "application/octet-stream",
         customMetadata: {
             formatVersion: "1",
@@ -201,6 +211,12 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
         },
     });
     await setDoc(snapshotDocument(slot, user), metadata);
+    const previousObjectName = previous ? previous.objectName ?? "latest.colpkg" : undefined;
+    if (previousObjectName && previousObjectName !== objectName) {
+        await deleteObject(snapshotObject(slot, user, previousObjectName)).catch(() => {
+            // Immutable objects are safe to retain if cleanup fails.
+        });
+    }
     return metadata;
 }
 
@@ -208,7 +224,7 @@ export async function downloadSnapshot(slotInput: string): Promise<{ bytes: Uint
     const slot = normalizeSyncSlot(slotInput);
     const metadata = await readSnapshotMetadata(slot);
     if (!metadata) throw new Error("No cloud snapshot exists for this sync slot yet.");
-    const buffer = await getBytes(snapshotObject(slot));
+    const buffer = await getBytes(snapshotObject(slot, requireUser(), metadata.objectName ?? "latest.colpkg"));
     const bytes = new Uint8Array(buffer);
     if (bytes.byteLength !== metadata.size) {
         throw new Error("The downloaded cloud snapshot size does not match its metadata.");
