@@ -126,7 +126,7 @@ function setCurrent(link: HTMLAnchorElement, current: boolean): void {
     else link.removeAttribute("aria-current");
 }
 
-async function renderRoute(route: Route | undefined, moveFocus: boolean, saved = false): Promise<void> {
+async function renderRoute(route: Route | undefined, moveFocus: boolean, saved = false, onVisible?: () => void): Promise<void> {
     const request = ++navigation;
     if (closeDeckOptionsModals) {
         await closeDeckOptionsModals();
@@ -149,6 +149,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     const collectionPage = route?.page === "study" || route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !collectionPage;
     workspace.hidden = collectionPage;
+    onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
         : route?.page === "deck-options" ? "Deck options" : "Page not found";
@@ -233,12 +234,13 @@ export function startShell({ canLeave, onRoute }: {
         }
         activeHash = hash;
         const route = readRoute();
-        void renderRoute(route, moveFocus);
-        onRoute(route, moveFocus, opened);
-        if (moveFocus && route?.page === "study") {
-            const target = hash === "#study-section" ? "#study-section" : "#deck-title";
-            document.querySelector<HTMLElement>(target)!.focus();
-        }
+        void renderRoute(route, moveFocus, false, () => {
+            onRoute(route, moveFocus, opened);
+            if (moveFocus && route?.page === "study") {
+                const target = hash === "#study-section" ? "#study-section" : "#deck-title";
+                document.querySelector<HTMLElement>(target)!.focus();
+            }
+        });
     }
     try {
         const saved = localStorage.getItem("anki-web-theme");
