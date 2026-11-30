@@ -93,8 +93,10 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
     await expect(page.locator(".preview-table")).toContainText("Capital of Japan");
     await expect(page.locator(".preview-table")).toContainText("Tokyo");
 
-    // Map column 3 to Tags and add a global tag
+    // Map column 3 to Tags, toggle HTML, verify column mapping is preserved, and add a global tag
     await page.selectOption("#csv-map-tags", "3");
+    await page.locator("#csv-is-html").click();
+    await expect(page.locator("#csv-map-tags")).toHaveValue("3");
     await page.fill("#csv-global-tags", "world-capitals");
     await page.click("#csv-import-submit");
 
@@ -159,6 +161,15 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
     const cardsContent = fs.readFileSync((await cardsDownload.path())!, "utf-8");
     expect(cardsContent).toContain("Capital of Japan");
     expect(cardsContent).toContain("Tokyo (Edo)");
+
+    // 5. Export .colpkg with default includeMedia=true on a text-only (CSV) collection
+    await page.selectOption("#export-format", "colpkg");
+    const [textColpkgDownload] = await Promise.all([
+        page.waitForEvent("download"),
+        page.click("#export-submit"),
+    ]);
+    expect(textColpkgDownload.suggestedFilename()).toBe("collection.colpkg");
+    expect(fs.statSync((await textColpkgDownload.path())!).size).toBeGreaterThan(500);
 
     await context.close();
 });
@@ -249,10 +260,12 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await page.click("#tools-dialog-close");
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Before Backup Question");
 
-    // 2. Create backup and verify it appears and downloads
+    // 2. Create two backups immediately (even within the same second) and verify both exist
     await page.click("#open-backups");
     await page.click("#backup-create");
     await expect(page.locator(".backup-item")).toHaveCount(1);
+    await page.click("#backup-create");
+    await expect(page.locator(".backup-item")).toHaveCount(2);
     const backupName = (await page.locator(".backup-item strong").first().textContent())!;
     expect(backupName).toMatch(/^backup-.*\.colpkg$/);
 
