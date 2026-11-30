@@ -59,6 +59,20 @@ test("loads the selected Fluent locale across reloads and applies RTL", async ({
     await expect(page.locator("#screen-title")).toHaveText("Preferences");
 });
 
+for (const [locale, script] of [
+    ["hi-IN", /\p{Script=Devanagari}/u],
+    ["tzm-MA", /\p{Script=Tifinagh}/u],
+] as const) {
+    test(`loads the bundled ${locale} translations`, async ({ page }) => {
+        await page.goto("./#preferences");
+        const language = page.locator("#screen-content form").first();
+        await language.getByRole("combobox").selectOption(locale);
+        await language.getByRole("button").click();
+        await expect(page.locator("html")).toHaveAttribute("lang", locale);
+        await expect(language.getByRole("button")).toHaveText(script);
+    });
+}
+
 test("keeps Default and named profiles isolated while both collections are open", async ({ page, context }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
