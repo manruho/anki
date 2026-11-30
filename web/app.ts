@@ -263,7 +263,9 @@ function showOverview(): void {
 
 async function startReview(): Promise<void> {
     setView("review");
+    title.textContent = current.name;
     byId("phase").textContent = "REVIEWER";
+    byId("counts").hidden = true;
     byId("summary").hidden = true;
     byId("deck-actions").replaceChildren();
     study.focus({ preventScroll: true });

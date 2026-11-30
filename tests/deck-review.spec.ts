@@ -159,6 +159,14 @@ test("restores the previous review deck on Back and falls back home for a missin
     await expect(page).toHaveURL(reviewUrl);
     await expect(frame.getByText("Type the example markup.")).toBeVisible();
     await expect(frame.getByText("Type the example LaTeX.")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Typed punctuation" })).toBeVisible();
+    await expect(page.locator("#new-count")).toHaveText("2");
+
+    await page.reload();
+    await expect(page).toHaveURL(reviewUrl);
+    await expect(frame.getByText("Type the example markup.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Typed punctuation" })).toBeVisible();
+    await expect(page.locator("#new-count")).toHaveText("2");
 
     await page.goto("./#review/999999999999");
     await expect(page).toHaveURL(/#deck-home$/);
