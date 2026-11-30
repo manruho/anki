@@ -29,7 +29,7 @@ export function createMediaBlobResolver() {
         return new Blob([bytes], { type });
     }
 
-    return async (source: string): Promise<Media | undefined> => {
+    return async (source: string): Promise<Blob | undefined> => {
         const names = new Set([source]);
         try {
             names.add(decodeURIComponent(source));
