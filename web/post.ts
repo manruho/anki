@@ -27,6 +27,12 @@ type WorkerAction =
     | { action: "stage-image"; name: string; bytes: Uint8Array }
     | { action: "unstage-image"; path: string };
 
+export interface CollectionStorageIdentity {
+    id: string;
+    hadCollection: boolean;
+    hadMarker: boolean;
+}
+
 type WorkerResult = unknown;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
 export class RpcSaveError extends Error {}
@@ -39,6 +45,8 @@ let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
 
+function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
+function send<T = WorkerResult>(input: WorkerAction, transfer?: Transferable[]): Promise<T>;
 function send<T = WorkerResult>(input: WorkerAction, transfer: Transferable[] = []): Promise<T> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
@@ -145,8 +153,8 @@ export async function postProto<T>(
     }
 }
 
-export async function openCollection(): Promise<void> {
-    await send({ action: "init", languages: navigator.languages });
+export function openCollection(): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages: navigator.languages });
 }
 
 export async function saveCollection(): Promise<void> {

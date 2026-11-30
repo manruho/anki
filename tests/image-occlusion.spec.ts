@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 
 test("creates image occlusion masks (rect, ellipse, polygon, text), previews, saves, and reviews in browser", async ({ page }) => {
     const errors: string[] = [];
@@ -91,7 +93,7 @@ test("creates image occlusion masks (rect, ellipse, polygon, text), previews, sa
 
     // 7) Navigate to Study and verify the IO card renders with SVG occlusion masks
     await page.locator("#io-study-now").click();
-    await expect(page).toHaveURL(/#study$/);
+    await expect(page).toHaveURL(/#review\/\d+$/);
     await expect(page.locator("#card-content")).toBeVisible({ timeout: 15000 });
 
     const cardFrame = page.frameLocator("#card-content");
@@ -121,4 +123,37 @@ test("creates image occlusion masks (rect, ellipse, polygon, text), previews, sa
     await expect(page.locator("#io-existing-select")).toBeVisible();
 
     expect(errors).toEqual([]);
+});
+
+test("offers Edit occlusions when masks appear only on the answer side", async ({ page }) => {
+    const text = (value: string) => new RenderedTemplateNode({ value: { case: "text", value } });
+    const rendered = new RenderCardResponse({
+        questionNodes: [text("Question without masks")],
+        answerNodes: [text('<div id="image-occlusion-container"><canvas id="image-occlusion-canvas"></canvas></div>')],
+    });
+    await page.addInitScript((bytes) => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, transfer) {
+            if (message.action === "rpc" && message.method === "renderExistingCard") {
+                queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
+                    data: { id: message.id, data: Uint8Array.from(bytes) },
+                })));
+            } else {
+                Reflect.apply(post, this, [message, transfer]);
+            }
+        };
+    }, Array.from(rendered.toBinary()));
+
+    await page.goto("./");
+    const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    const cardFrame = page.frameLocator("#card-content");
+    await expect(cardFrame.getByText("Question without masks")).toBeVisible();
+    await expect(page.locator("#edit-io")).toBeHidden();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect(cardFrame.locator("svg#image-occlusion-svg")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Edit occlusions" })).toHaveAttribute("href", /^#image-occlusion\/\d+$/);
 });
