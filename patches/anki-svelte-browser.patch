@@ -1,3 +1,16 @@
+diff --git a/ts/routes/graphs/GraphsPage.svelte b/ts/routes/graphs/GraphsPage.svelte
+--- a/ts/routes/graphs/GraphsPage.svelte
++++ b/ts/routes/graphs/GraphsPage.svelte
+@@ -23,7 +23,8 @@
+     export let controller: Component<any> | null = RangeBox;
+
+     function browserSearch(event: CustomEvent) {
+-        bridgeCommand(`browserSearch: ${$search} ${event.detail.query}`);
++        const filter = $search.trim();
++        bridgeCommand(`browserSearch: ${filter ? `(${filter}) ` : ""}${event.detail.query}`);
+     }
+ </script>
+
 diff --git a/ts/routes/graphs/WithGraphData.svelte b/ts/routes/graphs/WithGraphData.svelte
 index 5a9d3e9..79efb8d 100644
 --- a/ts/routes/graphs/WithGraphData.svelte

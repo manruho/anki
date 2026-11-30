@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 
 test("routes upstream screens and adapts chart searches to a browser dialog", async ({ page }, testInfo) => {
     const errors: Error[] = [];
@@ -39,6 +40,30 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark");
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(errors).toEqual([]);
+});
+
+test("applies a chart category to every branch of a Statistics search", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles(cardContent);
+    await expect(page.getByText("Imported card-content.apkg")).toBeVisible();
+
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    const search = page.locator("#statisticsSearchText");
+    await search.fill('deck:"Sample · Geography" OR deck:"Card content test"');
+    await search.press("Tab");
+    const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
+    await expect(counts.getByRole("row").filter({ hasText: /Total/ }).getByRole("cell", { name: "2", exact: true })).toBeVisible();
+    await counts.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Matching cards" });
+    await expect(dialog.getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
+    await dialog.getByRole("link", { name: /^Card \d+$/ }).click();
+    await expect(page.getByRole("cell", { name: "Card content test", exact: true })).toBeVisible();
 });
 
 test("supports study shortcuts without dispatching them from shell controls", async ({ page }) => {
