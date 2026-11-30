@@ -12,6 +12,7 @@ import { action, byId, readOnly, type Commit } from "./study-ui";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
 
 type View = "home" | "overview" | "review" | "completion";
+type StudyDestination = { view: "home" } | { view: Exclude<View, "home">; deckId: bigint };
 const studyRoutes = {
     home: "#deck-home",
     overview: "#overview",
@@ -33,12 +34,13 @@ const packageInput = byId<HTMLInputElement>("package");
 const undoButton = byId<HTMLButtonElement>("undo");
 
 let view: View = "home";
+let viewDeckId: bigint | undefined;
 let current: Deck;
 let ready = false;
 let busy = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
-let requestedView: View | undefined;
+let requestedView: StudyDestination | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
 let activeHash: string | undefined;
@@ -97,15 +99,34 @@ function refreshStudyIfNeeded(): void {
     if (!ready || study.hidden || blocked() || (!collectionChanged && !requestedView)) return;
     const refreshNeeded = collectionChanged;
     const requested = requestedView;
+    const hash = activeHash;
     collectionChanged = false;
     requestedView = undefined;
+    if (!refreshNeeded && requested && "deckId" in requested
+        && requested.view === view && requested.deckId === viewDeckId && requested.deckId === current.id) return;
     void run(async () => {
         if (refreshNeeded) await refresh();
-        const target = requested ?? view;
-        if (target === "review" || target === "completion") await startReview();
-        else if (target === "overview") showOverview();
-        else showHome();
-        if (requested === "home") title.focus();
+        const target = requested?.view ?? view;
+        if (requested && "deckId" in requested && !deckHome.get(requested.deckId)) {
+            showHome();
+            title.focus();
+            return;
+        }
+        if (requested && "deckId" in requested && requested.deckId !== current.id) {
+            await commit(() => setCurrentDeck({ did: requested.deckId }, readOnly), async () => {
+                await refresh();
+                if (!study.hidden && activeHash === hash && location.hash === hash) await showTarget();
+            });
+        } else {
+            await showTarget();
+        }
+
+        async function showTarget(): Promise<void> {
+            if (target === "review" || target === "completion") await startReview();
+            else if (target === "overview") showOverview();
+            else showHome();
+            if (requested?.view === "home") title.focus();
+        }
     });
 }
 
@@ -195,7 +216,8 @@ async function changed(notice: string, target?: "home" | "overview"): Promise<vo
 
 function setView(target: View): void {
     view = target;
-    const hash = studyRoutes[target];
+    viewDeckId = target === "home" ? undefined : current.id;
+    const hash = target === "home" ? studyRoutes.home : `${studyRoutes[target]}/${viewDeckId}`;
     if (study.hidden || activeHash === undefined || activeHash !== location.hash || activeHash === hash) return;
     history.replaceState(history.state, "", hash);
     activeHash = hash;
@@ -327,9 +349,13 @@ function route(): void {
     if (page === "study") {
         study.append(notice);
         if (hash === "#study-section") study.focus();
-        const target = (Object.keys(studyRoutes) as View[]).find((key) => studyRoutes[key] === hash);
-        if (target === "home" || (target && target !== view)) requestedView = target;
-        else if (!target && view !== "home") setView(view);
+        const destination = /^#(overview|review|completion)\/([1-9]\d*)$/.exec(hash);
+        if (hash === studyRoutes.home) requestedView = { view: "home" };
+        else if (destination) requestedView = {
+            view: destination[1] as Exclude<View, "home">,
+            deckId: BigInt(destination[2]),
+        };
+        else if (view !== "home") setView(view);
         refreshStudyIfNeeded();
         return;
     }

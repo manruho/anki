@@ -43,7 +43,7 @@ function hiddenByDetails(player: HTMLMediaElement): boolean {
 
 export function createReviewer({ run, commit, blocked, finished, counts, changed, updateUndo, undo, back }: ReviewerOptions) {
     const reviewer = byId("reviewer");
-    const frame = byId<HTMLIFrameElement>("card-content");
+    let frame = byId<HTMLIFrameElement>("card-content");
     const reveal = byId<HTMLButtonElement>("reveal");
     const editNote = byId<HTMLAnchorElement>("edit-note");
     const ratings = byId("ratings");
@@ -57,6 +57,20 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     let replayButton: HTMLButtonElement;
     let flagMenu: HTMLSelectElement;
     let replayGeneration = 0;
+
+    function replaceFrame(source?: string): void {
+        const replacement = frame.cloneNode(false) as HTMLIFrameElement;
+        if (source === undefined) replacement.removeAttribute("srcdoc");
+        else replacement.srcdoc = source;
+        replacement.addEventListener("load", () => {
+            const doc = replacement.contentDocument;
+            if (frame !== replacement || !active || doc?.URL !== "about:srcdoc") return;
+            doc.addEventListener("keydown", shortcuts);
+            replayButton.hidden = !players().length;
+        });
+        frame.replaceWith(replacement);
+        frame = replacement;
+    }
 
     function players(): HTMLMediaElement[] {
         return Array.from(frame.contentDocument?.querySelectorAll<HTMLMediaElement>("audio[src], video[src], audio:has(source[src]), video:has(source[src])") ?? []);
@@ -92,7 +106,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         active = undefined;
         answerShown = false;
         stopReplay();
-        frame.removeAttribute("srcdoc");
+        if (frame.hasAttribute("srcdoc")) replaceFrame();
         reviewer.hidden = true;
         reveal.hidden = true;
         editNote.hidden = true;
@@ -120,7 +134,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         const { question, requiresTyping, renderAnswer } = await renderCardContent(rendered, card.templateIdx, card.noteId);
         active = { card, states: item.states, renderAnswer, startedAt: performance.now() };
         showTools(card.flags & 7);
-        frame.srcdoc = question;
+        replaceFrame(question);
         reveal.hidden = false;
         editNote.href = `#edit-note/${card.noteId}`;
         editNote.hidden = false;
@@ -135,7 +149,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
             describeNextStates(states, readOnly), renderAnswer(typed.value),
         ]);
         stopReplay();
-        frame.srcdoc = source;
+        replaceFrame(source);
         answerShown = true;
         reveal.hidden = true;
         typedLabel.hidden = true;
@@ -246,11 +260,5 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
 
     reveal.onclick = () => void run(revealAnswer);
     document.addEventListener("keydown", shortcuts);
-    frame.addEventListener("load", () => {
-        const doc = frame.contentDocument;
-        if (!active || doc?.URL !== "about:srcdoc") return;
-        doc.addEventListener("keydown", shortcuts);
-        replayButton.hidden = !players().length;
-    });
     return { next, clear };
 }

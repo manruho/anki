@@ -120,17 +120,41 @@ test("restores a typed draft when going Back from Edit note after starting from 
     await expect(page).toHaveURL(/#deck-home$/);
     await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
     await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
-    await expect(page).toHaveURL(/#overview$/);
+    await expect(page).toHaveURL(/#overview\/\d+$/);
     await page.getByRole("button", { name: "Study now" }).click();
-    await expect(page).toHaveURL(/#review$/);
+    await expect(page).toHaveURL(/#review\/\d+$/);
+    const reviewUrl = page.url();
     const input = page.getByRole("textbox", { name: "Type your answer" });
     await input.fill("My unfinished answer");
     await page.getByRole("link", { name: "Edit note" }).click();
     await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(/#review$/);
+    await expect(page).toHaveURL(reviewUrl);
     await expect(input).toHaveValue("My unfinished answer");
     await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
+});
+
+test("restores the previous review deck on Back and falls back home for a missing deck", async ({ page }) => {
+    await importDecks(page);
+    await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    const frame = page.frameLocator('iframe[title="Study card"]');
+    await expect(frame.getByText("Type the example markup.")).toBeVisible();
+    const reviewUrl = page.url();
+    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await expect(page).toHaveURL(/#deck-home$/);
+    await page.getByRole("button", { name: "Typed LaTeX", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Typed LaTeX" })).toBeVisible();
+    await expect(page).toHaveURL(/#overview\/\d+$/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(reviewUrl);
+    await expect(frame.getByText("Type the example markup.")).toBeVisible();
+    await expect(frame.getByText("Type the example LaTeX.")).toHaveCount(0);
+
+    await page.goto("./#review/999999999999");
+    await expect(page).toHaveURL(/#deck-home$/);
+    await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
 });
 
 test("renders the typed LaTeX source literally while rendering card math", async ({ page }) => {
