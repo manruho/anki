@@ -26,7 +26,7 @@ test("persists scheduling and reviewer preferences and applies them to study", a
     await counts.uncheck();
     await intervals.uncheck();
     await form.getByRole("button", { name: "Save" }).click();
-    await expect(form.getByRole("status")).toHaveText("Preferences saved.");
+    await expect(form.getByRole("status")).toHaveText("Changes saved.");
     await page.reload();
     await expect(rollover).toHaveValue("9");
     await expect(learnAhead).toHaveValue("17");

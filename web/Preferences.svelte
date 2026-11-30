@@ -53,7 +53,7 @@
         <label>
             {tr.preferencesLanguage()}
             <select bind:value={locale}>
-                <option value="">Browser language</option>
+                <option value="">{tr.deckConfigDefaultName()}</option>
                 {#each browserLocales as language (language.id)}
                     <option value={language.id} lang={language.id}>{language.name}</option>
                 {/each}
@@ -90,6 +90,6 @@
         <label><input type="checkbox" bind:checked={editing.ignoreAccentsInSearch} /> {tr.preferencesIgnoreAccentsInSearch()}</label>
     </fieldset>
     <button type="submit" disabled={saving}>{tr.actionsSave()}</button>
-    <p role="status">{saving ? tr.actionsProcessing() : saved ? "Preferences saved." : ""}</p>
+    <p role="status">{saving ? tr.actionsProcessing() : saved ? tr.cardTemplatesChangesSaved() : ""}</p>
     {#if error}<p role="alert">{error}</p>{/if}
 </form>
