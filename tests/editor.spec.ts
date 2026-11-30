@@ -205,6 +205,45 @@ test("carries Add-note fields by position and restores fields hidden by a shorte
     await expect(page.getByLabel("Tags", { exact: true })).toHaveValue("draft");
 });
 
+test("refreshes the edited study card after an in-flight reveal", async ({ page }) => {
+    await page.addInitScript(() => {
+        const post = Worker.prototype.postMessage;
+        let delayed = false;
+        Worker.prototype.postMessage = function (message, transfer) {
+            if (!delayed && message.action === "rpc" && message.method === "describeNextStates") {
+                delayed = true;
+                window.addEventListener("resume-study-reveal", () => {
+                    Reflect.apply(post, this, [message, transfer]);
+                }, { once: true });
+            } else {
+                Reflect.apply(post, this, [message, transfer]);
+            }
+        };
+    });
+    await page.goto("./#add-note");
+    await page.getByLabel("Front", { exact: true }).fill("Refresh test", { timeout: 30_000 });
+    await page.getByLabel("Back", { exact: true }).fill("Old answer");
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    const reveal = page.getByRole("button", { name: "Show answer" });
+    await reveal.click();
+    await expect(page.locator("#study-section")).toHaveAttribute("aria-busy", "true");
+    await page.getByRole("link", { name: "Edit note" }).click();
+    await page.getByLabel("Back", { exact: true }).fill("Updated answer");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByText("Changes saved.")).toBeVisible();
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page.locator("#study-section")).toBeVisible();
+    await expect(page.locator("#study-section")).toHaveAttribute("aria-busy", "true");
+    await page.evaluate(() => window.dispatchEvent(new Event("resume-study-reveal")));
+
+    await reveal.click();
+    const card = page.frameLocator('[title="Study card"]');
+    await expect(card.getByText("Updated answer")).toBeVisible();
+    await expect(card.getByText("Old answer")).toHaveCount(0);
+});
+
 test("opens editing routes when the first card cannot render on startup", async ({ page }) => {
     await page.addInitScript(() => {
         if (!sessionStorage.getItem("mock-render-error")) return;

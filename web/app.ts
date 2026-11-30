@@ -89,7 +89,17 @@ async function run(action: () => Promise<void>): Promise<void> {
         }
     } finally {
         setBusy(false);
+        refreshStudyIfNeeded();
     }
+}
+
+function refreshStudyIfNeeded(): void {
+    if (!collectionChanged || study.hidden || busy || pendingRating) return;
+    collectionChanged = false;
+    void run(async () => {
+        await refreshDecks();
+        await nextCard();
+    });
 }
 
 function showEmpty(title: string, description: string): void {
@@ -318,20 +328,17 @@ function route(): void {
     if (page === "study") {
         study.append(notice);
         if (hash === "#study-section") study.focus();
-        if (collectionChanged && !busy && !pendingRating) {
-            collectionChanged = false;
-            void run(async () => {
-                await refreshDecks();
-                await nextCard();
-            });
-        }
+        refreshStudyIfNeeded();
         return;
     }
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
         workspace.replaceChildren(panel, notice);
         activeEditor = undefined;
-        const changed = () => { collectionChanged = true; };
+        const changed = () => {
+            collectionChanged = true;
+            refreshStudyIfNeeded();
+        };
         const deps = { changed, withCollection };
         const mounted = page === "note-types" ? mountNotetypes(panel, {
             ...deps,
