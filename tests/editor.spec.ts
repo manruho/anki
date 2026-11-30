@@ -199,6 +199,24 @@ test("protects unsaved edits when leaving the note editor or note type manager",
     await expect(name).toHaveCount(0);
 });
 
+test("canceling browser Back keeps the previous route in history", async ({ page }) => {
+    await page.goto("./#study");
+    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Note types", exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    const front = page.getByLabel("Front", { exact: true });
+    await front.fill("Keep this draft");
+    const cancel = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+    await page.evaluate(() => history.back());
+    await cancel;
+    await expect(page).toHaveURL(/#add-note$/);
+    await expect(front).toHaveValue("Keep this draft");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(/#note-types$/);
+    await expect(page.getByRole("heading", { name: "Note types", exact: true })).toBeVisible();
+});
+
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
     await page.goto("./#note-types");
     const manager = page.getByRole("combobox", { name: "Manage note type" });

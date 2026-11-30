@@ -43,6 +43,7 @@ let collectionChanged = false;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
 let activeHash: string | undefined;
+let activeHistoryIndex = 0;
 let collectionQueue = Promise.resolve();
 
 function withCollection<T>(action: () => Promise<T>): Promise<T> {
@@ -270,11 +271,14 @@ packageInput.onchange = () => {
 function route(): void {
     const { hash } = location;
     if (hash === activeHash) return;
+    const historyIndex: number | undefined = history.state?.ankiRouteIndex;
     if (activeEditor?.isDirty() && !confirm("Discard your unsaved changes?")) {
-        const previous = new URL(location.href);
-        previous.hash = activeHash!;
-        history.replaceState(history.state, "", previous);
+        history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
         return;
+    }
+    activeHistoryIndex = historyIndex ?? activeHistoryIndex + 1;
+    if (historyIndex === undefined) {
+        history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
     }
     activeHash = hash;
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
