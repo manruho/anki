@@ -166,6 +166,10 @@ function openBackendCollection(module: CoreModule): void {
     }).toBinary());
 }
 
+function backupTimestampKey(name: string): string {
+    return name.replace(/^(?:safety-)?backup-/, "");
+}
+
 function listBackupEntries(module: CoreModule): BackupInfo[] {
     ensureDir(module, backupsDir);
     const entries: BackupInfo[] = [];
@@ -176,7 +180,11 @@ function listBackupEntries(module: CoreModule): BackupInfo[] {
         const mtimeMs = stat.mtime instanceof Date ? stat.mtime.getTime() : Number(stat.mtime) * 1000;
         entries.push({ name, size: stat.size, mtimeMs });
     }
-    entries.sort((a, b) => b.name.localeCompare(a.name) || b.mtimeMs - a.mtimeMs);
+    entries.sort((a, b) =>
+        backupTimestampKey(b.name).localeCompare(backupTimestampKey(a.name))
+        || b.mtimeMs - a.mtimeMs
+        || b.name.localeCompare(a.name),
+    );
     return entries;
 }
 
@@ -272,26 +280,27 @@ function replaceDirectoryContents(module: CoreModule, srcDir: string, dstDir: st
     copyDirectoryContents(module, srcDir, dstDir);
 }
 
-function nextBackupPath(module: CoreModule): string {
+const SAFETY_BACKUP_PREFIX = "safety-backup-";
+const MAX_SAFETY_BACKUPS = 10;
+
+function nextSafetyBackupPath(module: CoreModule): string {
     ensureDir(module, backupsDir);
     let ms = Date.now();
     const pad = (n: number) => String(n).padStart(2, "0");
     while (true) {
         const d = new Date(ms);
-        const name = `backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.colpkg`;
+        const name = `${SAFETY_BACKUP_PREFIX}${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.colpkg`;
         const full = `${backupsDir}/${name}`;
         if (!module.FS.analyzePath(full).exists) return full;
         ms += 1000;
     }
 }
 
-const MAX_LOCAL_BACKUPS = 30;
-
-function pruneOldBackups(module: CoreModule, keepPaths: Set<string>): boolean {
-    const entries = listBackupEntries(module);
-    if (entries.length <= MAX_LOCAL_BACKUPS) return false;
+function pruneOldSafetyBackups(module: CoreModule, keepPaths: Set<string>): boolean {
+    const entries = listBackupEntries(module).filter((entry) => entry.name.startsWith(SAFETY_BACKUP_PREFIX));
+    if (entries.length <= MAX_SAFETY_BACKUPS) return false;
     let removed = false;
-    for (const entry of entries.slice(MAX_LOCAL_BACKUPS)) {
+    for (const entry of entries.slice(MAX_SAFETY_BACKUPS)) {
         const full = `${backupsDir}/${entry.name}`;
         if (keepPaths.has(full)) continue;
         safeUnlink(module, full);
@@ -303,7 +312,7 @@ function pruneOldBackups(module: CoreModule, keepPaths: Set<string>): boolean {
 async function createFullSafetyBackup(module: CoreModule): Promise<string> {
     ensureDir(module, backupsDir);
     ensureDir(module, mediaFolderPath);
-    const outPath = nextBackupPath(module);
+    const outPath = nextSafetyBackupPath(module);
     try {
         call(module, "exportCollectionPackage", new ExportCollectionPackageRequest({
             outPath,
@@ -417,9 +426,11 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
         removeTree(module, stageDir);
         removeTree(module, rollbackDir);
     }
-    if (safetyPath && pruneOldBackups(module, new Set([safetyPath]))) {
+    if (safetyPath) {
         try {
-            await save(module);
+            if (pruneOldSafetyBackups(module, new Set([safetyPath]))) {
+                await save(module);
+            }
         } catch {
             // Non-fatal: the collection replacement already persisted.
         }

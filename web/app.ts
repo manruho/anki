@@ -31,13 +31,14 @@ const labels = ["Again", "Hard", "Good", "Easy"] as const;
 let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
 let ready = false;
 let busy = false;
+let toolsBusy = false;
 let pendingRating: HTMLButtonElement | undefined;
 const pwa = initPwa({
     announce(text: string) {
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating;
+        return !busy && !toolsBusy && !pendingRating;
     },
 });
 
@@ -185,6 +186,9 @@ const toolsUI = initImportExportUI({
     },
     isReady: () => ready && !pendingRating,
     isBusy: () => busy,
+    onBusyChange(value: boolean) {
+        toolsBusy = value;
+    },
 });
 openImportButton.onclick = () => toolsUI.openImportDialog();
 openExportButton.onclick = () => toolsUI.openExportDialog();

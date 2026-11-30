@@ -69,6 +69,7 @@ export interface ImportExportHost {
     onCollectionChanged(noticeText: string): Promise<void>;
     isReady(): boolean;
     isBusy(): boolean;
+    onBusyChange?(busy: boolean): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -231,6 +232,7 @@ export function initImportExportUI(host: ImportExportHost): {
     async function runModal(action: () => Promise<void>): Promise<void> {
         if (modalBusy) return;
         modalBusy = true;
+        host.onBusyChange?.(true);
         dialog.setAttribute("aria-busy", "true");
         for (const btn of dialog.querySelectorAll<HTMLButtonElement>("button")) {
             btn.disabled = true;
@@ -242,6 +244,7 @@ export function initImportExportUI(host: ImportExportHost): {
             showError(error);
         } finally {
             modalBusy = false;
+            host.onBusyChange?.(false);
             dialog.removeAttribute("aria-busy");
             for (const btn of dialog.querySelectorAll<HTMLButtonElement>("button")) {
                 btn.disabled = false;
@@ -255,6 +258,9 @@ export function initImportExportUI(host: ImportExportHost): {
     }
 
     closeButton.onclick = closeDialog;
+    dialog.addEventListener("cancel", (event) => {
+        if (modalBusy) event.preventDefault();
+    });
     dialog.addEventListener("close", () => {
         dialogBody.replaceChildren();
         clearMessages();

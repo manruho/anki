@@ -311,10 +311,15 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await targetPage.getByRole("button", { name: "Card content test" }).click();
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
-    // Restore the pre-import safety backup and verify the original 1x1 50%.png is restored too
+    // Restore the pre-import safety backup and verify the original 1x1 50%.png is restored too.
+    // First create an ordinary backup to verify ordinary backup pruning leaves safety backups intact.
     await targetPage.click("#open-backups");
     await expect(targetPage.locator(".backup-item")).toHaveCount(1);
-    const safetyRow = targetPage.locator(".backup-item").first();
+    const safetyName = (await targetPage.locator(".backup-item strong").first().textContent())!;
+    expect(safetyName).toMatch(/^safety-backup-.*\.colpkg$/);
+    await targetPage.click("#backup-create");
+    await expect(targetPage.locator(".backup-item")).toHaveCount(2);
+    const safetyRow = targetPage.locator(".backup-item", { hasText: safetyName });
     await safetyRow.locator("button", { hasText: "Restore" }).click();
     await safetyRow.locator("button", { hasText: "Confirm restore" }).click();
     await expect(targetPage.locator("#tools-dialog-status")).toContainText("Restored collection");
@@ -498,6 +503,74 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await expect(page.locator("#open-backups")).toBeEnabled({ timeout: 20_000 });
     await page.click("#open-backups");
     await expect(page.locator(".backup-item")).toHaveCount(countBefore - 1);
+
+    await context.close();
+});
+
+test("keeps tools dialog open on Escape and blocks PWA reload while a dialog import is running", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    // Pause the importColpkg worker message so we can test Escape + Update now mid-operation.
+    await page.addInitScript(() => {
+        const OrigWorker = window.Worker;
+        let releaseImport: (() => void) | null = null;
+        (window as unknown as { __releaseImport?: () => void; __importPaused?: boolean }).__releaseImport = () => {
+            releaseImport?.();
+            releaseImport = null;
+        };
+        class PausedImportWorker extends OrigWorker {
+            override postMessage(message: unknown, transfer?: StructuredSerializeOptions | Transferable[]): void {
+                const msg = message as { action?: string } | null;
+                if (msg && msg.action === "importColpkg" && !releaseImport) {
+                    (window as unknown as { __importPaused?: boolean }).__importPaused = true;
+                    releaseImport = () => {
+                        if (Array.isArray(transfer)) super.postMessage(message, transfer);
+                        else if (transfer) super.postMessage(message, transfer);
+                        else super.postMessage(message);
+                    };
+                    return;
+                }
+                if (Array.isArray(transfer)) super.postMessage(message, transfer);
+                else if (transfer) super.postMessage(message, transfer);
+                else super.postMessage(message);
+            }
+        }
+        window.Worker = PausedImportWorker;
+    });
+
+    await waitForReady(page);
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles({
+        name: "dummy.colpkg",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from("not-a-zip"),
+    });
+    await expect(page.locator("#colpkg-import-submit")).toBeVisible();
+    await page.click("#colpkg-import-submit");
+
+    // Wait until the worker call is paused mid-flight (modalBusy + toolsBusy are true)
+    await page.waitForFunction(() => (window as unknown as { __importPaused?: boolean }).__importPaused === true);
+
+    // 1. Escape must NOT close the busy tools dialog
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#tools-dialog")).toHaveAttribute("open", "");
+
+    // 2. Clicking PWA "Update now" must be blocked by canReload() without reloading the page
+    await page.evaluate(() => {
+        const banner = document.getElementById("update-banner");
+        if (banner) banner.hidden = false;
+        const btn = document.getElementById("update-now") as HTMLButtonElement | null;
+        btn?.click();
+    });
+    await expect(page.locator("#notice")).toContainText("Wait for the current import or save to finish before updating.");
+    await expect(page.locator("#tools-dialog")).toHaveAttribute("open", "");
+
+    // 3. Release the paused worker message; it fails cleanly on the dummy bytes and unlocks the dialog
+    await page.evaluate(() => (window as unknown as { __releaseImport?: () => void }).__releaseImport?.());
+    await expect(page.locator("#tools-dialog-error")).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#tools-dialog")).not.toHaveAttribute("open", "");
 
     await context.close();
 });
