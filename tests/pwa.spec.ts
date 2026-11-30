@@ -240,6 +240,34 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await expect(evictionBanner).toBeHidden();
 });
 
+test("preserves the eviction warning when selecting the empty Default deck", async ({ page }) => {
+    await page.goto("./");
+    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await page.evaluate(() => {
+        const scope = new URL(".", window.location.href).pathname;
+        localStorage.setItem(`anki:collection-meta:${scope}`, JSON.stringify({
+            hadDecks: true, deckCount: 1, updatedAt: Date.now(),
+        }));
+    });
+
+    await page.reload();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    const evictionBanner = page.locator("#eviction-banner");
+    await expect(evictionBanner).toBeVisible();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
+    await expect(evictionBanner).toBeVisible();
+
+    await page.reload();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await expect(evictionBanner).toBeVisible();
+
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await expect(evictionBanner).toBeHidden();
+});
+
 test("does not report storage eviction after deleting the last deck", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });

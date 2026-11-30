@@ -17,8 +17,10 @@ interface CollectionSentinel {
     updatedAt: number;
 }
 
+export type CollectionStateSource = "open" | "refresh" | "delete" | "import";
+
 export interface PwaController {
-    recordCollectionState(deckCount: number, source: "open" | "save"): void;
+    recordCollectionState(deckCount: number, source: CollectionStateSource): void;
     notifyQuotaError(): void;
     notifyBootFailure(): void;
     openStorageDialog(): void;
@@ -496,11 +498,12 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     void refreshStorageUi();
 
     return {
-        recordCollectionState(deckCount: number, source: "open" | "save"): void {
-            if (deckCount > 0 || source === "save") {
+        recordCollectionState(deckCount: number, source: CollectionStateSource): void {
+            const previous = readSentinel();
+            if (source === "delete" || (deckCount > 0 && (source === "import" || !previous?.hadDecks))) {
                 if (evictionBanner) evictionBanner.hidden = true;
                 writeSentinel(deckCount > 0 ? { hadDecks: true, deckCount, updatedAt: Date.now() } : null);
-            } else if (evictionBanner && readSentinel()?.hadDecks) {
+            } else if (source === "open" && deckCount === 0 && evictionBanner && previous?.hadDecks) {
                 evictionBanner.hidden = false;
                 announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
             }

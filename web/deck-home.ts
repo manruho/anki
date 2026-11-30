@@ -9,7 +9,7 @@ import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 
 interface DeckHomeOptions extends StudyActions {
     select: (id: bigint) => Promise<void>;
-    changed: (notice: string, view?: "home" | "overview") => Promise<void>;
+    changed: (notice: string, view?: "home" | "overview", source?: "delete") => Promise<void>;
 }
 
 function field(label: string, control: HTMLElement): HTMLLabelElement {
@@ -67,10 +67,10 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         dialog.showModal();
     }
 
-    function finish<T>(write: () => Promise<T>, notice: string, view?: "home" | "overview"): Promise<void> {
+    function finish<T>(write: () => Promise<T>, notice: string, view?: "home" | "overview", source?: "delete"): Promise<void> {
         return commit(write, async () => {
             dialog.close();
-            await changed(notice, view);
+            await changed(notice, view, source);
         }, ok);
     }
 
@@ -118,7 +118,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             element("p", deck.kind.case === "filtered"
                 ? `Delete “${deck.name}” and return its cards to their original decks?`
                 : `Delete “${deck.name}”, its subdecks, and their cards?`),
-        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), "Deck deleted", "home"));
+        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), "Deck deleted", "home", "delete"));
     }
 
     async function filtered(id = 0n): Promise<void> {
