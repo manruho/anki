@@ -8,9 +8,9 @@ export default defineConfig({
         baseURL: "http://127.0.0.1:4173/anki/",
         launchOptions: {
             executablePath: process.env.ANKI_CHROME_PATH,
-            // Chromium 145 intermittently crashes in GPU code on headless
-            // Linux runners (SEGV_MAPERR 0x1b0); these tests do not need GPU.
-            args: ["--disable-gpu"],
+            // Chromium 145's separate GPU process intermittently crashes on
+            // headless Linux runners (SEGV_MAPERR 0x1b0).
+            args: ["--in-process-gpu"],
         },
         trace: "retain-on-failure",
     },

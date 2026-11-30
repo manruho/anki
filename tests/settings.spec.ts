@@ -101,15 +101,12 @@ test("localizes custom study shell controls in Japanese", async ({ browser }) =>
     await context.close();
 });
 
-test("uses English when it outranks Japanese in browser languages", async ({ browser }) => {
-    const context = await browser.newContext({ locale: "en-US" });
-    const page = await context.newPage();
+test("uses English when it outranks Japanese in browser languages", async ({ page }) => {
     await page.addInitScript(() => {
         Object.defineProperty(navigator, "languages", { get: () => ["en-US", "ja-JP"] });
     });
     await page.goto("./");
     await expect(page.locator("#new-deck")).toHaveText("Create deck");
-    await context.close();
 });
 
 test("localizes the add-profile heading and the deletion confirmation", async ({ page }) => {
