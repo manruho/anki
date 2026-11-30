@@ -9,6 +9,7 @@ import { createDeckHome } from "./deck-home";
 import { mount as mountEditor, type AddSelection } from "./editor";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initImportExportUI } from "./import-export";
+import { readApkgScheduling, saveApkgScheduling } from "./import-scheduling";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
@@ -44,6 +45,7 @@ let reviewingPreferences: Awaited<ReturnType<typeof getPreferences>>["reviewing"
 let ready = false;
 let busy = false;
 let toolsBusy = false;
+let quickSchedulingChanged = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
@@ -188,6 +190,9 @@ const deckHome = createDeckHome({
 });
 
 const toolsUI = initImportExportUI({
+    onApkgSchedulingSaved(includeScheduling) {
+        if (!quickSchedulingChanged) importScheduling.checked = includeScheduling;
+    },
     async onCollectionChanged(noticeText: string): Promise<void> {
         pwa.acknowledgeCollection();
         collectionDidChange("import");
@@ -347,6 +352,7 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     byId("notice").textContent = `Undid ${operation}`;
 }));
 importButton.onclick = () => packageInput.click();
+importScheduling.onchange = () => { quickSchedulingChanged = true; };
 packageInput.onchange = () => {
     const file = packageInput.files?.[0];
     packageInput.value = "";
@@ -354,8 +360,17 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         const withScheduling = importScheduling.checked;
+        let preferenceFailure: unknown;
         const log = await withCollection(async () => {
             const result = await importPackage(file, withScheduling);
+            if (quickSchedulingChanged) {
+                try {
+                    await saveApkgScheduling(withScheduling);
+                    quickSchedulingChanged = false;
+                } catch (error) {
+                    preferenceFailure = error;
+                }
+            }
             pwa.acknowledgeCollection();
             collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
@@ -368,6 +383,7 @@ packageInput.onchange = () => {
             const notes = existing === 1 ? "note already existed" : "notes already existed";
             notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
         }
+        if (preferenceFailure) throw preferenceFailure;
     });
 };
 
@@ -472,6 +488,7 @@ window.addEventListener("beforeunload", (event) => {
 void run(async () => {
     try {
         await pwa.collectionOpened(await shell.opened);
+        importScheduling.checked = await readApkgScheduling();
         await refresh();
         deckControls.hidden = false;
         showHome();

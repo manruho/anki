@@ -159,7 +159,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
 
 test("defaults APKG scheduling to on despite a legacy saved off value", async ({ page }) => {
     await waitForReady(page);
-    await page.locator("#import-scheduling").uncheck();
+    await page.locator("#import-scheduling").evaluate((input: HTMLInputElement) => { input.checked = false; });
     await page.locator("#package").setInputFiles(sampleApkg);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.reload();
@@ -179,10 +179,31 @@ test("remembers an APKG scheduling opt-out when selecting another package after 
     await expect(page.locator("#import-result .import-log")).toBeVisible();
     await page.click("#tools-dialog-close");
     await page.reload();
+    await expect(page.locator("#import-scheduling")).not.toBeChecked();
     await page.click("#open-import");
     await page.locator("#import-file-input").setInputFiles(cardContentApkg);
     await expect(scheduling).toBeVisible();
     await expect(scheduling).not.toBeChecked();
+});
+
+test("does not remember a scheduling opt-out from a failed APKG import", async ({ page }) => {
+    await waitForReady(page);
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles({
+        name: "invalid.apkg",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from("not an Anki package"),
+    });
+    await page.locator("#apkg-with-scheduling").uncheck();
+    await page.click("#apkg-import-submit");
+    await expect(page.locator("#tools-dialog-error")).not.toBeEmpty();
+    await expect(page.locator("#tools-dialog-error")).toBeVisible();
+    await page.click("#tools-dialog-close");
+    await page.reload();
+    await expect(page.locator("#import-scheduling")).toBeChecked();
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(sampleApkg);
+    await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
 });
 
 test("imports CSV with preview, field mapping, tags, and duplicate updates, then exports Notes and Cards TSV", async ({ browser }) => {
