@@ -99,7 +99,7 @@ async function refreshDecks(): Promise<void> {
             collectionDidChange("current-deck");
             await refreshDecks();
             await nextCard();
-            byId("deck-title").focus();
+            byId("deck-title").focus({ preventScroll: true });
         });
         decks.append(button);
     }
@@ -219,6 +219,7 @@ packageInput.onchange = () => {
         collectionDidChange("import");
         await refreshDecks();
         await nextCard();
+        study.focus({ preventScroll: true });
         notice.textContent = `Imported ${file.name}`;
     });
 };
