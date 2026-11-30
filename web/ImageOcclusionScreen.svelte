@@ -421,10 +421,8 @@
         }
 
         const fieldsData = (get(notesDataStore) as Array<{ textareaValue: string; divValue?: string }> | undefined) ?? [];
-        const headerRaw = sanitizeNoteHtml((fieldsData[0]?.textareaValue || fieldsData[0]?.divValue || "").trim());
-        const backExtraRaw = sanitizeNoteHtml((fieldsData[1]?.textareaValue || fieldsData[1]?.divValue || "").trim());
-        const header = headerRaw;
-        const backExtra = backExtraRaw;
+        const header = (fieldsData[0]?.textareaValue ?? "").trim();
+        const backExtra = (fieldsData[1]?.textareaValue ?? "").trim();
         const tags = (get(tagsWritable) ?? []).filter((t) => Boolean(t && t.trim()));
 
         busy = true;
