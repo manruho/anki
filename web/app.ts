@@ -36,6 +36,7 @@ let pendingRating: HTMLButtonElement | undefined;
 let collectionChanged = false;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
+let panelLifetime: AbortController | undefined;
 let activeHash: string | undefined;
 let activeHistoryIndex = 0;
 let collectionQueue = Promise.resolve();
@@ -234,6 +235,7 @@ function route(): void {
         history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
     }
     activeHash = hash;
+    panelLifetime?.abort();
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
     const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
     for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
@@ -252,6 +254,8 @@ function route(): void {
         return;
     }
     function mountPanel(selection?: AddSelection) {
+        panelLifetime?.abort();
+        panelLifetime = new AbortController();
         const panel = document.createElement("div");
         workspace.replaceChildren(panel, notice);
         activeEditor = undefined;
@@ -267,6 +271,7 @@ function route(): void {
             ...deps,
             noteId: noteId === undefined ? undefined : BigInt(noteId),
             selection,
+            signal: panelLifetime.signal,
             refresh: async (selection) => {
                 if (panel.isConnected) await mountPanel(selection);
             },

@@ -1,5 +1,5 @@
 import {
-    addNotetype, addNotetypeLegacy, getNotetype, getNotetypeNamesAndCounts, getStockNotetypeLegacy,
+    addNotetype, addNotetypeLegacy, getNote, getNotetype, getNotetypeNamesAndCounts, getStockNotetypeLegacy,
     newNote, removeNotetype, renderUncommittedCard, updateNotetype,
 } from "../../.build/generated/backend";
 import { Notetype_Config_Kind, Notetype_Field, Notetype_Template, StockNotetype_Kind, type Notetype } from "../../.build/generated/anki/notetypes_pb";
@@ -40,6 +40,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     let draft: Notetype | undefined;
     let original: Notetype | undefined;
     let sample: Note;
+    let previewNoteId = "";
     let pending: (() => Promise<void>) | undefined;
     let previewRevision = 0;
     let previewTimer: number | undefined;
@@ -92,6 +93,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
     async function load(id: bigint) {
         const [type, note] = await Promise.all([getNotetype({ ntid: id }, readOnly), newNote({ ntid: id }, readOnly)]);
+        if (draft?.id !== id) previewNoteId = "";
         original = type;
         draft = type.clone();
         sample = note;
@@ -258,17 +260,33 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         frame.referrerPolicy = "no-referrer";
         const sides = select([{ value: "front", name: "Front" }, { value: "back", name: "Back" }]);
         sides.onchange = () => updatePreview();
+        const noteId = element("input");
+        noteId.inputMode = "numeric";
+        noteId.placeholder = "Sample content";
+        noteId.value = previewNoteId;
+        noteId.oninput = () => {
+            previewNoteId = noteId.value.trim();
+            updatePreview();
+        };
         const previewStatus = status();
         preview.append(element("h2", "Live preview"), label("Preview side", sides),
-            element("p", "Uses sample content and saved field names. Save field changes to preview them."), previewStatus, frame);
+            label("Preview note ID", noteId),
+            element("p", "Leave the note ID blank for sample content. Save field changes to preview them."), previewStatus, frame);
         function updatePreview() {
             window.clearTimeout(previewTimer);
             const revision = ++previewRevision;
             // Defer while the user is typing and ignore results for an older draft.
             previewTimer = window.setTimeout(async () => {
                 try {
+                    let note = sample;
+                    const id = previewNoteId;
+                    if (id) {
+                        if (!/^[1-9]\d*$/.test(id)) throw new Error("Enter a valid note ID.");
+                        note = await getNote({ nid: BigInt(id) }, readOnly);
+                        if (note.notetypeId !== type.id) throw new Error("Choose a note that uses this note type.");
+                    }
                     const rendered = await renderUncommittedCard({
-                        note: sample, cardOrd: templateIndex, template, fillEmpty: true,
+                        note, cardOrd: templateIndex, template, fillEmpty: !id,
                     }, readOnly);
                     rendered.css = css.css;
                     const html = await deps.renderPreview(rendered, templateIndex, sides.value === "front");

@@ -173,6 +173,9 @@ iframe { border: 0; width: 100%; height: 305px; }
 .editing-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .editing-row > label { flex: 1 1 140px; }
 .editing label + .editing-row { margin: 5px 0 12px; }
+.editing-field-images { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.editing-field-images:empty { display: none; }
+.editing-field-images img { max-width: 100%; max-height: 160px; object-fit: contain; }
 .editing-panel:not(:empty) { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 10px; }
 .editing-status, .editing-error, .editing section > p { margin: 0; color: var(--muted); font-size: .9rem; }
 .editing-status:empty { display: none; }
