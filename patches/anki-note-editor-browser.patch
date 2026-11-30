@@ -26,7 +26,7 @@ index c918688..47ea5ad 100644
  <style lang="scss">
      .fields {
 diff --git a/ts/editor/NoteEditor.svelte b/ts/editor/NoteEditor.svelte
-index 17ced57..1dd452b 100644
+index 17ced57..45d0c54 100644
 --- a/ts/editor/NoteEditor.svelte
 +++ b/ts/editor/NoteEditor.svelte
 @@ -22,6 +22,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
@@ -199,4 +199,36 @@ index 17ced57..1dd452b 100644
  </div>
  
  <style lang="scss">
-
+@@ -822,26 +879,26 @@ the AddCards dialog) should be implemented in the user of this component.
+         height: 100%;
+     }
+ 
+-    :global(.image-occlusion) {
++    .note-editor :global(.image-occlusion) {
+         position: fixed;
+     }
+ 
+-    :global(.image-occlusion .tab-buttons) {
++    .note-editor :global(.image-occlusion .tab-buttons) {
+         display: none !important;
+     }
+ 
+-    :global(.image-occlusion .top-tool-bar-container) {
++    .note-editor :global(.image-occlusion .top-tool-bar-container) {
+         margin-left: 28px !important;
+     }
+-    :global(.top-tool-bar-container .icon-button) {
++    .note-editor :global(.image-occlusion .top-tool-bar-container .icon-button) {
+         height: 36px !important;
+         line-height: 1;
+     }
+-    :global(.image-occlusion .tool-bar-container) {
++    .note-editor :global(.image-occlusion .tool-bar-container) {
+         top: unset !important;
+         margin-top: 2px !important;
+     }
+-    :global(.image-occlusion .sticky-footer) {
++    .note-editor :global(.image-occlusion .sticky-footer) {
+         display: none;
+     }
+ </style>
