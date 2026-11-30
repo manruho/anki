@@ -242,6 +242,12 @@ test.describe("German Browse", () => {
         await page.getByText("Extras", { exact: true }).click();
         await expect(page.getByRole("button", { name: "Datenbank überprüfen", exact: true })).toBeVisible();
     });
+
+    test("describes the due-date input with localized examples", async ({ page }) => {
+        await selectSampleCardInBrowse(page);
+        const dialog = await openDialog(page, "Actions", "Fälligkeitsdatum setzen");
+        await expect(dialog.getByRole("textbox")).toHaveAccessibleDescription(/Heute fällig\..*Zufälliger Wert zwischen 3 und 7/);
+    });
 });
 
 for (const [locale, group, labels] of [

@@ -9,6 +9,7 @@
         browsingTreatInputAsRegularExpression, databaseCheckRebuilt, databaseCheckTitle, editingTags,
         emptyCardsDeletedCount, emptyCardsDeleteEmptyCards, emptyCardsNotFound, emptyCardsPreserveNotesCheckbox,
         fieldsFieldName, mediaCheckCheckMediaAction, qtMiscProcessing, schedulingResetCounts, schedulingRestorePosition,
+        schedulingSetDueDatePromptHint,
     } from "@generated/ftl";
     import { checkDatabase, checkMedia, getEmptyCards, removeCards } from "@generated/backend";
     import type { EmptyCardsReport_NoteWithEmptyCards } from "@generated/anki/card_rendering_pb";
@@ -145,8 +146,8 @@
                 <label class="check"><input type="checkbox" name="regex"> {browsingTreatInputAsRegularExpression()}</label>
                 <label class="check"><input type="checkbox" name="ignoreCase" checked> {browsingIgnoreCase()}</label>
             {:else if operation === "due"}
-                <label>Days from today <input name="days" required placeholder="0 or 3-7"></label>
-                <small>Use a number or range of days. Append ! to reset the interval.</small>
+                <label>Days from today <input name="days" required placeholder="0, 1!, 3-7" aria-describedby="browser-due-hint"></label>
+                <small id="browser-due-hint">{schedulingSetDueDatePromptHint()}</small>
             {:else if operation === "reposition"}
                 <label>{browsingStartPosition()} <input type="number" name="start" min="0" max="4294967295" value="0" required></label>
                 <label>{browsingStep()} <input type="number" name="step" min="1" max="4294967295" value="1" required></label>
@@ -209,4 +210,5 @@
     .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .report { white-space: pre-wrap; max-height: 300px; overflow: auto; }
     small { color: var(--muted); }
+    #browser-due-hint { white-space: pre-line; }
 </style>
