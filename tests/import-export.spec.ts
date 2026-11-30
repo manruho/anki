@@ -91,6 +91,11 @@ async function waitForReady(page: import("@playwright/test").Page): Promise<void
     await expect(page.locator("#open-import")).toBeEnabled({ timeout: 20_000 });
 }
 
+async function openDeckStudy(page: import("@playwright/test").Page, deckName = "Default"): Promise<void> {
+    await page.getByRole("button", { name: deckName }).first().click();
+    await page.getByRole("button", { name: "Study now" }).click();
+}
+
 test("imports an APKG with options & log, then exports and re-imports it cleanly", async ({ browser }) => {
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
@@ -112,7 +117,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
 
     // Verify deck and card appear
     await expect(page.locator("#decks")).toContainText("Sample");
-    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await openDeckStudy(page, "Sample · Geography");
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("What is the capital of Japan?");
 
     // Export .apkg
@@ -145,7 +150,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await freshPage.click("#apkg-import-submit");
     await expect(freshPage.locator("#import-result .import-log")).toBeVisible();
     await freshPage.click("#tools-dialog-close");
-    await freshPage.getByRole("button", { name: "Sample · Geography" }).click();
+    await openDeckStudy(freshPage, "Sample · Geography");
     await expect(freshPage.frameLocator(cardIframe).locator("body")).toContainText("What is the capital of Japan?");
 
     await freshContext.close();
@@ -186,6 +191,7 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
     await page.click("#tools-dialog-close");
 
     // Verify card renders and persists across reload
+    await openDeckStudy(page, "Default");
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Capital of");
     await page.reload();
     await expect(page.locator("#open-import")).toBeEnabled({ timeout: 20_000 });
@@ -267,7 +273,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
         mimeType: "application/octet-stream",
         buffer: cardContent2x2,
     });
-    await page.getByRole("button", { name: "Card content test" }).click();
+    await openDeckStudy(page, "Card content test");
     await expect(page.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
     await page.click("#open-export");
@@ -287,7 +293,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await waitForReady(targetPage);
 
     await targetPage.locator("#package").setInputFiles(cardContentApkg);
-    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
 
     // Now import the 2x2 .colpkg (with safety backup enabled by default)
@@ -304,11 +310,10 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await targetPage.click("#tools-dialog-close");
 
     // Verify collection & 2x2 media were imported and persist across reload
-    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
     await targetPage.reload();
     await expect(targetPage.locator("#open-backups")).toBeEnabled({ timeout: 20_000 });
-    await targetPage.getByRole("button", { name: "Card content test" }).click();
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
     // Restore the pre-import safety backup and verify the original 1x1 50%.png is restored too.
@@ -325,7 +330,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await expect(targetPage.locator("#tools-dialog-status")).toContainText("Restored collection");
     await targetPage.click("#tools-dialog-close");
 
-    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
 
     await targetContext.close();
@@ -405,6 +410,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     await targetPage.click("#csv-import-submit");
     await expect(targetPage.locator("#import-result .import-log")).toBeVisible();
     await targetPage.click("#tools-dialog-close");
+    await openDeckStudy(targetPage, "Default");
     await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("Original Keep Question");
 
     // Attempt .colpkg import (without safety backup so failure hits the swap save) -> must fail
@@ -451,6 +457,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await page.click("#csv-import-submit");
     await expect(page.locator("#import-result .import-log")).toBeVisible();
     await page.click("#tools-dialog-close");
+    await openDeckStudy(page, "Default");
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Before Backup Question");
 
     // 2. Create two backups immediately (even within the same second) and verify both exist
@@ -488,6 +495,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
 
     // Verify Sample deck is gone and original card is restored
     await expect(page.locator("#decks")).not.toContainText("Sample");
+    await openDeckStudy(page, "Default");
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Before Backup Question");
 
     // 6. Delete a backup and confirm removal persists across reload
@@ -595,6 +603,7 @@ test("notifies an open note editor when a backup is restored from collection too
 
     // 2. Open the note in the editor and make an unsaved edit
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openDeckStudy(page, "Default");
     await expect(page.locator("#edit-note")).toBeVisible({ timeout: 20_000 });
     await page.locator("#edit-note").click();
     await expect(page.getByLabel("Back", { exact: true })).toHaveValue("Original Restored Back", { timeout: 20_000 });
@@ -673,7 +682,7 @@ test("clears browser selection/preview and queues refresh on collection replacem
     const results = page.getByRole("region", { name: "Search results" });
     await expect(results.getByText("After Backup Browser Card")).toBeVisible({ timeout: 20_000 });
     await results.getByRole("button", { name: "After Backup Browser Card" }).click();
-    const frame = page.locator('iframe[title="Card preview"]');
+    const frame = page.locator('iframe[title="Preview"]');
     await expect(frame).toBeVisible();
     await expect(frame.contentFrame().getByText("After Backup Browser Card")).toBeVisible();
 
