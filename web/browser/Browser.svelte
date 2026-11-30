@@ -2,7 +2,7 @@
     import { onMount, tick } from "svelte";
     import {
         allBrowserColumns, browserRowForId, cardsOfNote, getAllConfig, getConfigBool, getUndoStatus,
-        renderExistingCard, setActiveBrowserColumns, setConfigBool, setConfigJsonNoUndo, undo,
+        renderExistingCard, setActiveBrowserColumns, setConfigBool, setConfigJson, undo,
     } from "@generated/backend";
     import { ConfigKey_Bool } from "@generated/anki/config_pb";
     import { BrowserColumns_Alignment, BrowserColumns_Sorting, BrowserRow_Color } from "@generated/anki/search_pb";
@@ -174,7 +174,7 @@
         const next = shown.includes(key) ? shown.filter((item) => item !== key) : [...shown, key];
         if (!next.length) return;
         void run(async () => {
-            await setConfigJsonNoUndo({
+            await setConfigJson({
                 key: columnsKey(notesMode), valueJson: new TextEncoder().encode(JSON.stringify(next)), undoable: false,
             }, localErrors);
             collectionDidChange("browser");

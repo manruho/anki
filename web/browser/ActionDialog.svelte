@@ -39,7 +39,7 @@
 
     onMount(() => {
         dialog.showModal();
-        if (operation === "database" || operation === "media" || operation === "empty") void submit(new FormData());
+        if (operation === "empty") void submit(new FormData());
     });
 
     async function run(task: () => Promise<void>) {
@@ -90,6 +90,9 @@
 <dialog bind:this={dialog} aria-labelledby="browser-dialog-title" oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
     <h2 id="browser-dialog-title">{titles[operation]()}</h2>
     {#if !isTool}<p>Apply to {ids.length} selected {notesMode ? "notes" : "cards"}.</p>{/if}
+    {#if (operation === "database" || operation === "media") && !report}
+        <p>This check may repair the collection. Anki clears undo history when you run it.</p>
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if busy}<p role="status">Working…</p>{/if}
     {#if report}
@@ -155,6 +158,8 @@
             <button type="button" onclick={close} disabled={busy}>{isTool ? actionsClose() : actionsCancel()}</button>
             {#if operation === "duplicates"}
                 <button class="accent" type="submit" disabled={busy}>{actionsSearch()}</button>
+            {:else if (operation === "database" || operation === "media") && !report}
+                <button class="accent" type="submit" disabled={busy}>Run check</button>
             {:else if !isTool}
                 <button class="accent" type="submit" disabled={busy}>{operation === "delete" ? actionsDelete() : "Apply"}</button>
             {:else if deleteIds.length}

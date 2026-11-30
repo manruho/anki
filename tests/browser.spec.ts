@@ -84,6 +84,14 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await replace.getByRole("textbox", { name: "Replace with" }).fill("$10");
     await replace.getByRole("button", { name: "Apply" }).click();
     await expect(results.getByRole("button", { name: "What is the capital of $10?" })).toBeVisible();
+    await page.getByText("Columns", { exact: true }).click();
+    await page.getByRole("checkbox", { name: "Tags", exact: true }).check();
+    await page.getByText("Columns", { exact: true }).click();
+    const pendingCheck = await openDialog(page, "Tools", "Check Database");
+    await pendingCheck.getByRole("button", { name: "Close" }).click();
+    await page.getByText("Actions", { exact: true }).click();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(results.getByRole("button", { name: "What is the capital of Japan?" })).toBeVisible();
 });
 
 test("applies bulk changes to a keyboard range and persists them across reload", async ({ page }, testInfo) => {
@@ -119,10 +127,12 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await search(page, "is:suspended flag:1 tag:browser_test");
     await expect(results.locator("tbody tr")).toHaveCount(2);
     const database = await openDialog(page, "Tools", "Check Database");
+    await database.getByRole("button", { name: "Run check" }).click();
     await expect(database.getByText("Database rebuilt and optimized.")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("browse-database.png") });
     await database.getByRole("button", { name: "Close" }).click();
     const mediaReport = await openDialog(page, "Tools", "Check Media");
+    await mediaReport.getByRole("button", { name: "Run check" }).click();
     await expect(mediaReport.locator(".report")).toContainText(/missing|unused/i);
     await mediaReport.getByRole("button", { name: "Close" }).click();
     const empty = await openDialog(page, "Tools", "Empty Cards");
