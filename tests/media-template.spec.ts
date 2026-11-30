@@ -29,6 +29,13 @@ test("renders an imported template, plays its local audio and retains media afte
     await player.click({ position: { x: 24, y: 20 } });
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
     await player.evaluate((audio: HTMLAudioElement) => { audio.pause(); audio.currentTime = 0; });
+    const fallbackPlayers = card.locator("#qa > audio");
+    await expect(fallbackPlayers).toHaveCount(3);
+    for (const fallback of await fallbackPlayers.all()) {
+        await expect(fallback).toBeVisible();
+        await expect(fallback).toHaveJSProperty("controls", true);
+        await expect(fallback).toHaveJSProperty("duration", 1);
+    }
     await expect(card.locator("#qa")).not.toContainText("[anki:play:");
     await expect(card.locator(".solution")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("media-question.png") });

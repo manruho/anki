@@ -48,6 +48,20 @@ async function insertAvPlayers(
         value.case === "soundOrVideo" ? resolveMedia(value.value) : undefined));
     const marker = new RegExp(`\\[anki:play:${questionSide ? "q" : "a"}:(\\d+)\\]`, "g");
     const doc = content.ownerDocument;
+    const placed = new Set<number>();
+
+    function createPlayer(index: number): HTMLMediaElement | undefined {
+        const source = sources[index];
+        const { value } = tags[index] ?? {};
+        if (!source || value?.case !== "soundOrVideo" || !/^(audio|video)\//.test(source.type)) return;
+        const player = doc.createElement(source.type.startsWith("video/") ? "video" : "audio");
+        player.src = source.url;
+        player.controls = true;
+        player.preload = "metadata";
+        player.setAttribute("aria-label", value.value);
+        return player;
+    }
+
     const walker = doc.createTreeWalker(content, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     while (walker.nextNode()) nodes.push(walker.currentNode as Text);
@@ -56,23 +70,35 @@ async function insertAvPlayers(
         const matches = Array.from(node.data.matchAll(marker));
         if (!matches.length) continue;
         const replacement = doc.createDocumentFragment();
+        const canPlaceInline = supportsInlinePlayer(node);
         let offset = 0;
         for (const { 0: token, 1: index, index: start } of matches) {
             replacement.append(node.data.slice(offset, start));
             offset = start + token.length;
-            const source = sources[Number(index)];
-            const { value } = tags[Number(index)] ?? {};
-            if (!source || value?.case !== "soundOrVideo" || !/^(audio|video)\//.test(source.type)) continue;
-            const player = doc.createElement(source.type.startsWith("video/") ? "video" : "audio");
-            player.src = source.url;
-            player.controls = true;
-            player.preload = "metadata";
-            player.setAttribute("aria-label", value.value);
-            replacement.append(player);
+            if (!canPlaceInline) continue;
+            const player = createPlayer(Number(index));
+            if (player) {
+                replacement.append(player);
+                placed.add(Number(index));
+            }
         }
         replacement.append(node.data.slice(offset));
         node.replaceWith(replacement);
     }
+    for (const index of tags.keys()) {
+        if (placed.has(index)) continue;
+        const player = createPlayer(index);
+        if (player) content.append(player);
+    }
+}
+
+function supportsInlinePlayer(node: Text): boolean {
+    for (let element = node.parentElement; element; element = element.parentElement) {
+        if (element.matches("[hidden], noscript, audio, video")) return false;
+        if (element instanceof HTMLElement && (element.style.display === "none"
+            || ["hidden", "collapse"].includes(element.style.visibility))) return false;
+    }
+    return true;
 }
 
 async function frameSource(

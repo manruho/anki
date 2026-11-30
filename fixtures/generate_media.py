@@ -49,7 +49,10 @@ def main() -> None:
         "",
         "The Pythagorean theorem",
         '<img class="diagram" src="right triangle.svg" alt="Right triangle with sides 3 and 4">',
-        "[sound:geometry tone.wav]",
+        "[sound:geometry tone.wav]"
+        "<!-- [sound:geometry tone.wav] -->"
+        '<span hidden>[sound:geometry tone.wav]</span>'
+        '<span style="display:none">[sound:geometry tone.wav]</span>',
         r"Square the legs, then take the square root: \[c=\sqrt{3^2+4^2}=5\]"
         r" Legacy LaTeX image: [$]5[/$]",
     ]))
