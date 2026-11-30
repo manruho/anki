@@ -76,9 +76,10 @@ protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
 node_modules/.bin/vite build --config web/vite.config.mjs
 cp "$product/web-anki-core.js" dist/core.mjs
 cp "$product/web_anki_core.wasm" dist/
-node_modules/.bin/esbuild web/core-worker.ts --bundle --format=esm \
+node_modules/.bin/esbuild web/core-worker.ts web/sw.ts --bundle --format=esm \
   --target=es2022 --outdir=dist --external:./core.mjs --minify --metafile="$cache/web-bundle.json"
-cp LICENSE dist/
+cp web/manifest.webmanifest LICENSE dist/
+cp -R web/icons dist/icons
 cp fixtures/sample.apkg dist/
 (
   cd "$bridge"
@@ -103,3 +104,4 @@ test -s "$cache/wasm-licenses.txt"
   node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json" "$cache/vite-packages.json"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/
+node "$root/scripts/generate-sw-manifest.mjs" dist
