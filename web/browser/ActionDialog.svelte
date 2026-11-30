@@ -8,6 +8,7 @@
     } from "@generated/ftl";
     import { checkDatabase, checkMedia, getEmptyCards, removeCards } from "@generated/backend";
     import type { EmptyCardsReport_NoteWithEmptyCards } from "@generated/anki/card_rendering_pb";
+    import { RpcSaveError, saveCollection } from "@generated/post";
     import { applyAction, findDuplicates, flags, localErrors } from "./backend";
     import type { Action } from "./backend";
 
@@ -28,6 +29,7 @@
     };
     let dialog: HTMLDialogElement;
     let busy = $state(false);
+    let pendingSave = $state(false);
     let error = $state("");
     let report = $state<string[]>();
     let emptyNotes = $state<EmptyCardsReport_NoteWithEmptyCards[]>();
@@ -47,11 +49,15 @@
         busy = true;
         error = "";
         try { await task(); }
-        catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
+        catch (reason) {
+            if (reason instanceof RpcSaveError) pendingSave = true;
+            error = reason instanceof Error ? reason.message : String(reason);
+        }
         finally { busy = false; }
     }
 
     function submit(form: FormData) {
+        if (pendingSave) return retrySave();
         return run(async () => {
             switch (operation) {
                 case "database": {
@@ -78,6 +84,15 @@
         });
     }
 
+    function retrySave() {
+        return run(async () => {
+            await saveCollection();
+            pendingSave = false;
+            changed("Changes saved.");
+            close();
+        });
+    }
+
     function deleteEmpty() {
         return run(async () => {
             const { count } = await removeCards({ cardIds: deleteIds }, localErrors);
@@ -87,7 +102,7 @@
     }
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="browser-dialog-title" oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
+<dialog bind:this={dialog} aria-labelledby="browser-dialog-title" oncancel={(event) => { event.preventDefault(); if (!busy && !pendingSave) close(); }}>
     <h2 id="browser-dialog-title">{titles[operation]()}</h2>
     {#if !isTool}<p>Apply to {ids.length} selected {notesMode ? "notes" : "cards"}.</p>{/if}
     {#if (operation === "database" || operation === "media") && !report}
@@ -100,7 +115,7 @@
     {:else if emptyNotes}
         {#if emptyNotes.length}
             <p>Found empty cards on {emptyNotes.length} notes.</p>
-            <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy}> Keep at least one card per note</label>
+            <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy || pendingSave}> Keep at least one card per note</label>
             {#if !keepNotes}<p>Notes with no cards left will also be deleted.</p>{/if}
         {:else}
             <p role="status">No empty cards found.</p>
@@ -108,7 +123,7 @@
     {/if}
 
     <form onsubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || pendingSave}>
             {#if operation === "deck"}
                 <label>{browsingMoveCardsToDeck()}
                     <select name="deck" required>{#each decks as deck}<option value={String(deck.id)}>{deck.name}</option>{/each}</select>
@@ -155,8 +170,10 @@
             {/if}
         {/if}
         <div class="buttons">
-            <button type="button" onclick={close} disabled={busy}>{isTool ? actionsClose() : actionsCancel()}</button>
-            {#if operation === "duplicates"}
+            <button type="button" onclick={close} disabled={busy || pendingSave}>{isTool ? actionsClose() : actionsCancel()}</button>
+            {#if pendingSave}
+                <button class="accent" type="submit" disabled={busy}>Retry save</button>
+            {:else if operation === "duplicates"}
                 <button class="accent" type="submit" disabled={busy}>{actionsSearch()}</button>
             {:else if (operation === "database" || operation === "media") && !report}
                 <button class="accent" type="submit" disabled={busy}>Run check</button>

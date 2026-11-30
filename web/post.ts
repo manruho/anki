@@ -8,7 +8,8 @@ type WorkerAction =
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
-type Reply = { id: number; data?: WorkerResult; error?: string };
+type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+export class RpcSaveError extends Error {}
 const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
 let worker: Worker | undefined;
 let sequence = 0;
@@ -22,7 +23,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(new Error(data.error));
+            if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
         worker.onerror = (event) => {

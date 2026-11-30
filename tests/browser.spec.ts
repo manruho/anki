@@ -142,3 +142,41 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     await duplicates.getByRole("button", { name: "Search" }).click();
     await expect(duplicates.getByText("No duplicates found.")).toBeVisible();
 });
+
+test("retries only persistence when a bulk edit has already run", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                let failSave = false;
+                let seenEdit = false;
+                self.addEventListener("message", ({ data }) => {
+                    if (data.method === "findAndReplace" && !seenEdit) {
+                        seenEdit = true;
+                        failSave = true;
+                    }
+                });
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (failSave && String(key).endsWith('/collection.anki2')) {
+                        failSave = false;
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await importFixtures(page);
+    const results = page.getByRole("region", { name: "Search results" });
+    await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
+    const replace = await openDialog(page, "Actions", "Find and Replace");
+    await replace.getByRole("textbox", { name: "Find", exact: true }).fill("Japan");
+    await replace.getByRole("textbox", { name: "Replace with" }).fill("Japan!");
+    await replace.getByRole("button", { name: "Apply" }).click();
+    await expect(replace.getByRole("alert")).toContainText("Could not save the collection");
+    await replace.getByRole("button", { name: "Retry save" }).click();
+    await expect(results.getByText("Changes saved.")).toBeVisible();
+    await page.reload();
+    await expect(results.getByRole("button", { name: "What is the capital of Japan!?", exact: true })).toBeVisible();
+});

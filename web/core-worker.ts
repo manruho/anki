@@ -44,6 +44,7 @@ const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
+class RpcSaveError extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -165,7 +166,10 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     switch (request.action) {
         case "rpc": {
             const result = call(module, request.method, request.bytes);
-            if (request.persist) await save(module);
+            if (request.persist) {
+                try { await save(module); }
+                catch (error) { throw new RpcSaveError(error instanceof Error ? error.message : String(error)); }
+            }
             return result;
         }
         case "import": {
@@ -196,7 +200,10 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
             self.postMessage({ id: data.id, data: result }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
-            self.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) });
+            self.postMessage({
+                id: data.id, error: error instanceof Error ? error.message : String(error),
+                mutationApplied: error instanceof RpcSaveError,
+            });
         }
     });
 };
