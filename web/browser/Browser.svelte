@@ -9,9 +9,11 @@
     import type { BrowserColumns_Column, BrowserRow } from "@generated/anki/search_pb";
     import {
         actionsCardInfo, actionsEmptyCards, actionsForgetCard, actionsPreview, actionsReposition, actionsSearch,
-        actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingAnswer, browsingCards, browsingChangeDeck,
-        browsingDeleteNotes, browsingFindAndReplace, browsingFindDuplicates, browsingNotes, browsingQuestion,
-        browsingSearchBarHint, browsingWindowTitle, browsingWindowTitleNotes, mediaCheckCheckMediaAction,
+        actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingAddTags2, browsingAnswer, browsingCard,
+        browsingCards, browsingChangeDeck, browsingDeleteNotes, browsingFindAndReplace, browsingFindDuplicates, browsingNotes, browsingQuestion,
+        browsingRemoveTags, browsingSearchBarHint, browsingWindowTitle, browsingWindowTitleNotes, cardStatsNoCard,
+        databaseCheckTitle, mediaCheckCheckMediaAction, qtAccelSelectAll, qtAccelTools, qtMiscLoading, studyingEdit,
+        undoActionUndone, undoUndo,
     } from "@generated/ftl";
     import { frameSource, renderNodes } from "../card-frame";
     import { collectionChanges, collectionDidChange, routeHref } from "../shell";
@@ -26,14 +28,16 @@
     const modeKey = ConfigKey_Bool.BROWSER_TABLE_SHOW_NOTES_MODE;
     const actions: [Action, () => string][] = [
         ["deck", browsingChangeDeck], ["suspend", actionsSuspendCard], ["unsuspend", () => "Unsuspend"],
-        ["flag", actionsSetFlag], ["add-tags", () => "Add Tags"], ["remove-tags", () => "Remove Tags"],
+        ["flag", actionsSetFlag], ["add-tags", browsingAddTags2], ["remove-tags", browsingRemoveTags],
         ["replace", browsingFindAndReplace], ["due", actionsSetDueDate], ["reposition", actionsReposition],
         ["reset", actionsForgetCard], ["delete", browsingDeleteNotes],
     ];
     const tools: [Tool, () => string][] = [
         ["duplicates", browsingFindDuplicates], ["empty", actionsEmptyCards],
-        ["database", () => "Check Database"], ["media", mediaCheckCheckMediaAction],
+        ["database", databaseCheckTitle], ["media", mediaCheckCheckMediaAction],
     ];
+
+    const withoutMnemonic = (label: string) => label.replace(/\s*\(&.\)$/, "").replace(/&(.)/g, "$1");
 
     let draft = $state("");
     let search = $state("");
@@ -312,7 +316,7 @@
         void run(async () => {
             const result = await undo({}, localErrors);
             collectionDidChange("browser");
-            notice = `Undid ${result.operation}.`;
+            notice = undoActionUndone({ action: result.operation });
             previewVersion++;
             await refreshCollection(true);
         });
@@ -365,13 +369,13 @@
                             <button type="button" disabled={locked || !selected.size || (action === "deck" && !filters.movableDecks.length)}
                                 onclick={(event) => { event.currentTarget.closest("details")!.open = false; operation = action; }}>{title()}</button>
                         {/each}
-                        <button type="button" disabled title="Note editing is not available yet">Edit</button>
+                        <button type="button" disabled title="Note editing is not available yet">{studyingEdit()}</button>
                         <button type="button" disabled={locked || !undoLabel} title={undoLabel}
-                            onclick={(event) => { event.currentTarget.closest("details")!.open = false; undoAction(); }}>Undo</button>
+                            onclick={(event) => { event.currentTarget.closest("details")!.open = false; undoAction(); }}>{undoUndo()}</button>
                     </div>
                 </details>
                 <details class="menu">
-                    <summary>Tools</summary>
+                    <summary>{withoutMnemonic(qtAccelTools())}</summary>
                     <div class="menu-body">
                         {#each tools as [tool, title]}
                             <button type="button" disabled={locked}
@@ -380,11 +384,11 @@
                     </div>
                 </details>
             </div>
-            <p class="count" role="status">{busy ? "Loading…" : (notesMode ? browsingWindowTitleNotes : browsingWindowTitle)({ selected: selected.size, total: ids.length })}</p>
+            <p class="count" role="status">{busy ? qtMiscLoading() : (notesMode ? browsingWindowTitleNotes : browsingWindowTitle)({ selected: selected.size, total: ids.length })}</p>
             <div class="table-region" bind:this={tableRegion} aria-busy={busy}>
                 <table>
                     <thead><tr><th scope="col" class="select-cell">
-                        <input type="checkbox" aria-label="Select all results" checked={ids.length > 0 && selected.size === ids.length}
+                        <input type="checkbox" aria-label={withoutMnemonic(qtAccelSelectAll())} checked={ids.length > 0 && selected.size === ids.length}
                             indeterminate={selected.size > 0 && selected.size < ids.length} disabled={locked || !ids.length}
                             onchange={(event) => { selected = new Set(event.currentTarget.checked ? ids : []); anchor = undefined; }}>
                     </th>
@@ -442,16 +446,16 @@
                         <button type="button" aria-pressed={answer} onclick={() => { answer = true; }}>{browsingAnswer()}</button>
                     </div>
                     {#if cardIds.length > 1}
-                        <label>Card <select bind:value={cardIndex} onchange={() => { answer = false; }}>
+                        <label>{browsingCard()} <select bind:value={cardIndex} onchange={() => { answer = false; }}>
                             {#each cardIds as id, index (id)}<option value={index}>{index + 1} / {cardIds.length}</option>{/each}
                         </select></label>
                     {/if}
                 </div>
                 {#if preview}
-                    <iframe title="Card preview" sandbox="" referrerpolicy="no-referrer" srcdoc={preview}></iframe>
-                {:else}<p class="empty">Loading preview…</p>{/if}
+                    <iframe title={actionsPreview()} sandbox="" referrerpolicy="no-referrer" srcdoc={preview}></iframe>
+                {:else}<p class="empty">{qtMiscLoading()}</p>{/if}
             {:else}
-                <p class="empty">{previewTarget === undefined ? "Select a card or note to preview it." : "No card to preview."}</p>
+                <p class="empty">{previewTarget === undefined ? "Select a card or note to preview it." : cardStatsNoCard()}</p>
             {/if}
         </section>
     </div>

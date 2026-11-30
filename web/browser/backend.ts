@@ -10,7 +10,7 @@ import { StripHtmlRequest_Mode } from "@generated/anki/card_rendering_pb";
 import { BuryOrSuspendCardsRequest_Mode, ScheduleCardsAsNewRequest_Context } from "@generated/anki/scheduler_pb";
 import {
     actionsFlagBlue, actionsFlagGreen, actionsFlagOrange, actionsFlagPink, actionsFlagPurple,
-    actionsFlagRed, actionsFlagTurquoise, browsingNoFlag,
+    actionsFlagRed, actionsFlagTurquoise, browsingNoFlag, browsingNoSelection,
 } from "@generated/ftl";
 
 export const localErrors = { alertOnError: false };
@@ -51,7 +51,7 @@ export type Action =
     | "replace" | "due" | "reposition" | "reset" | "delete";
 
 export async function applyAction(action: Action, ids: bigint[], notesMode: boolean, form: FormData) {
-    if (!ids.length) throw new Error("Select at least one row.");
+    if (!ids.length) throw new Error(browsingNoSelection());
     const value = (name: string) => String(form.get(name) ?? "").trim();
     const checked = (name: string) => form.has(name);
     switch (action) {
@@ -69,7 +69,7 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
             return findAndReplace({
                 nids: await selectedNotes(ids, notesMode), search,
                 replacement: regex ? replacement : replacement.replaceAll("$", () => "$$"),
-                fieldName: value("field"), regex, matchCase: checked("case"),
+                fieldName: value("field"), regex, matchCase: !checked("ignoreCase"),
             }, localErrors);
         }
         case "delete":
@@ -89,7 +89,7 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
         case "flag":
             return setFlag({ cardIds, flag: Number(value("flag")) }, localErrors);
         case "due":
-            return setDueDate({ cardIds, days: value("days") }, localErrors);
+            return setDueDate({ cardIds, days: value("days").replace(/[–—]/g, "-") }, localErrors);
         case "reposition": {
             const cards = await Promise.all(cardIds.map((cid) => getCard({ cid }, localErrors)));
             const newIds = cards.filter(({ ctype, queue }) => ctype === 0 || queue === 0).map(({ id }) => id);
