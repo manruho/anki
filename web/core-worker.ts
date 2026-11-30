@@ -362,6 +362,7 @@ async function dispatch(request: Request): Promise<DispatchResult> {
         }
         case "exportColpkg": {
             ensureDir(module, tempDir);
+            ensureDir(module, mediaFolderPath);
             const outPath = makeTempPath("collection.colpkg");
             let data: Uint8Array;
             try {
