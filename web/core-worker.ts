@@ -194,7 +194,8 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             const extMatch = /\.([a-zA-Z0-9]+)$/.exec(safeName);
             const ext = extMatch?.[1]?.toLowerCase() ?? "";
             const allowed = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "avif"]);
-            const finalName = allowed.has(ext) ? safeName : `${safeName}.png`;
+            const baseName = extMatch ? safeName.slice(0, -extMatch[0].length) : safeName;
+            const finalName = allowed.has(ext) ? `${baseName}.${ext}` : `${safeName}.png`;
             const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${finalName}`;
             const path = `${dir}/${uniqueName}`;
             module.FS.writeFile(path, request.bytes);
