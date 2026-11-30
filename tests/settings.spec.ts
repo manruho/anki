@@ -87,6 +87,38 @@ for (const [locale, script] of [
     });
 }
 
+test("localizes the add-profile heading and the deletion confirmation", async ({ page }) => {
+    await page.goto("./#profiles");
+    await page.getByRole("textbox", { name: "Name:" }).fill("Temporary");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator("#import")).toBeEnabled();
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    const profiles = page.locator("#screen-content form select");
+    await profiles.selectOption({ label: "Default" });
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(page.locator("#import")).toBeEnabled();
+
+    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    const language = page.locator("#screen-content form").first();
+    await language.getByRole("combobox").selectOption("ja");
+    await language.getByRole("button").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", /^ja/);
+    await page.goto("./#profiles");
+    await expect(page.locator("#screen-content legend").last()).toHaveText("追加");
+    await profiles.selectOption({ label: "Temporary" });
+    const confirmation = page.waitForEvent("dialog");
+    await Promise.all([
+        confirmation.then(async (dialog) => {
+            await dialog.dismiss();
+            expect(dialog.type()).toBe("confirm");
+            expect(dialog.message()).toContain("Temporary");
+            expect(dialog.message()).toMatch(/\p{Script=Han}/u);
+        }),
+        page.getByRole("button", { name: "削除", exact: true }).click(),
+    ]);
+    await expect(profiles.locator("option:checked")).toHaveText("Temporary");
+});
+
 test("renames a profile without losing data and deletes its storage only after switching", async ({ page, context }) => {
     await page.goto("./#profiles");
     const profiles = page.getByRole("combobox", { name: "Profiles" });

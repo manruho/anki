@@ -40,7 +40,11 @@
     }
 
     function deleteSelected(): void {
-        if (!selected || !window.confirm(`Permanently delete “${selected.name}” and all its cards, media, and local backups?`)) return;
+        if (!selected) return;
+        const confirmation = translated
+            ? tr.qtMiscAllCardsNotesAndMediaFor2({ name: selected.name })
+            : `Permanently delete “${selected.name}” and all its cards, media, and local backups?`;
+        if (!window.confirm(confirmation)) return;
         void run(async () => {
             await deleteProfile(selectedId);
             profiles = listProfiles();
@@ -67,7 +71,7 @@
 </form>
 <form class="web-settings" onsubmit={(event) => submit(event, () => addProfile(name))}>
     <fieldset disabled={busy}>
-        <legend>Add profile</legend>
+        <legend>{translated ? tr.actionsAdd() : "Add profile"}</legend>
         <label>{translated ? tr.actionsName() : "Name:"} <input type="text" bind:value={name} required /></label>
         <button type="submit" disabled={!name.trim()}>{translated ? tr.actionsAdd() : "Add"}</button>
     </fieldset>
