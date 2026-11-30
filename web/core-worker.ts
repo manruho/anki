@@ -26,8 +26,10 @@ interface CoreModule {
         writeFile(path: string, bytes: Uint8Array): void;
         readFile(path: string): Uint8Array;
         readdir(path: string): string[];
-        stat(path: string): { size: number; mtime: Date | number };
+        stat(path: string): { size: number; mode: number; mtime: Date | number };
+        isDir(mode: number): boolean;
         unlink(path: string): void;
+        rmdir(path: string): void;
         analyzePath(path: string): { exists: boolean };
         utime(path: string, atime: number, mtime: number): void;
     };
@@ -226,24 +228,78 @@ async function open(languages: string[]): Promise<void> {
     });
 }
 
+function removeTree(module: CoreModule, target: string): void {
+    if (!module.FS.analyzePath(target).exists) return;
+    const st = module.FS.stat(target);
+    if (!module.FS.isDir(st.mode)) {
+        safeUnlink(module, target);
+        return;
+    }
+    for (const entry of module.FS.readdir(target)) {
+        if (entry === "." || entry === "..") continue;
+        removeTree(module, `${target}/${entry}`);
+    }
+    try {
+        module.FS.rmdir(target);
+    } catch {
+        // ignore if already removed
+    }
+}
+
+function replaceDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
+    removeTree(module, dstDir);
+    ensureDir(module, dstDir);
+    if (!module.FS.analyzePath(srcDir).exists) return;
+    for (const entry of module.FS.readdir(srcDir)) {
+        if (entry === "." || entry === "..") continue;
+        const srcPath = `${srcDir}/${entry}`;
+        const dstPath = `${dstDir}/${entry}`;
+        const st = module.FS.stat(srcPath);
+        if (module.FS.isDir(st.mode)) {
+            replaceDirectoryContents(module, srcPath, dstPath);
+        } else {
+            module.FS.writeFile(dstPath, module.FS.readFile(srcPath));
+        }
+    }
+}
+
 async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
     if (backupBefore) {
         ensureDir(module, backupsDir);
-        call(module, "createBackup", new CreateBackupRequest({
+        const out = call(module, "createBackup", new CreateBackupRequest({
             backupFolder: backupsDir,
             force: true,
             waitForCompletion: true,
         }).toBinary());
+        if (Bool.fromBinary(out).val) await save(module);
     }
+    const stageDir = makeTempPath("colpkg-stage");
+    const stageCol = `${stageDir}/collection.anki2`;
+    const stageMedia = `${stageDir}/collection.media`;
+    const stageMediaDb = `${stageDir}/collection.media.db`;
+    ensureDir(module, stageDir);
+    ensureDir(module, stageMedia);
     call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
     try {
         call(module, "importCollectionPackage", new ImportCollectionPackageRequest({
-            colPath: collectionPath,
+            colPath: stageCol,
             backupPath,
-            mediaFolder: mediaFolderPath,
-            mediaDb: mediaDbPath,
+            mediaFolder: stageMedia,
+            mediaDb: stageMediaDb,
         }).toBinary());
+        // Stage succeeded: now replace live collection, media folder, and media db.
+        safeUnlink(module, `${collectionPath}-journal`);
+        safeUnlink(module, `${collectionPath}-wal`);
+        safeUnlink(module, `${collectionPath}-shm`);
+        module.FS.writeFile(collectionPath, module.FS.readFile(stageCol));
+        replaceDirectoryContents(module, stageMedia, mediaFolderPath);
+        if (module.FS.analyzePath(stageMediaDb).exists) {
+            module.FS.writeFile(mediaDbPath, module.FS.readFile(stageMediaDb));
+        } else {
+            safeUnlink(module, mediaDbPath);
+        }
     } finally {
+        removeTree(module, stageDir);
         openBackendCollection(module);
     }
     await save(module);
