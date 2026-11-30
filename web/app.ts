@@ -7,6 +7,7 @@ import { renderCardSide } from "./card-content";
 import { createDeckHome } from "./deck-home";
 import { mount as mountEditor, type AddSelection } from "./editor";
 import { errors, showError, type EditorSession } from "./editor/ui";
+import { initImportExportUI } from "./import-export";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
@@ -27,6 +28,9 @@ const deckDialog = byId<HTMLDialogElement>("deck-dialog");
 const dialogError = byId("dialog-error");
 const retrySave = byId<HTMLButtonElement>("retry-save");
 const importButton = byId<HTMLButtonElement>("import");
+const openImportButton = byId<HTMLButtonElement>("open-import");
+const openExportButton = byId<HTMLButtonElement>("open-export");
+const openBackupsButton = byId<HTMLButtonElement>("open-backups");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const undoButton = byId<HTMLButtonElement>("undo");
@@ -37,6 +41,7 @@ let viewDeckId: bigint | undefined;
 let current: Deck;
 let ready = false;
 let busy = false;
+let toolsBusy = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
@@ -56,17 +61,21 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
 const blocked = () => busy || !!pending;
 const pwa = initPwa({
     announce: (text) => { notice.textContent = text; },
-    canReload: () => !blocked() && collectionActions === 0 && !hasPendingCollectionWrite(),
+    canReload: () => !blocked() && !toolsBusy && collectionActions === 0 && !hasPendingCollectionWrite(),
 });
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
-    importButton.disabled = !ready || blocked();
-    importScheduling.disabled = importButton.disabled;
+    const toolsDisabled = !ready || blocked();
+    importButton.disabled = toolsDisabled;
+    importScheduling.disabled = toolsDisabled;
+    openImportButton.disabled = toolsDisabled;
+    openExportButton.disabled = toolsDisabled;
+    openBackupsButton.disabled = toolsDisabled;
     deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "#study-view aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
+        "#study-view aside button:not(#import):not(#open-import):not(#open-export):not(#open-backups), #study-section button, #study-section select, #deck-dialog button",
     )) {
         control.disabled = value || (!!pending && pending.button !== control);
     }
@@ -174,6 +183,24 @@ const deckHome = createDeckHome({
     },
     changed,
 });
+
+const toolsUI = initImportExportUI({
+    async onCollectionChanged(noticeText: string): Promise<void> {
+        pwa.acknowledgeCollection();
+        collectionDidChange("import");
+        await (await mountedEditor)?.collectionChanged();
+        await changed(noticeText, "home");
+    },
+    isReady: () => ready && !pending,
+    isBusy: () => busy,
+    onBusyChange(value: boolean) {
+        toolsBusy = value;
+    },
+    withCollection,
+});
+openImportButton.onclick = () => toolsUI.openImportDialog();
+openExportButton.onclick = () => toolsUI.openExportDialog();
+openBackupsButton.onclick = () => toolsUI.openBackupsDialog();
 
 const reviewer = createReviewer({
     run, commit, blocked: () => blocked() || study.hidden,
@@ -314,7 +341,6 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     else showHome();
     byId("notice").textContent = `Undid ${operation}`;
 }));
-
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
     const file = packageInput.files?.[0];

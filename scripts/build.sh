@@ -26,6 +26,11 @@ git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
 for browser_patch in anki-emscripten anki-svelte-browser anki-image-occlusion-browser anki-deck-options-browser anki-note-editor-browser; do
   git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
+i18n_patch="$root/patches/anki-core-i18n-sv-learning.patch"
+i18n_repo="$upstream/ftl/core-repo"
+if ! git -C "$i18n_repo" apply --reverse --check "$i18n_patch" 2>/dev/null; then
+  git -C "$i18n_repo" apply "$i18n_patch"
+fi
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
 cp core/{build.rs,Cargo.toml,main.rs} "$bridge/"

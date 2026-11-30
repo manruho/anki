@@ -34,6 +34,11 @@
       </select>
     </label>
     <div class="top-controls">
+      <nav class="tools-nav" aria-label="Collection tools">
+        <button id="open-import" class="tool-btn" type="button" disabled>Import…</button>
+        <button id="open-export" class="tool-btn" type="button" disabled>Export…</button>
+        <button id="open-backups" class="tool-btn" type="button" disabled>Backups</button>
+      </nav>
       <span id="connection-status" class="local" data-state="local" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Local collection</span></span>
       <button id="install-app" class="ghost-button" type="button" hidden>Install app</button>
       <button id="storage-trigger" class="ghost-button" type="button" aria-haspopup="dialog" aria-controls="storage-dialog">Offline &amp; storage</button>
@@ -135,6 +140,15 @@
     <p id="screen-error" class="error" role="alert" hidden></p>
     <div id="screen-content"></div>
   </main>
+  <dialog id="tools-dialog" class="tools-dialog" aria-labelledby="tools-dialog-title">
+    <header class="tools-dialog-header">
+      <h2 id="tools-dialog-title"></h2>
+      <button id="tools-dialog-close" class="modal-close" type="button" aria-label="Close">×</button>
+    </header>
+    <div id="tools-dialog-error" class="modal-error" role="alert" hidden></div>
+    <div id="tools-dialog-status" class="modal-status" role="status" hidden></div>
+    <div id="tools-dialog-body" class="tools-dialog-body"></div>
+  </dialog>
   <dialog id="shell-dialog" aria-labelledby="dialog-title">
     <h2 id="dialog-title"></h2>
     <div id="dialog-body"></div>
