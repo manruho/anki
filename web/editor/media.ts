@@ -20,8 +20,43 @@ export async function storeAttachment(file: File): Promise<string> {
     return image.outerHTML;
 }
 
+function dropCaret(input: HTMLTextAreaElement, x: number, y: number): number {
+    const rect = input.getBoundingClientRect();
+    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return input.selectionEnd;
+
+    const mirror = element("div");
+    const style = getComputedStyle(input);
+    for (const property of [
+        "border-style", "border-width", "padding", "font", "font-kerning", "font-feature-settings",
+        "font-variation-settings", "letter-spacing", "line-height", "text-align", "text-indent",
+        "text-transform", "tab-size", "white-space", "overflow-wrap", "word-break", "direction",
+    ]) {
+        mirror.style.setProperty(property, style.getPropertyValue(property));
+    }
+    Object.assign(mirror.style, {
+        position: "fixed", top: `${rect.top}px`, left: `${rect.left}px`,
+        width: `${input.clientWidth + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)}px`,
+        height: `${rect.height}px`, boxSizing: "border-box", overflow: "hidden", opacity: "0", zIndex: "2147483647",
+    });
+    const text = document.createTextNode(input.value + "\u200b");
+    mirror.append(text);
+    document.body.append(mirror);
+    mirror.scrollTop = input.scrollTop;
+    mirror.scrollLeft = input.scrollLeft;
+    try {
+        const caret = document.caretPositionFromPoint?.(x, y);
+        if (caret?.offsetNode === text) return Math.min(caret.offset, input.value.length);
+        const range = document.caretRangeFromPoint?.(x, y);
+        if (range?.startContainer === text) return Math.min(range.startOffset, input.value.length);
+        return input.selectionEnd;
+    } finally {
+        mirror.remove();
+    }
+}
+
 export function bindAttachments(
-    input: HTMLTextAreaElement, toolbar: HTMLElement, fieldName: string, canEdit: () => boolean, attach: (files: File[]) => void,
+    input: HTMLTextAreaElement, toolbar: HTMLElement, fieldName: string, canEdit: () => boolean,
+    attach: (files: File[], offset?: number) => void,
 ): void {
     const picker = element("input");
     picker.type = "file";
@@ -45,7 +80,7 @@ export function bindAttachments(
         const files = Array.from(event.dataTransfer?.files ?? []);
         if (!files.length) return;
         event.preventDefault();
-        if (canEdit()) attach(files);
+        if (canEdit()) attach(files, dropCaret(input, event.clientX, event.clientY));
     });
     input.addEventListener("paste", (event) => {
         const files = Array.from(event.clipboardData?.files ?? []);

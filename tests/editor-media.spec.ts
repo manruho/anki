@@ -15,8 +15,8 @@ async function screenshot(page: Page, name: string) {
     }
 }
 
-async function insertImage(field: Locator, kind: "paste" | "drop", color: string, text: string) {
-    await field.evaluate(async (input, { kind, color, text }) => {
+async function insertImage(field: Locator, kind: "paste" | "drop", color: string, text: string, point?: { x: number; y: number }) {
+    await field.evaluate(async (input, { kind, color, text, point }) => {
         const canvas = document.createElement("canvas");
         canvas.width = 240;
         canvas.height = 100;
@@ -32,8 +32,8 @@ async function insertImage(field: Locator, kind: "paste" | "drop", color: string
         transfer.items.add(new File([image], `image[&] <"' sample.png`, { type: image.type }));
         input.dispatchEvent(kind === "paste"
             ? new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: transfer })
-            : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }));
-    }, { kind, color, text });
+            : new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer, clientX: point?.x, clientY: point?.y }));
+    }, { kind, color, text, point });
 }
 
 function wave() {
@@ -117,6 +117,24 @@ test("pastes and drops images, attaches audio, and renders stored media after re
         await page.locator('[title="Card preview"]').scrollIntoViewIfNeeded();
     }
     await screenshot(page, "note-type-preview-media.png");
+});
+
+test("drops media at the pointer without replacing an earlier field selection", async ({ page }) => {
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    await front.fill("Keep this\nDrop here\nAnd keep this");
+    const point = await front.evaluate((field: HTMLTextAreaElement) => {
+        field.setSelectionRange(0, 9);
+        field.style.font = "20px/28px monospace";
+        const bounds = field.getBoundingClientRect();
+        const style = getComputedStyle(field);
+        return {
+            x: bounds.left + bounds.width / 2,
+            y: bounds.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop) + 42,
+        };
+    });
+    await insertImage(front, "drop", "#287b55", "Dropped image", point);
+    await expect(front).toHaveValue(`Keep this\nDrop here<img src="image&amp; ' sample.png">\nAnd keep this`);
 });
 
 test("records audio into a field and reliably stores its playable bytes", async ({ page }) => {

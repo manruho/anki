@@ -165,10 +165,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 surround(`{{c${Math.max(0, ...numbers) + 1}::`, "}}");
             })));
             const canEdit = () => !controls.disabled && !input.readOnly && input.isConnected;
-            function attach(files: File[]) {
+            function attach(files: File[], offset?: number) {
                 if (!files.length || !input.isConnected || input.readOnly) return;
-                let start = input.selectionStart;
-                let end = input.selectionEnd;
+                let start = offset ?? input.selectionStart;
+                let end = offset ?? input.selectionEnd;
                 void run(async () => {
                     for (const file of files) {
                         const markup = await storeAttachment(file);
