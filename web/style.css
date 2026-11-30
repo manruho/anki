@@ -50,7 +50,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, h1:focus-visible { 
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 760; color: var(--ink); text-decoration: none; }
 .brand-mark, .empty-mark { display: grid; place-items: center; border-radius: 11px; font-size: 21px; background: #2d55d9; color: #fff; width: 34px; height: 34px; }
-.shell-nav { display: flex; gap: .4rem; }
+.shell-nav { display: flex; flex-wrap: wrap; gap: .4rem; }
 .shell-nav a { padding: .4rem .7rem; border-radius: .5rem; text-decoration: none; }
 .shell-nav a:hover, .shell-nav [aria-current="page"] { background: var(--blue-soft); color: var(--accent); }
 .theme-control { color: var(--muted); font-size: .85rem; }
@@ -95,6 +95,31 @@ aside { padding: 19px 16px; }
 #error, .error { padding: 11px 14px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #screen-title, #screen-status, #screen-error { margin: .8rem 1rem; }
 #screen-status:empty { margin: 0; }
+.web-settings {
+    display: grid;
+    justify-items: start;
+    gap: .75rem;
+    max-width: 44rem;
+    margin: 1rem;
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+}
+.web-settings fieldset { display: grid; justify-items: start; gap: .7rem; width: 100%; }
+.web-settings legend { font-size: 1rem; font-weight: 700; }
+.web-settings input, .web-settings select, .web-settings button {
+    background: var(--control);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    padding: .35rem .55rem;
+}
+.web-settings input[type="checkbox"] { accent-color: var(--accent); }
+.web-settings input[type="number"] { width: 5rem; }
+.web-settings label input, .web-settings label select { margin-inline: .3rem; }
+.web-settings p { margin: 0; }
+.web-settings p:empty { display: none; }
 #shell-dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; max-width: min(32rem, calc(100% - 2rem)); }
 #shell-dialog::backdrop { background: #10182899; }
 #shell-dialog h2 { font-size: 1.25rem; }

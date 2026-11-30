@@ -30,17 +30,16 @@ interface CoreModule {
 }
 
 type Request = { id: number } & (
-    | { action: "init"; languages: string[] }
+    | { action: "init"; languages: string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
 );
 
-const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
-const collectionPath = root + "/collection.anki2";
-const mediaFolderPath = root + "/collection.media";
-const mediaDbPath = root + "/collection.media.db";
+let collectionPath: string;
+let mediaFolderPath: string;
+let mediaDbPath: string;
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
@@ -111,8 +110,13 @@ async function save(module: CoreModule): Promise<void> {
     }
 }
 
-async function open(languages: string[]): Promise<void> {
+async function open(languages: string[], profileId: string): Promise<void> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
+    const defaultRoot = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
+    const root = profileId ? `${defaultRoot}-profile-${profileId}` : defaultRoot;
+    collectionPath = root + "/collection.anki2";
+    mediaFolderPath = root + "/collection.media";
+    mediaDbPath = root + "/collection.media.db";
     await new Promise<void>((resolve, reject) => {
         void navigator.locks.request(root, { ifAvailable: true }, async (lock) => {
             if (!lock) {
@@ -152,7 +156,7 @@ async function open(languages: string[]): Promise<void> {
 
 async function dispatch(request: Request): Promise<Uint8Array | null | undefined> {
     if (request.action === "init") {
-        if (!core) await open(request.languages);
+        if (!core) await open(request.languages, request.profileId);
         return;
     }
     const module = core;

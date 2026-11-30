@@ -1,0 +1,90 @@
+import { expect, test, type Page } from "@playwright/test";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+
+async function screenshot(page: Page, name: string) {
+    if (process.env.ANKI_SETTINGS_SCREENSHOTS) {
+        await page.screenshot({ path: join(process.env.ANKI_SETTINGS_SCREENSHOTS, name), fullPage: true });
+    }
+}
+
+test("persists scheduling and reviewer preferences and applies them to study", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    const form = page.getByRole("form", { name: "Preferences", exact: true });
+    const rollover = form.getByRole("spinbutton", { name: /Next day starts at/ });
+    const learnAhead = form.getByRole("spinbutton", { name: /Learn ahead limit/ });
+    const counts = form.getByRole("checkbox", { name: "Show remaining card count" });
+    const intervals = form.getByRole("checkbox", { name: "Show next review time above answer buttons" });
+    await rollover.fill("9");
+    await learnAhead.fill("17");
+    await counts.uncheck();
+    await intervals.uncheck();
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByRole("status")).toHaveText("Preferences saved.");
+    await page.reload();
+    await expect(rollover).toHaveValue("9");
+    await expect(learnAhead).toHaveValue("17");
+    await expect(counts).not.toBeChecked();
+    await expect(intervals).not.toBeChecked();
+    await screenshot(page, "preferences.png");
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect(page.getByRole("button", { name: "Good" })).toBeVisible();
+    await expect(page.locator("#counts")).toBeHidden();
+    await expect(page.locator("#ratings small")).toHaveCount(0);
+});
+
+test("loads the selected Fluent locale across reloads and applies RTL", async ({ page }) => {
+    await page.goto("./#preferences");
+    const language = page.locator("#screen-content form").first();
+    await language.getByRole("combobox").selectOption("ar");
+    await language.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", /^ar/);
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.locator("#screen-title")).toHaveText(/\p{Script=Arabic}/u);
+    await expect(language.getByRole("combobox")).toHaveValue("ar");
+    await screenshot(page, "preferences-rtl.png");
+
+    await language.getByRole("combobox").selectOption("en");
+    await language.getByRole("button").click();
+    await expect(page.locator("html")).toHaveAttribute("lang", /^en/);
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+    await expect(page.locator("#screen-title")).toHaveText("Preferences");
+});
+
+test("keeps Default and named profiles isolated while both collections are open", async ({ page, context }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+
+    const other = await context.newPage();
+    await other.goto("./");
+    await expect(other.getByText(/collection is open in another tab/i)).toBeVisible({ timeout: 30_000 });
+    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await other.getByRole("textbox", { name: "Name:" }).fill("Language Study");
+    await other.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+
+    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    const profiles = other.getByRole("combobox", { name: "Profiles" });
+    await expect(profiles.locator("option:checked")).toHaveText("Language Study");
+    await screenshot(other, "profiles.png");
+    await page.close();
+    await profiles.selectOption({ label: "Default" });
+    await other.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(other.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await profiles.selectOption({ label: "Language Study" });
+    await other.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
+});

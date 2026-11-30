@@ -1,6 +1,6 @@
 import {
     answerCard, describeNextStates, extractAvTags, getCurrentDeck, getDeckNames,
-    getQueuedCards, renderExistingCard, setCurrentDeck,
+    getPreferences, getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
 import type { RenderedTemplateNode } from "@generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
@@ -26,6 +26,7 @@ const notice = byId("notice");
 const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
 const readOnly = { alertOnError: false, persist: false };
+let reviewingPreferences: Awaited<ReturnType<typeof getPreferences>>["reviewing"];
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
 const mimeTypes: Record<string, string> = {
@@ -179,7 +180,7 @@ async function refreshDecks(): Promise<void> {
 async function nextCard(): Promise<void> {
     showEmpty("Preparing the next card…", "Checking the Anki scheduler.");
     const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
-    byId("counts").hidden = false;
+    byId("counts").hidden = reviewingPreferences?.showRemainingDueCounts === false;
     byId("new-count").textContent = String(queued.newCount);
     byId("learn-count").textContent = String(queued.learningCount);
     byId("review-count").textContent = String(queued.reviewCount);
@@ -209,7 +210,8 @@ async function nextCard(): Promise<void> {
 reveal.onclick = () => void run(async () => {
     if (!card) return;
     const active = card;
-    const { vals } = await describeNextStates(active.states, readOnly);
+    const vals = reviewingPreferences?.showIntervalsOnButtons === false
+        ? [] : (await describeNextStates(active.states, readOnly)).vals;
     frame.srcdoc = active.answer;
     reveal.hidden = true;
     ratings.replaceChildren();
@@ -218,9 +220,11 @@ reveal.onclick = () => void run(async () => {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = label;
-        const interval = document.createElement("small");
-        interval.textContent = vals[rating] ?? "";
-        button.append(interval);
+        if (vals[rating]) {
+            const interval = document.createElement("small");
+            interval.textContent = vals[rating];
+            button.append(interval);
+        }
         button.onclick = () => void run(async () => {
             if (!pendingRating) {
                 await answerCard({
@@ -281,11 +285,17 @@ packageInput.onchange = () => {
 
 const opened = startShell();
 collectionChanges.addEventListener("change", (event) => {
-    if ((event as CustomEvent<CollectionChange>).detail === "deck-options") void run(nextCard);
+    const change = (event as CustomEvent<CollectionChange>).detail;
+    if (change === "deck-options") void run(nextCard);
+    if (change === "preferences") void run(async () => {
+        reviewingPreferences = (await getPreferences({}, readOnly)).reviewing;
+        await nextCard();
+    });
 });
 void run(async () => {
     try {
         await opened;
+        reviewingPreferences = (await getPreferences({}, readOnly)).reviewing;
         ready = true;
         await refreshDecks();
         await nextCard();

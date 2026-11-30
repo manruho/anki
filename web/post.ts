@@ -1,7 +1,7 @@
 import type { Message } from "@bufbuild/protobuf";
 
 type WorkerAction =
-    | { action: "init"; languages: readonly string[] }
+    | { action: "init"; languages: readonly string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
@@ -46,7 +46,7 @@ export interface PostProtoOptions {
 
 const readOnlyMethods = new Set([
     "cardStats", "computeFsrsParams", "computeOptimalRetention", "evaluateParamsLegacy",
-    "getDeckConfigsForUpdate", "getGraphPreferences", "getIgnoredBeforeCount", "getRetentionWorkload",
+    "getDeckConfigsForUpdate", "getGraphPreferences", "getIgnoredBeforeCount", "getPreferences", "getRetentionWorkload",
     "graphs", "i18nResources", "searchCards", "simulateFsrsReview", "simulateFsrsWorkload",
 ]);
 
@@ -69,8 +69,8 @@ export async function postProto<T>(
     }
 }
 
-export async function openCollection(): Promise<void> {
-    await send({ action: "init", languages: navigator.languages });
+export async function openCollection(languages: readonly string[], profileId: string): Promise<void> {
+    await send({ action: "init", languages, profileId });
 }
 
 export async function saveCollection(): Promise<void> {

@@ -1,16 +1,17 @@
-import { cardStats, searchCards } from "@generated/backend";
+import { cardStats, getPreferences, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, statisticsTitle,
+    deckConfigTitle, firstLanguage, preferencesPreferences, profilesProfiles, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
+import { readProfiles, selectedLocale } from "./browser-settings";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "card-info" | "deck-options"; id: bigint };
-export type CollectionChange = "current-deck" | "import" | "review" | "deck-options";
+export type Route = { page: "study" | "stats" | "preferences" | "profiles" } | { page: "card-info" | "deck-options"; id: bigint };
+export type CollectionChange = "current-deck" | "import" | "review" | "deck-options" | "preferences";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -21,6 +22,8 @@ export function routeHref(route: Route): string {
     switch (route.page) {
         case "study": return "#study";
         case "stats": return "#stats";
+        case "preferences": return "#preferences";
+        case "profiles": return "#profiles";
         case "card-info": return `#card-info/${route.id}`;
         case "deck-options": return `#deck-options/${route.id}`;
     }
@@ -29,6 +32,8 @@ export function routeHref(route: Route): string {
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#preferences") return { page: "preferences" };
+    if (location.hash === "#profiles") return { page: "profiles" };
     const match = /^#(card-info|deck-options)\/(-?\d+)$/.exec(location.hash);
     if (match) {
         const page = match[1] === "card-info" ? "card-info" : "deck-options";
@@ -46,6 +51,8 @@ const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
+const preferencesLink = document.querySelector<HTMLAnchorElement>("#preferences-link")!;
+const profilesLink = document.querySelector<HTMLAnchorElement>("#profiles-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const dialog = document.querySelector<HTMLDialogElement>("#shell-dialog")!;
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
@@ -59,6 +66,7 @@ let renderedHash = "";
 let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
 let closeDeckOptionsModals: (() => Promise<void>) | undefined;
+const profileId = readProfiles().activeId;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -150,6 +158,8 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
     setCurrent(statsLink, route?.page === "stats");
+    setCurrent(preferencesLink, route?.page === "preferences");
+    setCurrent(profilesLink, route?.page === "profiles");
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
@@ -157,7 +167,8 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
         return;
     }
     screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
-        : route?.page === "deck-options" ? "Deck options" : "Page not found";
+        : route?.page === "deck-options" ? "Deck options" : route?.page === "preferences" ? "Preferences"
+        : route?.page === "profiles" ? "Profiles" : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route || route.page === "study") {
         showScreenError("Select Study or Statistics to continue.");
@@ -166,8 +177,29 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     workspace.setAttribute("aria-busy", "true");
     screenStatus.textContent = "Loading…";
     try {
+        if (route.page === "profiles") {
+            const [{ default: component }, translated] = await Promise.all([
+                import("./Profiles.svelte"), collection.then(() => true, () => false),
+            ]);
+            if (request !== navigation) return;
+            screenTitle.textContent = translated ? profilesProfiles() : "Profiles";
+            screen = mount(component, { target: screenContent, props: { activeId: profileId, translated } });
+            return;
+        }
         await collection;
         if (request !== navigation) return;
+        if (route.page === "preferences") {
+            const [{ default: component }, preferences] = await Promise.all([
+                import("./Preferences.svelte"), getPreferences({}, readOnly),
+            ]);
+            if (request !== navigation) return;
+            screenTitle.textContent = preferencesPreferences();
+            screen = mount(component, {
+                target: screenContent,
+                props: { preferences, onSaved: () => collectionDidChange("preferences") },
+            });
+            return;
+        }
         if (route.page === "deck-options") {
             const { loadDeckOptions, trackDeckOptionsModals } = await import("./deck-options");
             const options = await loadDeckOptions(route.id, {
@@ -256,11 +288,14 @@ export function startShell(): Promise<void> {
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
-    collection = openCollection();
+    const locale = selectedLocale();
+    collection = openCollection(locale ? [locale] : navigator.languages, profileId);
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
         statsLink.textContent = statisticsTitle();
+        preferencesLink.textContent = preferencesPreferences();
+        profilesLink.textContent = profilesProfiles();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();
     });
