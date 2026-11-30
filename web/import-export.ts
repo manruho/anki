@@ -2,6 +2,7 @@ import {
     exportAnkiPackage,
     exportCardCsv,
     exportNoteCsv,
+    getAllConfig,
     getCsvMetadata,
     getDeckNames,
     getFieldNames,
@@ -319,9 +320,13 @@ export function initImportExportUI(host: ImportExportHost): {
     }
 
     async function renderApkgImport(file: File, container: HTMLElement): Promise<void> {
-        const presets = await getImportAnkiPackagePresets({}, readOnly);
+        const [presets, { json }] = await Promise.all([
+            getImportAnkiPackagePresets({}, readOnly),
+            getAllConfig({}, readOnly),
+        ]);
+        const config = JSON.parse(new TextDecoder().decode(json));
         const options = new ImportAnkiPackageOptions({
-            withScheduling: true,
+            withScheduling: "withScheduling" in config ? presets.withScheduling : true,
             withDeckConfigs: presets.withDeckConfigs,
             mergeNotetypes: presets.mergeNotetypes,
             updateNotes: presets.updateNotes,

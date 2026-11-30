@@ -157,6 +157,23 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await context.close();
 });
 
+test("remembers an APKG scheduling opt-out when selecting another package after reload", async ({ page }) => {
+    await waitForReady(page);
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(sampleApkg);
+    const scheduling = page.locator("#apkg-with-scheduling");
+    await expect(scheduling).toBeChecked();
+    await scheduling.uncheck();
+    await page.click("#apkg-import-submit");
+    await expect(page.locator("#import-result .import-log")).toBeVisible();
+    await page.click("#tools-dialog-close");
+    await page.reload();
+    await page.click("#open-import");
+    await page.locator("#import-file-input").setInputFiles(cardContentApkg);
+    await expect(scheduling).toBeVisible();
+    await expect(scheduling).not.toBeChecked();
+});
+
 test("imports CSV with preview, field mapping, tags, and duplicate updates, then exports Notes and Cards TSV", async ({ browser }) => {
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
