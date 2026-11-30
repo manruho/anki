@@ -18,7 +18,7 @@ interface CollectionSentinel {
 }
 
 export interface PwaController {
-    recordCollectionState(deckCount: number): void;
+    recordCollectionState(deckCount: number, source: "open" | "save"): void;
     notifyQuotaError(): void;
     notifyBootFailure(): void;
     openStorageDialog(): void;
@@ -496,12 +496,11 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     void refreshStorageUi();
 
     return {
-        recordCollectionState(deckCount: number): void {
-            const previous = readSentinel();
-            if (deckCount > 0) {
+        recordCollectionState(deckCount: number, source: "open" | "save"): void {
+            if (deckCount > 0 || source === "save") {
                 if (evictionBanner) evictionBanner.hidden = true;
-                writeSentinel({ hadDecks: true, deckCount, updatedAt: Date.now() });
-            } else if (previous?.hadDecks && evictionBanner) {
+                writeSentinel(deckCount > 0 ? { hadDecks: true, deckCount, updatedAt: Date.now() } : null);
+            } else if (evictionBanner && readSentinel()?.hadDecks) {
                 evictionBanner.hidden = false;
                 announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
             }

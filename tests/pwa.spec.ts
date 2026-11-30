@@ -240,6 +240,27 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await expect(evictionBanner).toBeHidden();
 });
 
+test("does not report storage eviction after deleting the last deck", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    const evictionBanner = page.locator("#eviction-banner");
+    await expect(evictionBanner).toBeHidden();
+
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Delete deck" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete deck" }).click();
+    await expect(page.getByText("Deck deleted")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible();
+    await expect(evictionBanner).toBeHidden();
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible();
+    await expect(evictionBanner).toBeHidden();
+});
+
 test("supports keyboard shortcuts and accessibility landmarks", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });

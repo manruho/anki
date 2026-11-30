@@ -132,9 +132,9 @@ async function updateUndo(): Promise<void> {
     undoButton.textContent = status.undo ? `Undo · ${status.undo}` : "Undo";
 }
 
-async function refresh(): Promise<void> {
+async function refresh(source: "open" | "save" = "save"): Promise<void> {
     current = await getCurrentDeck({}, readOnly);
-    pwa.recordCollectionState(await deckHome.refresh(current.id));
+    pwa.recordCollectionState(await deckHome.refresh(current.id), source);
     await updateUndo();
 }
 
@@ -247,7 +247,7 @@ document.addEventListener("keydown", (event) => {
 void run(async () => {
     try {
         await openCollection();
-        await refresh();
+        await refresh("open");
         ready = true;
         byId("deck-controls").hidden = false;
         showHome();
