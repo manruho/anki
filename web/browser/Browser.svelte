@@ -442,7 +442,7 @@
 </div>
 
 {#if operation}
-    <ActionDialog {operation} ids={[...selected]} {notesMode} decks={filters.movableDecks} {search}
+    <ActionDialog {operation} ids={[...selected]} total={ids.length} {notesMode} decks={filters.movableDecks} {search}
         close={() => { operation = undefined; }} {changed} {showGroup} />
 {/if}
 

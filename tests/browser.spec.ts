@@ -92,7 +92,7 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("japan");
     await expect(replace.getByRole("checkbox", { name: "Ignore case" })).toBeChecked();
     await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("$10");
-    await replace.getByRole("button", { name: "Apply" }).click();
+    await replace.getByRole("button", { name: "OK", exact: true }).click();
     await expect(results.getByRole("button", { name: "What is the capital of $10?" })).toBeVisible();
     await page.getByText("Columns", { exact: true }).click();
     await page.getByRole("checkbox", { name: "Tags", exact: true }).check();
@@ -122,27 +122,27 @@ test("applies bulk changes to a keyboard range and persists them across reload",
     const flag = await openDialog(page, "Actions", "Set Flag");
     await flag.getByLabel("Flag").selectOption({ label: "Red" });
     await page.screenshot({ path: testInfo.outputPath("browse-bulk.png") });
-    await flag.getByRole("button", { name: "Apply" }).click();
+    await flag.getByRole("button", { name: "OK", exact: true }).click();
     await expect(results.getByText("Set Flag completed.")).toBeVisible();
 
     const tags = await openDialog(page, "Actions", "Add Tags...");
-    await tags.getByRole("textbox", { name: "Tags" }).fill("browser_test");
-    await tags.getByRole("button", { name: "Apply" }).click();
+    await tags.getByRole("textbox", { name: "Enter tags to add:" }).fill("browser_test");
+    await tags.getByRole("button", { name: "OK", exact: true }).click();
     await expect(results.getByText("Add Tags... completed.")).toBeVisible();
     const suspend = await openDialog(page, "Actions", "Suspend Card");
-    await suspend.getByRole("button", { name: "Apply" }).click();
+    await suspend.getByRole("button", { name: "OK", exact: true }).click();
     await expect(results.getByText("Suspend Card completed.")).toBeVisible();
 
     await page.reload();
     await search(page, "is:suspended flag:1 tag:browser_test");
     await expect(results.locator("tbody tr")).toHaveCount(2);
     const database = await openDialog(page, "Tools", "Check Database");
-    await database.getByRole("button", { name: "Run check" }).click();
+    await database.getByRole("button", { name: "Check Database", exact: true }).click();
     await expect(database.getByText("Database rebuilt and optimized.")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("browse-database.png") });
     await database.getByRole("button", { name: "Close" }).click();
     const mediaReport = await openDialog(page, "Tools", "Check Media");
-    await mediaReport.getByRole("button", { name: "Run check" }).click();
+    await mediaReport.getByRole("button", { name: "Check Media", exact: true }).click();
     await expect(mediaReport.locator(".report")).toContainText(/missing|unused/i);
     await mediaReport.getByRole("button", { name: "Close" }).click();
     const empty = await openDialog(page, "Tools", "Empty Cards");
@@ -183,7 +183,7 @@ test("retries only persistence when a bulk edit has already run", async ({ page,
     const replace = await openDialog(page, "Actions", "Find and Replace");
     await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("Japan");
     await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("Japan!");
-    await replace.getByRole("button", { name: "Apply" }).click();
+    await replace.getByRole("button", { name: "OK", exact: true }).click();
     await expect(replace.getByRole("alert")).toContainText("Could not save the collection");
     await replace.getByRole("button", { name: "Retry save" }).click();
     await expect(results.getByText("Changes saved.")).toBeVisible();
@@ -209,7 +209,7 @@ test("repositions only when the selection contains new cards", async ({ page }) 
     await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
     const noNew = await openDialog(page, "Actions", "Reposition");
     await noNew.getByRole("checkbox", { name: "Shift position of existing cards" }).check();
-    await noNew.getByRole("button", { name: "Apply" }).click();
+    await noNew.getByRole("button", { name: "OK", exact: true }).click();
     await expect(noNew.getByRole("alert")).toHaveText("No new cards selected. No positions were changed.");
     await noNew.getByRole("button", { name: "Cancel" }).click();
     await expect(due).toHaveText(originalPosition);
@@ -217,7 +217,7 @@ test("repositions only when the selection contains new cards", async ({ page }) 
     await newCard.getByRole("button", { name: "Card content test" }).click();
     const reposition = await openDialog(page, "Actions", "Reposition");
     await reposition.getByRole("spinbutton", { name: "Start position" }).fill("25");
-    await reposition.getByRole("button", { name: "Apply" }).click();
+    await reposition.getByRole("button", { name: "OK", exact: true }).click();
     await expect(due).toContainText(/New.*25/);
 });
 
@@ -239,6 +239,7 @@ test.describe("German Browse", () => {
         await page.goto("./#browse");
         await expect(page.getByRole("link", { name: "Kartenverwaltung", exact: true })).toHaveAttribute("aria-current", "page");
         await expect(page.getByRole("heading", { name: "Kartenverwaltung", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Seitenleiste", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Lernen", exact: true })).toBeVisible();
         await page.getByText("Extras", { exact: true }).click();
         await expect(page.getByRole("button", { name: "Datenbank überprüfen", exact: true })).toBeVisible();
@@ -247,7 +248,26 @@ test.describe("German Browse", () => {
     test("describes the due-date input with localized examples", async ({ page }) => {
         await selectSampleCardInBrowse(page);
         const dialog = await openDialog(page, "Actions", "Fälligkeitsdatum setzen");
-        await expect(dialog.getByRole("textbox")).toHaveAccessibleDescription(/Heute fällig\..*Zufälliger Wert zwischen 3 und 7/);
+        await expect(dialog.getByText(/Kartenverwaltung \(.*Karten ausgewählt\)/)).toBeVisible();
+        await expect(dialog.getByRole("textbox", { name: "In wie vielen Tagen soll die Karte fällig werden?" }))
+            .toHaveAccessibleDescription(/Heute fällig\..*Zufälliger Wert zwischen 3 und 7/);
+        await expect(dialog.getByRole("button", { name: "OK", exact: true })).toBeVisible();
+    });
+
+    test("uses the card count for due dates in notes mode", async ({ page }) => {
+        await selectSampleCardInBrowse(page);
+        await page.getByRole("button", { name: "Notizen", exact: true }).click();
+        const card = page.getByRole("button", { name: "What is the capital of Japan?", exact: true });
+        await card.click();
+        const dialog = await openDialog(page, "Actions", "Fälligkeitsdatum setzen");
+        await expect(dialog.getByText(/Kartenverwaltung \(.*Notizen ausgewählt\)/)).toBeVisible();
+        await dialog.getByRole("textbox", { name: "In wie vielen Tagen soll die Karte fällig werden?" }).fill("3");
+        await dialog.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        const searchbox = page.getByRole("searchbox");
+        await searchbox.fill("is:review prop:due=3");
+        await searchbox.press("Enter");
+        await expect(card).toBeVisible();
     });
 });
 
@@ -268,7 +288,7 @@ test.describe("Finnish Browse", () => {
             const days = dialog.getByRole("textbox");
             await expect(days).toHaveAccessibleDescription(/3–7 = valitaan satunnaisesti/);
             await days.fill(range);
-            await dialog.getByRole("button", { name: "Apply" }).click();
+            await dialog.getByRole("button", { name: "OK", exact: true }).click();
             await expect(dialog).toBeHidden();
             await expect(card).toHaveCount(0);
 
