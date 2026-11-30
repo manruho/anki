@@ -2,7 +2,7 @@ import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from 
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { createDeckHome } from "./deck-home";
-import { initPwa, type CollectionStateSource } from "./pwa";
+import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
 import { action, byId, readOnly, type Commit } from "./study-ui";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
@@ -132,14 +132,14 @@ async function updateUndo(): Promise<void> {
     undoButton.textContent = status.undo ? `Undo · ${status.undo}` : "Undo";
 }
 
-async function refresh(source: CollectionStateSource = "refresh"): Promise<void> {
+async function refresh(): Promise<void> {
     current = await getCurrentDeck({}, readOnly);
-    pwa.recordCollectionState(await deckHome.refresh(current.id), source);
+    await deckHome.refresh(current.id);
     await updateUndo();
 }
 
-async function changed(notice: string, target?: "home" | "overview", source?: "delete" | "import"): Promise<void> {
-    await refresh(source);
+async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
+    await refresh();
     if ((target ?? view) === "overview") showOverview();
     else if ((target ?? view) === "home") showHome();
     byId("notice").textContent = notice;
@@ -230,7 +230,8 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         await importPackage(file);
-        await changed(`Imported ${file.name}`, "home", "import");
+        pwa.acknowledgeCollection();
+        await changed(`Imported ${file.name}`, "home");
     });
 };
 
@@ -246,8 +247,8 @@ document.addEventListener("keydown", (event) => {
 
 void run(async () => {
     try {
-        await openCollection();
-        await refresh("open");
+        pwa.collectionOpened(await openCollection());
+        await refresh();
         ready = true;
         byId("deck-controls").hidden = false;
         showHome();

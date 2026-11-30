@@ -7,13 +7,21 @@ type WorkerAction =
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string };
 
-type WorkerResult = Uint8Array | null | undefined;
+export interface CollectionStorageIdentity {
+    id: string;
+    hadCollection: boolean;
+}
+
+type BinaryResult = Uint8Array | null | undefined;
+type WorkerResult = BinaryResult | CollectionStorageIdentity;
 type Reply = { id: number; data?: WorkerResult; error?: string };
 const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
 
+function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
+function send(input: Exclude<WorkerAction, { action: "init" }>, transfer?: Transferable[]): Promise<BinaryResult>;
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
@@ -55,8 +63,8 @@ export async function postProto<T>(
     return outputType.fromBinary(output!);
 }
 
-export async function openCollection(): Promise<void> {
-    await send({ action: "init", languages: navigator.languages });
+export function openCollection(): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages: navigator.languages });
 }
 
 export async function saveCollection(): Promise<void> {

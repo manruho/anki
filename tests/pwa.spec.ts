@@ -7,6 +7,27 @@ import { fileURLToPath } from "node:url";
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 const distDir = fileURLToPath(new URL("../dist", import.meta.url));
 
+async function removePersistedFile(page: import("@playwright/test").Page, filename: string): Promise<void> {
+    await page.evaluate((name) => new Promise<void>((resolve, reject) => {
+        const root = "/anki-" + encodeURIComponent(new URL(".", location.href).pathname);
+        const request = indexedDB.open(root);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            const db = request.result;
+            const transaction = db.transaction("FILE_DATA", "readwrite");
+            const store = transaction.objectStore("FILE_DATA");
+            const path = `${root}/${name}`;
+            const existing = store.getKey(path);
+            existing.onsuccess = () => {
+                if (existing.result === undefined) transaction.abort();
+                else store.delete(path);
+            };
+            transaction.oncomplete = () => { db.close(); resolve(); };
+            transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error(`Missing ${name}`)); };
+        };
+    }), filename);
+}
+
 const contentTypes: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
@@ -220,23 +241,21 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await expect(page.locator("#quota-summary")).toContainText("used");
     await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
-    // Simulate a previous session that had decks, while IndexedDB is now empty (evicted).
-    await page.evaluate(() => {
-        const scope = new URL(".", window.location.href).pathname;
-        localStorage.setItem(`anki:collection-meta:${scope}`, JSON.stringify({
-            hadDecks: true,
-            deckCount: 1,
-            updatedAt: Date.now() - 60_000,
-        }));
-    });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await removePersistedFile(page, ".collection-id");
 
     await page.reload();
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     const evictionBanner = page.locator("#eviction-banner");
     await expect(evictionBanner).toBeVisible();
     await expect(evictionBanner).toContainText("cleared local collection storage");
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
 
     await evictionBanner.getByRole("button", { name: "Dismiss" }).click();
+    await expect(evictionBanner).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await expect(evictionBanner).toBeHidden();
 });
 
@@ -244,12 +263,9 @@ test("preserves the eviction warning when selecting the empty Default deck", asy
     await page.goto("./");
     const importButton = page.getByRole("button", { name: "Import .apkg" });
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
-    await page.evaluate(() => {
-        const scope = new URL(".", window.location.href).pathname;
-        localStorage.setItem(`anki:collection-meta:${scope}`, JSON.stringify({
-            hadDecks: true, deckCount: 1, updatedAt: Date.now(),
-        }));
-    });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await removePersistedFile(page, "collection.anki2");
 
     await page.reload();
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
@@ -287,6 +303,25 @@ test("does not report storage eviction after deleting the last deck", async ({ p
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible();
     await expect(evictionBanner).toBeHidden();
+});
+
+test("does not report storage eviction after creating and undoing the first deck", async ({ page }) => {
+    await page.goto("./");
+    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Create deck", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deck name").fill("Temporary deck");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    const deck = page.getByRole("button", { name: "Temporary deck" });
+    await expect(deck).toBeVisible();
+    await page.getByRole("button", { name: /^Undo/ }).click();
+    await expect(deck).toHaveCount(0);
+
+    await page.reload();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible();
+    await expect(page.locator("#eviction-banner")).toBeHidden();
 });
 
 test("supports keyboard shortcuts and accessibility landmarks", async ({ page }) => {

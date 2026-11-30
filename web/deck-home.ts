@@ -9,7 +9,7 @@ import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 
 interface DeckHomeOptions extends StudyActions {
     select: (id: bigint) => Promise<void>;
-    changed: (notice: string, view?: "home" | "overview", source?: "delete") => Promise<void>;
+    changed: (notice: string, view?: "home" | "overview") => Promise<void>;
 }
 
 function field(label: string, control: HTMLElement): HTMLLabelElement {
@@ -67,10 +67,10 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         dialog.showModal();
     }
 
-    function finish<T>(write: () => Promise<T>, notice: string, view?: "home" | "overview", source?: "delete"): Promise<void> {
+    function finish<T>(write: () => Promise<T>, notice: string, view?: "home" | "overview"): Promise<void> {
         return commit(write, async () => {
             dialog.close();
-            await changed(notice, view, source);
+            await changed(notice, view);
         }, ok);
     }
 
@@ -118,7 +118,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             element("p", deck.kind.case === "filtered"
                 ? `Delete “${deck.name}” and return its cards to their original decks?`
                 : `Delete “${deck.name}”, its subdecks, and their cards?`),
-        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), "Deck deleted", "home", "delete"));
+        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), "Deck deleted", "home"));
     }
 
     async function filtered(id = 0n): Promise<void> {
@@ -291,7 +291,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         return item;
     }
 
-    async function refresh(current: bigint): Promise<number> {
+    async function refresh(current: bigint): Promise<void> {
         const root = await deckTree({ now: BigInt(Math.floor(Date.now() / 1000)) }, readOnly);
         nodes.clear();
         function record(node: DeckTreeNode, parent: bigint, prefix = ""): void {
@@ -302,7 +302,6 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         for (const node of root.children) record(node, 0n);
         byId("deck-count").textContent = String(nodes.size);
         tree.replaceChildren(...root.children.map((node) => renderNode(node, current)));
-        return nodes.size - (nodes.get(1n)?.node.totalInDeck === 0 ? 1 : 0);
     }
 
     byId("new-deck").onclick = () => { if (!blocked()) create(); };
