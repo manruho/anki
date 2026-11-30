@@ -24,6 +24,7 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
 
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
@@ -40,6 +41,7 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
 
     await page.reload();
+    await page.getByRole("button", { name: "Sample · Geography" }).click({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toHaveAttribute("aria-current", "true");
@@ -53,6 +55,7 @@ test("keeps review cards as reviews when importing a package through the UI", as
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page).toHaveURL(/#overview\/\d+$/);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#new-count")).toHaveText("0");
@@ -73,6 +76,7 @@ test("neutralizes navigation without breaking local SVG references", async ({ pa
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await page.getByRole("button", { name: "Card content test" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
 
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.locator("area")).toHaveAttribute("alt", "Map link");
@@ -116,6 +120,7 @@ test("keeps imports atomic and retries review saves without re-answering after q
 
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     const easy = page.getByRole("button", { name: /^Easy/ });
     await easy.click();
@@ -125,6 +130,7 @@ test("keeps imports atomic and retries review saves without re-answering after q
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
     await page.reload();
+    await page.getByRole("button", { name: "Sample · Geography" }).click({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 });
 
@@ -133,6 +139,7 @@ test("loads both literal and percent-encoded references to the same media file",
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await page.getByRole("button", { name: "Card content test" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
 
     const card = page.frameLocator('iframe[title="Study card"]');
     for (const name of ["Test image", "Literal percent image"]) {

@@ -11,6 +11,7 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Card Info", exact: true })).toBeFocused();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
@@ -48,6 +49,7 @@ test("keeps Statistics chart labels readable in dark mode", async ({ page }, tes
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
@@ -99,6 +101,7 @@ test("removes the Statistics tooltip when going back and recreates it on return"
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
@@ -124,6 +127,7 @@ test("applies a chart category to every branch of a Statistics search", async ({
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
@@ -148,6 +152,7 @@ test("supports study shortcuts without dispatching them from shell controls", as
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
     await page.getByRole("heading", { name: "Sample · Geography" }).focus();
     await page.keyboard.press("Space");
@@ -158,6 +163,7 @@ test("supports study shortcuts without dispatching them from shell controls", as
     await page.getByRole("heading", { name: "Sample · Geography" }).focus();
     await page.keyboard.press("4");
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await expect(page).toHaveURL(/#congrats\/\d+$/);
 });
 
 test("supports study shortcuts while the card frame is focused", async ({ page }) => {
@@ -165,6 +171,7 @@ test("supports study shortcuts while the card frame is focused", async ({ page }
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('iframe[title="Study card"]');
     await card.getByText("What is the capital of Japan?").click();
     await page.keyboard.press("Space");

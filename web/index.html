@@ -17,7 +17,7 @@
 <body>
   <a class="skip-link" href="#study-section">Skip to study card</a>
   <header class="top">
-    <a class="brand" href="#study"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <a id="home" class="brand" href="#deck-home"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
     <nav class="shell-nav" aria-label="Collection">
       <a id="study-link" href="#study" aria-current="page">Study</a>
       <a id="io-link" href="#image-occlusion">Image Occlusion</a>
@@ -66,7 +66,12 @@
     <div id="error" role="alert" hidden></div>
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
-      <div id="decks"></div>
+      <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
+      <ul id="decks" aria-label="Deck tree"></ul>
+      <div id="deck-controls" class="deck-controls" hidden>
+        <button id="new-deck" class="outlined" type="button">Create deck</button>
+        <button id="new-filtered" class="outlined" type="button">Create filtered deck</button>
+      </div>
       <div class="import-area">
         <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
         <input id="package" type="file" accept=".apkg" hidden>
@@ -76,31 +81,54 @@
     </aside>
     <section id="study-section" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
       <header class="study-heading">
-        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
+        <div><div id="phase" class="eyebrow">DECK HOME</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
         <a id="deck-options" hidden>Deck options</a>
       </header>
-      <div class="card">
+      <button id="retry-save" class="outlined" type="button" hidden>Retry saving</button>
+      <div id="summary" class="card">
         <div id="empty" role="status">
           <div class="empty-mark" aria-hidden="true">✧</div>
           <h2 id="empty-title">Opening your collection…</h2>
           <p id="empty-body">Starting the Anki engine in your browser.</p>
         </div>
-        <iframe id="card-content" title="Study card" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
       </div>
-      <div class="study-actions">
-        <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
-        <div id="ratings" hidden></div>
-        <a id="edit-io" hidden>Edit occlusions</a>
-        <a id="card-info" hidden>Card info</a>
-        <a id="edit-note" href="#add-note" hidden>Edit note</a>
+      <div id="deck-actions" class="toolbar"></div>
+      <div id="reviewer" hidden>
+        <div class="card">
+          <iframe id="card-content" title="Study card" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+        </div>
+        <div class="study-actions">
+          <label id="typed-label" for="typed-answer" hidden>Type your answer
+            <input id="typed-answer" type="text" autocomplete="off" spellcheck="false">
+          </label>
+          <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter">Show answer <kbd aria-hidden="true">Space</kbd></button>
+          <div id="ratings" tabindex="-1" hidden></div>
+          <a id="card-info" hidden>Card info</a>
+          <a id="edit-note" href="#add-note" hidden>Edit note</a>
+          <a id="edit-io" hidden>Edit occlusions</a>
+        </div>
+        <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
+        <p id="review-shortcuts" class="shortcut-help"></p>
       </div>
+      <button id="undo" class="outlined undo" type="button" hidden>Undo</button>
       <p id="notice" role="status" aria-live="polite"></p>
     </section>
     <section id="editor-panel" class="study editing" aria-label="Collection editor" tabindex="-1" hidden></section>
   </main>
+  <dialog id="deck-dialog" aria-labelledby="deck-dialog-title">
+    <form id="deck-form">
+      <h2 id="deck-dialog-title"></h2>
+      <div id="dialog-fields"></div>
+      <p id="dialog-error" role="alert" hidden></p>
+      <div class="toolbar">
+        <button id="dialog-cancel" class="outlined" type="button">Cancel</button>
+        <button id="dialog-ok" class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
   <main id="workspace" aria-labelledby="screen-title" hidden>
     <h1 id="screen-title" tabindex="-1"></h1>
     <p id="screen-status" role="status"></p>
@@ -160,6 +188,11 @@
         <div><dt><kbd>2</kbd></dt><dd>Rate Hard</dd></div>
         <div><dt><kbd>3</kbd></dt><dd>Rate Good</dd></div>
         <div><dt><kbd>4</kbd></dt><dd>Rate Easy</dd></div>
+        <div><dt><kbd>Z</kbd> / <kbd>Ctrl+Z</kbd></dt><dd>Undo</dd></div>
+        <div><dt><kbd>-</kbd> / <kbd>=</kbd></dt><dd>Bury card / note</dd></div>
+        <div><dt><kbd>@</kbd> / <kbd>!</kbd></dt><dd>Suspend card / note</dd></div>
+        <div><dt><kbd>Ctrl+1–7</kbd></dt><dd>Set or clear card flag</dd></div>
+        <div><dt><kbd>R</kbd></dt><dd>Replay audio</dd></div>
         <div><dt><kbd>?</kbd></dt><dd>Toggle this shortcuts help</dd></div>
         <div><dt><kbd>Esc</kbd></dt><dd>Close open dialog</dd></div>
       </dl>

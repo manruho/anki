@@ -44,6 +44,9 @@ git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
 if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
   git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
+if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-typeanswer-escape.patch" 2>/dev/null; then
+  git -C "$upstream" apply "$root/patches/anki-typeanswer-escape.patch"
+fi
 
 (
   cd "$upstream"
