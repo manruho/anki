@@ -105,6 +105,28 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
     await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeEnabled();
 });
 
+test("carries Add-note fields by position and restores fields hidden by a shorter type", async ({ page }) => {
+    await page.goto("./#add-note");
+    const type = page.getByRole("combobox", { name: "Note type", exact: true });
+    const front = page.getByLabel("Front", { exact: true });
+    const reverse = page.getByLabel("Add Reverse", { exact: true });
+    await type.selectOption({ label: "Basic (optional reversed card)" }, { timeout: 30_000 });
+    await front.fill("First field");
+    await page.getByLabel("Back", { exact: true }).fill("Second field");
+    await reverse.fill("Third field");
+    await page.getByLabel("Tags", { exact: true }).fill("draft");
+    await type.selectOption({ label: "Cloze" });
+    await expect(page.getByLabel("Text", { exact: true })).toHaveValue("First field");
+    const extra = page.getByLabel("Back Extra", { exact: true });
+    await expect(extra).toHaveValue("Second field");
+    await extra.fill("Updated second field");
+    await type.selectOption({ label: "Basic (optional reversed card)" });
+    await expect(front).toHaveValue("First field");
+    await expect(page.getByLabel("Back", { exact: true })).toHaveValue("Updated second field");
+    await expect(reverse).toHaveValue("Third field");
+    await expect(page.getByLabel("Tags", { exact: true })).toHaveValue("draft");
+});
+
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
     await page.goto("./#note-types");
     const manager = page.getByRole("combobox", { name: "Manage note type" });

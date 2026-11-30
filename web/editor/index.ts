@@ -66,10 +66,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     let editors: HTMLTextAreaElement[] = [];
     let pending: (() => void | Promise<void>) | undefined;
     let conversionOpen = false;
-    let hasCarriedFields = false;
+    let addFields: string[] = [];
     const submitLabel = submit.textContent;
     const watcher = watchCollection(error, controls,
-        () => !!pending || conversionOpen || hasCarriedFields || !note.equals(draft()),
+        () => !!pending || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
         deps.refresh);
     const run = async (action: () => Promise<void>, retry = false) => {
         controls.disabled = true;
@@ -110,14 +110,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         return copy;
     }
 
-    function renderFields() {
+    function renderFields(values = note.fields, tagValues = note.tags) {
         typeSelect.value = String(note.notetypeId);
-        tags.value = note.tags.join(" ");
+        tags.value = tagValues.join(" ");
         editors = type.fields.map((field, index) => {
             const input = element("textarea");
             input.rows = 3;
             input.dir = field.config?.rtl ? "rtl" : "auto";
-            input.value = note.fields[index] ?? "";
+            input.value = values[index] ?? "";
             return input;
         });
         fields.replaceChildren(...editors.map((input, index) => {
@@ -159,14 +159,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         try {
             if (!loadedNote) {
                 const previous = draft();
-                const names = type.fields.map((field) => field.name);
                 const replacement = await newNote({ ntid: next }, readOnly);
                 await loadType(next);
-                replacement.fields = type.fields.map((field) => previous.fields[names.indexOf(field.name)] ?? "");
-                replacement.tags = previous.tags;
-                hasCarriedFields = replacement.fields.some(Boolean) || previous.tags.join(" ") !== note.tags.join(" ");
+                addFields.splice(0, previous.fields.length, ...previous.fields);
+                replacement.tags = note.tags;
                 note = replacement;
-                renderFields();
+                renderFields(addFields, previous.tags);
                 return;
             }
             if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) {
@@ -229,7 +227,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 idInput.value = String(noteId);
                 note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
                 if (!loadedNote) note.tags = updated.tags;
-                hasCarriedFields = false;
+                addFields = [];
                 renderFields();
                 editors[0]?.focus();
             };
