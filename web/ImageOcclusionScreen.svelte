@@ -181,26 +181,31 @@
 
     async function reloadFromCollection(): Promise<void> {
         if (busy) return;
-        stale = false;
+        busy = true;
         clearMessages();
-        await refreshAfterCollectionChange();
-        if (mode?.kind === "edit") {
-            const targetId = BigInt(mode.noteId);
-            if (existingNoteIds.includes(targetId)) {
-                await openExistingNote(targetId);
+        try {
+            await refreshAfterCollectionChange();
+            if (mode?.kind === "edit") {
+                const targetId = BigInt(mode.noteId);
+                if (existingNoteIds.includes(targetId)) {
+                    await openExistingNote(targetId);
+                } else {
+                    stale = false;
+                    mode = undefined;
+                    selectedNoteId = "";
+                    imageLoaded = false;
+                    previewOpen = false;
+                    statusMessage = "The previously open note is no longer in the collection.";
+                }
             } else {
-                mode = undefined;
-                selectedNoteId = "";
-                imageLoaded = false;
-                previewOpen = false;
-                statusMessage = "The previously open note is no longer in the collection.";
+                stale = false;
             }
-        } else if (mode?.kind === "add") {
-            await releaseStagedImage();
-            mode = undefined;
-            selectedNoteId = "";
-            imageLoaded = false;
-            previewOpen = false;
+        } finally {
+            busy = false;
+            if (pendingCollectionRefresh && alive) {
+                pendingCollectionRefresh = false;
+                void refreshAfterCollectionChange();
+            }
         }
     }
 
@@ -523,7 +528,7 @@
     function onCollectionChange(event: Event): void {
         if (ignoringOwnChange) return;
         if ((event as CustomEvent<string>).detail !== "import") return;
-        if (mode) {
+        if (mode?.kind === "edit") {
             stale = true;
             previewOpen = false;
         }
