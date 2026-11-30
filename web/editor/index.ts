@@ -232,13 +232,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             if (conversionOpen) return;
             if (media.isRecording()) throw new Error("Stop recording before saving the note.");
             const updated = draft();
+            updated.fields = await media.materialize(updated.fields);
             const { state } = await noteFieldsCheck(updated, readOnly);
             if (state === FieldState.EMPTY) throw new Error("The first field is empty.");
             if (state === FieldState.MISSING_CLOZE) throw new Error("Add at least one cloze deletion.");
             if (state === FieldState.NOTETYPE_NOT_CLOZE) throw new Error("Choose a Cloze note type to use cloze deletions.");
             if (state === FieldState.FIELD_NOT_CLOZE) throw new Error("A cloze deletion is in a field that does not support it.");
             if (state === FieldState.DUPLICATE && !confirm("A note already has this first field. Save anyway?")) return;
-            updated.fields = await media.materialize(updated.fields);
             const noteId = loadedNote
                 ? (await updateNotes({ notes: [updated] }, editorWrite), updated.id)
                 : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, editorWrite)).noteId;

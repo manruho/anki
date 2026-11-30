@@ -3,6 +3,35 @@ import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 
+test("warns when a pasted image duplicates another note's first field", async ({ page }) => {
+    await page.goto("./#add-note");
+    await page.getByRole("combobox", { name: "Note type", exact: true }).selectOption({ label: "Basic" }, { timeout: 30_000 });
+    const front = page.getByLabel("Front", { exact: true });
+    const add = page.getByRole("button", { name: "Add note", exact: true });
+    async function paste() {
+        await front.evaluate((input) => {
+            const data = new DataTransfer();
+            data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'],
+                "same image.svg", { type: "image/svg+xml" }));
+            input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        });
+    }
+    await paste();
+    await add.click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await expect(front).toBeEmpty();
+    const original = await page.getByLabel("Note ID").inputValue();
+    await paste();
+    const duplicate = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.message()).toContain("already has this first field");
+        await dialog.dismiss();
+    });
+    await add.click();
+    await duplicate;
+    await expect(front).toHaveValue(/media draft/);
+    await expect(page.getByLabel("Note ID")).toHaveValue(original);
+});
+
 test("pastes and records media into a note, then checks missing and unused media", async ({ page }, testInfo) => {
     await page.addInitScript(() => {
         navigator.mediaDevices.getUserMedia = async () => {
