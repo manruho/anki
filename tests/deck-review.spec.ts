@@ -113,6 +113,21 @@ test("renders markup-like characters as text in an exact typed answer", async ({
     await expect(frame.locator("#typeans b, #typearrow")).toHaveCount(0);
 });
 
+test("renders the typed LaTeX source literally while rendering card math", async ({ page }) => {
+    await importDecks(page);
+    await page.getByRole("button", { name: "Typed LaTeX", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    const frame = page.frameLocator('iframe[title="Study card"]');
+    await expect(frame.getByText("Type the example LaTeX.")).toBeVisible();
+    const input = page.getByRole("textbox", { name: "Type your answer" });
+    const answer = "[latex]\\frac{1}{2}[/latex]";
+    await input.fill(answer);
+    await input.press("Enter");
+    await expect(frame.locator("#typeans .typeGood")).toHaveText(answer);
+    await expect(frame.locator("#typeans img, #typeans math")).toHaveCount(0);
+    await expect(frame.locator("#qa math")).toBeVisible();
+});
+
 test("compares typed answers, reveals native hints, replays media and supports reviewer card actions", async ({ page }, testInfo) => {
     await importDecks(page);
     await page.getByRole("button", { name: "Japanese", exact: true }).click();

@@ -259,6 +259,7 @@ function renderCardMath(content: HTMLElement): void {
 async function frameSource(
     text: string, { css, latexSvg }: RenderCardResponse,
     ordinal: number, questionSide: boolean, resolveMedia: ResolveMedia,
+    comparison?: { typed?: TypedAnswer; provided: string },
 ): Promise<string> {
     const side = await extractAvTags({ text, questionSide }, readOnly);
     const latex = await extractLatex({ text: side.text, svg: latexSvg }, readOnly);
@@ -283,13 +284,14 @@ async function frameSource(
         insertAvPlayers(content, side.avTags, marker, resolveMedia, fallback),
     ]);
     renderCardMath(content);
+    const body = comparison ? await insertComparison(content.innerHTML, comparison.typed, comparison.provided) : content.innerHTML;
 
     const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
     const safeCss = css.replace(/<\/style/gi, "<\\/style");
     const styles = "html{font-family:system-ui,sans-serif}body{margin:18px}img,video,audio{max-width:100%}"
         + "summary{cursor:pointer}.typed-comparison{margin-block:1em}.typeGood{background:#b7ebc9;color:#133f2c}"
         + ".typeBad{background:#ffc9cd;color:#721f25}.typeMissed{background:#eee;color:#303947}";
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${styles}${safeCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${styles}${safeCss}</style></head><body class="card card${ordinal + 1}"><div id="qa">${body}</div></body></html>`;
 }
 
 export async function renderCardContent(card: RenderCardResponse, ordinal: number, noteId: bigint) {
@@ -298,9 +300,8 @@ export async function renderCardContent(card: RenderCardResponse, ordinal: numbe
     return {
         question: await frameSource(question, card, ordinal, true, resolveMedia),
         requiresTyping: !!typed,
-        async renderAnswer(provided: string): Promise<string> {
-            const answer = await insertComparison(renderNodes(card.answerNodes), typed, provided);
-            return frameSource(answer, card, ordinal, false, resolveMedia);
+        renderAnswer(provided: string): Promise<string> {
+            return frameSource(renderNodes(card.answerNodes), card, ordinal, false, resolveMedia, { typed, provided });
         },
     };
 }
