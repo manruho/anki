@@ -26,7 +26,6 @@ git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
 for browser_patch in anki-emscripten anki-svelte-browser anki-deck-options-browser; do
   git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
-git -C "$upstream" apply --index --exclude='web-anki-core/*' "$root/patches/anki-fsrs-emscripten.patch"
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
 cp core/{build.rs,Cargo.toml,main.rs} "$bridge/"
@@ -38,7 +37,12 @@ if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
   mkdir -p "$bridge/fsrs"
   tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
   patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
-  git -C "$upstream" apply --include='web-anki-core/*' "$root/patches/anki-fsrs-emscripten.patch"
+fi
+fsrs_patch="$root/patches/anki-fsrs-emscripten.patch"
+fsrs_vendor='web-anki-core/fsrs/*'
+git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
+if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
+  git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
 
 (
