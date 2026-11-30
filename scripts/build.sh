@@ -38,6 +38,9 @@ if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
   tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
   patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
 fi
+if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-fsrs-emscripten.patch" 2>/dev/null; then
+  git -C "$upstream" apply "$root/patches/anki-fsrs-emscripten.patch"
+fi
 
 (
   cd "$upstream"
@@ -84,7 +87,7 @@ test -s "$cache/wasm-licenses.txt"
   printf 'Anki Study Room — Third-party notices\n=====================================\n\n'
   printf 'Anki %s (%s), modified for the browser; the AGPL text is distributed as LICENSE.\n\n' "$anki_release" "$anki_commit"
   cat "$upstream/LICENSE" "$upstream/CONTRIBUTORS"
-  printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
+  printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch and patches/anki-fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
   cat "$bridge/fsrs/LICENSE"
   printf '\nBundled SQLite is in the public domain. See https://www.sqlite.org/copyright.html.\n'
   printf '\nBundled Zstandard 1.5.7 (BSD-3-Clause):\n\n'
