@@ -32,6 +32,7 @@ let ready = false;
 let busy = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
+let homeRequested = false;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
 let activeHash: string | undefined;
@@ -87,11 +88,15 @@ async function run(operation: () => Promise<void>): Promise<void> {
 }
 
 function refreshStudyIfNeeded(): void {
-    if (!ready || !collectionChanged || study.hidden || blocked()) return;
+    if (!ready || study.hidden || blocked() || (!collectionChanged && !homeRequested)) return;
+    const refreshNeeded = collectionChanged;
+    const goHome = homeRequested;
     collectionChanged = false;
+    homeRequested = false;
     void run(async () => {
-        await refresh();
-        if (view === "review" || view === "completion") await startReview();
+        if (refreshNeeded) await refresh();
+        if (goHome) { showHome(); title.focus(); }
+        else if (view === "review" || view === "completion") await startReview();
         else if (view === "overview") showOverview();
         else showHome();
     });
@@ -262,14 +267,10 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
 }));
 
 byId("home").onclick = (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (study.hidden) {
-        event.preventDefault();
-        location.hash = "#study";
-        return;
-    }
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || activeHash !== "#deck-home") return;
     event.preventDefault();
-    if (ready) void run(async () => { showHome(); title.focus(); });
+    homeRequested = true;
+    refreshStudyIfNeeded();
 };
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
@@ -288,7 +289,6 @@ packageInput.onchange = () => {
     });
 };
 
-
 function route(): void {
     const { hash } = location;
     if (hash === activeHash) return;
@@ -302,6 +302,7 @@ function route(): void {
         history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
     }
     activeHash = hash;
+    homeRequested = hash === "#deck-home";
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
     const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
     for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {

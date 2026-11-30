@@ -438,6 +438,25 @@ test("keeps study shortcuts off editor routes and the study skip link usable", a
     await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
 });
 
+test("returns to deck home from the editor without changing Study tab resume behavior", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    const editNote = page.getByRole("link", { name: "Edit note" });
+    await editNote.click();
+    await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
+    await editNote.click();
+    await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
+    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await expect(page.getByRole("heading", { name: "Your collection" })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeHidden();
+});
+
 test("renders cleanly with touch-friendly targets on mobile viewports", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("./");
