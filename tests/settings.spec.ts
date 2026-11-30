@@ -200,3 +200,29 @@ test("blocks profile changes until a failed review save is retried", async ({ pa
     await page.getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 });
+
+test("can switch away from a profile whose first save failed", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (String(key).endsWith('/collection.anki2') && !String(key).includes('-profile-')) {
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./");
+    await expect(page.getByRole("heading", { name: "Collection unavailable" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await page.getByRole("textbox", { name: "Name:" }).fill("Working profile");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Profiles" }).locator("option:checked")).toHaveText("Working profile");
+});

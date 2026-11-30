@@ -151,6 +151,7 @@ async function open(languages: string[], profileId: string): Promise<void> {
                 // The worker holds the exclusive lock for its lifetime.
                 await new Promise<never>(() => {});
             } catch (error) {
+                unsaved = false;
                 reject(error);
             }
         }).catch(reject);
