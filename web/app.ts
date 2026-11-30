@@ -12,6 +12,12 @@ import { action, byId, readOnly, type Commit } from "./study-ui";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
 
 type View = "home" | "overview" | "review" | "completion";
+const studyRoutes = {
+    home: "#deck-home",
+    overview: "#overview",
+    review: "#review",
+    completion: "#completion",
+} satisfies Record<View, string>;
 const study = byId("study-section");
 const workspace = byId("workspace");
 const deckTree = byId("decks");
@@ -32,7 +38,7 @@ let ready = false;
 let busy = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
-let homeRequested = false;
+let requestedView: View | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
 let activeHash: string | undefined;
@@ -88,17 +94,18 @@ async function run(operation: () => Promise<void>): Promise<void> {
 }
 
 function refreshStudyIfNeeded(): void {
-    if (!ready || study.hidden || blocked() || (!collectionChanged && !homeRequested)) return;
+    if (!ready || study.hidden || blocked() || (!collectionChanged && !requestedView)) return;
     const refreshNeeded = collectionChanged;
-    const goHome = homeRequested;
+    const requested = requestedView;
     collectionChanged = false;
-    homeRequested = false;
+    requestedView = undefined;
     void run(async () => {
         if (refreshNeeded) await refresh();
-        if (goHome) { showHome(); title.focus(); }
-        else if (view === "review" || view === "completion") await startReview();
-        else if (view === "overview") showOverview();
+        const target = requested ?? view;
+        if (target === "review" || target === "completion") await startReview();
+        else if (target === "overview") showOverview();
         else showHome();
+        if (requested === "home") title.focus();
     });
 }
 
@@ -186,9 +193,17 @@ async function changed(notice: string, target?: "home" | "overview"): Promise<vo
     byId("notice").textContent = notice;
 }
 
+function setView(target: View): void {
+    view = target;
+    const hash = studyRoutes[target];
+    if (study.hidden || activeHash === undefined || activeHash !== location.hash || activeHash === hash) return;
+    history.replaceState(history.state, "", hash);
+    activeHash = hash;
+}
+
 function showSummary(target: View, heading: string, phase: string, subtitle: string, body: string): void {
     reviewer.clear();
-    view = target;
+    setView(target);
     title.textContent = heading;
     byId("phase").textContent = phase;
     byId("summary").hidden = false;
@@ -217,7 +232,7 @@ function showOverview(): void {
 }
 
 async function startReview(): Promise<void> {
-    view = "review";
+    setView("review");
     byId("phase").textContent = "REVIEWER";
     byId("summary").hidden = true;
     byId("deck-actions").replaceChildren();
@@ -266,12 +281,6 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     byId("notice").textContent = `Undid ${operation}`;
 }));
 
-byId("home").onclick = (event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || activeHash !== "#deck-home") return;
-    event.preventDefault();
-    homeRequested = true;
-    refreshStudyIfNeeded();
-};
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
     const file = packageInput.files?.[0];
@@ -302,7 +311,7 @@ function route(): void {
         history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
     }
     activeHash = hash;
-    homeRequested = hash === "#deck-home";
+    requestedView = undefined;
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
     const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
     for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
@@ -318,6 +327,9 @@ function route(): void {
     if (page === "study") {
         study.append(notice);
         if (hash === "#study-section") study.focus();
+        const target = (Object.keys(studyRoutes) as View[]).find((key) => studyRoutes[key] === hash);
+        if (target === "home" || (target && target !== view)) requestedView = target;
+        else if (!target && view !== "home") setView(view);
         refreshStudyIfNeeded();
         return;
     }

@@ -113,6 +113,26 @@ test("renders markup-like characters as text in an exact typed answer", async ({
     await expect(frame.locator("#typeans b, #typearrow")).toHaveCount(0);
 });
 
+test("restores a typed draft when going Back from Edit note after starting from the logo", async ({ page }) => {
+    await importDecks(page);
+    await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
+    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await expect(page).toHaveURL(/#deck-home$/);
+    await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
+    await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
+    await expect(page).toHaveURL(/#overview$/);
+    await page.getByRole("button", { name: "Study now" }).click();
+    await expect(page).toHaveURL(/#review$/);
+    const input = page.getByRole("textbox", { name: "Type your answer" });
+    await input.fill("My unfinished answer");
+    await page.getByRole("link", { name: "Edit note" }).click();
+    await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#review$/);
+    await expect(input).toHaveValue("My unfinished answer");
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
+});
+
 test("renders the typed LaTeX source literally while rendering card math", async ({ page }) => {
     await importDecks(page);
     await page.getByRole("button", { name: "Typed LaTeX", exact: true }).click();

@@ -449,10 +449,12 @@ test("returns to deck home from the editor without changing Study tab resume beh
     await editNote.click();
     await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page).toHaveURL(/#review$/);
     await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
     await editNote.click();
     await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
     await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await expect(page).toHaveURL(/#deck-home$/);
     await expect(page.getByRole("heading", { name: "Your collection" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Show answer" })).toBeHidden();
 });
