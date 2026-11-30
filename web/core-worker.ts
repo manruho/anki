@@ -246,17 +246,16 @@ function removeTree(module: CoreModule, target: string): void {
     }
 }
 
-function replaceDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
-    removeTree(module, dstDir);
-    ensureDir(module, dstDir);
+function mergeDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
     if (!module.FS.analyzePath(srcDir).exists) return;
+    ensureDir(module, dstDir);
     for (const entry of module.FS.readdir(srcDir)) {
         if (entry === "." || entry === "..") continue;
         const srcPath = `${srcDir}/${entry}`;
         const dstPath = `${dstDir}/${entry}`;
         const st = module.FS.stat(srcPath);
         if (module.FS.isDir(st.mode)) {
-            replaceDirectoryContents(module, srcPath, dstPath);
+            mergeDirectoryContents(module, srcPath, dstPath);
         } else {
             module.FS.writeFile(dstPath, module.FS.readFile(srcPath));
         }
@@ -287,16 +286,15 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
             mediaFolder: stageMedia,
             mediaDb: stageMediaDb,
         }).toBinary());
-        // Stage succeeded: now replace live collection, media folder, and media db.
+        // Stage succeeded: replace live collection and merge any extracted media
+        // (media-less local backups leave existing collection.media intact).
         safeUnlink(module, `${collectionPath}-journal`);
         safeUnlink(module, `${collectionPath}-wal`);
         safeUnlink(module, `${collectionPath}-shm`);
         module.FS.writeFile(collectionPath, module.FS.readFile(stageCol));
-        replaceDirectoryContents(module, stageMedia, mediaFolderPath);
+        mergeDirectoryContents(module, stageMedia, mediaFolderPath);
         if (module.FS.analyzePath(stageMediaDb).exists) {
             module.FS.writeFile(mediaDbPath, module.FS.readFile(stageMediaDb));
-        } else {
-            safeUnlink(module, mediaDbPath);
         }
     } finally {
         removeTree(module, stageDir);
