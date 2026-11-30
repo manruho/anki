@@ -55,6 +55,7 @@ test("keeps review cards as reviews when importing a package through the UI", as
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page).toHaveURL(/#overview\/\d+$/);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#new-count")).toHaveText("0");
