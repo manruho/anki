@@ -1,0 +1,132 @@
+diff --git a/rslib/src/deckconfig/service.rs b/rslib/src/deckconfig/service.rs
+index b898798..6c7e6e6 100644
+--- a/rslib/src/deckconfig/service.rs
++++ b/rslib/src/deckconfig/service.rs
+@@ -3,7 +3,9 @@
+ use std::collections::HashMap;
+
+ use anki_proto::generic;
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::IntoParallelIterator;
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::ParallelIterator;
+
+ use crate::collection::Collection;
+@@ -127,8 +129,10 @@ impl crate::services::DeckConfigService for Collection {
+
+         config.deck_size = guard.cards;
+
+-        let costs = (70u32..=99u32)
+-            .into_par_iter()
++        let retentions = 70u32..=99u32;
++        #[cfg(not(target_os = "emscripten"))]
++        let retentions = retentions.into_par_iter();
++        let costs = retentions
+             .map(|dr| {
+                 Ok((
+                     dr,
+diff --git a/rslib/src/scheduler/fsrs/params.rs b/rslib/src/scheduler/fsrs/params.rs
+index d7bb56f..9cbdb75 100644
+--- a/rslib/src/scheduler/fsrs/params.rs
++++ b/rslib/src/scheduler/fsrs/params.rs
+@@ -3,7 +3,9 @@
+ use std::collections::HashMap;
+ use std::iter;
+ use std::path::Path;
++#[cfg(not(target_os = "emscripten"))]
+ use std::thread;
++#[cfg(not(target_os = "emscripten"))]
+ use std::time::Duration;
+
+ use anki_io::write_file;
+@@ -13,6 +15,7 @@ use anki_proto::stats::Dataset;
+ use anki_proto::stats::DeckEntry;
+ use chrono::NaiveDate;
+ use chrono::NaiveTime;
++#[cfg(not(target_os = "emscripten"))]
+ use fsrs::CombinedProgressState;
+ use fsrs::ComputeParametersInput;
+ use fsrs::FSRSItem;
+@@ -107,6 +110,7 @@ impl Collection {
+         }
+         // adapt the progress handler to our built-in progress handling
+
++        #[cfg(not(target_os = "emscripten"))]
+         let create_progress_thread = || -> Result<_> {
+             let mut anki_progress = self.new_progress_handler::<ComputeParamsProgress>();
+             anki_progress.update(false, |p| {
+@@ -134,15 +138,22 @@ impl Collection {
+             Ok((progress2, progress_thread))
+         };
+
++        #[cfg(not(target_os = "emscripten"))]
+         let (progress, progress_thread) = create_progress_thread()?;
++        #[cfg(target_os = "emscripten")]
++        let _ = (current_preset, total_presets, review_count);
+         let fsrs = FSRS::new(None)?;
+         let input = ComputeParametersInput {
+             train_set: items.clone(),
++            #[cfg(not(target_os = "emscripten"))]
+             progress: Some(progress.clone()),
++            #[cfg(target_os = "emscripten")]
++            progress: None,
+             enable_short_term: true,
+             num_relearning_steps: Some(num_of_relearning_steps),
+         };
+         let mut params = fsrs.compute_parameters(input.clone())?;
++        #[cfg(not(target_os = "emscripten"))]
+         progress_thread.join().ok();
+         if let Ok(current_fsrs) = FSRS::new(Some(current_params)) {
+             let current_log_loss = current_fsrs.evaluate(items.clone(), |_| true)?.log_loss;
+diff --git a/rslib/src/scheduler/fsrs/simulator.rs b/rslib/src/scheduler/fsrs/simulator.rs
+index b18e86a..5e58a92 100644
+--- a/rslib/src/scheduler/fsrs/simulator.rs
++++ b/rslib/src/scheduler/fsrs/simulator.rs
+@@ -16,7 +16,9 @@ use fsrs::FSRS;
+ use itertools::Itertools;
+ use rand::rngs::StdRng;
+ use rand::Rng;
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::IntoParallelIterator;
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::ParallelIterator;
+
+ use crate::card::CardQueue;
+@@ -279,8 +281,10 @@ impl Collection {
+         req: SimulateFsrsReviewRequest,
+     ) -> Result<SimulateFsrsWorkloadResponse> {
+         let (config, cards) = self.simulate_request_to_config(&req)?;
+-        let dr_workload = (70u32..=99u32)
+-            .into_par_iter()
++        let retentions = 70u32..=99u32;
++        #[cfg(not(target_os = "emscripten"))]
++        let retentions = retentions.into_par_iter();
++        let dr_workload = retentions
+             .map(|dr| {
+                 let result = simulate(
+                     &config,
+--- a/web-anki-core/fsrs/src/simulation.rs
++++ b/web-anki-core/fsrs/src/simulation.rs
+@@ -10,7 +10,9 @@
+ use rand::distr::weighted::WeightedIndex;
+ use rand::rngs::StdRng;
+ use rand::{Rng, SeedableRng};
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::IntoParallelIterator;
++#[cfg(not(target_os = "emscripten"))]
+ use rayon::iter::ParallelIterator;
+ use std::cmp::Reverse;
+ use std::collections::HashMap;
+@@ -945,8 +947,10 @@
+     if !progress() {
+         return Err(FSRSError::Interrupted);
+     }
+-    let results: Result<Vec<f32>, FSRSError> = (0..n)
+-        .into_par_iter()
++    let seeds = 0..n;
++    #[cfg(not(target_os = "emscripten"))]
++    let seeds = seeds.into_par_iter();
++    let results: Result<Vec<f32>, FSRSError> = seeds
+         .map(|i| {
+             let result = simulate(
+                 config,

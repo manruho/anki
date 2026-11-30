@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Anki Study Room">
+  <rect width="512" height="512" rx="112" fill="#2d55d9"/>
+  <path fill="#ffffff" d="M256 96c14 78 52 116 130 130-78 14-116 52-130 130-14-78-52-116-130-130 78-14 116-52 130-130z" transform="translate(0 30)"/>
+</svg>
