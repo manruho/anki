@@ -46,10 +46,10 @@ export interface PostProtoOptions {
 
 const readOnlyMethods = new Set([
     "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
-    "extractAvTags", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
+    "extractAvTags", "getAllConfig", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
     "getFieldNames", "getGraphPreferences", "getNote", "getNotetypeNames", "getUndoStatus", "graphs",
     "i18nResources", "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes",
-    "setActiveBrowserColumns", "stripHtml",
+    "stripHtml",
 ]);
 
 export async function postProto<T>(

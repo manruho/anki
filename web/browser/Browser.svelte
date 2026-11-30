@@ -1,8 +1,8 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
     import {
-        allBrowserColumns, browserRowForId, cardsOfNote, getConfigBool, getUndoStatus,
-        renderExistingCard, setActiveBrowserColumns, setConfigBool, undo,
+        allBrowserColumns, browserRowForId, cardsOfNote, getAllConfig, getConfigBool, getUndoStatus,
+        renderExistingCard, setActiveBrowserColumns, setConfigBool, setConfigJsonNoUndo, undo,
     } from "@generated/backend";
     import { ConfigKey_Bool } from "@generated/anki/config_pb";
     import { BrowserColumns_Alignment, BrowserColumns_Sorting, BrowserRow_Color } from "@generated/anki/search_pb";
@@ -72,6 +72,25 @@
     function message(reason: unknown) { return reason instanceof Error ? reason.message : String(reason); }
     function columnLabel(column: BrowserColumns_Column) { return notesMode ? column.notesModeLabel : column.cardsModeLabel; }
     function defaultSort(column: BrowserColumns_Column) { return notesMode ? column.sortingNotes : column.sortingCards; }
+    const columnsKey = (notes: boolean) => notes ? "activeNoteCols" : "activeCols";
+
+    async function loadColumns(notes: boolean) {
+        const { json } = await getAllConfig({}, localErrors);
+        const configured: unknown = JSON.parse(new TextDecoder().decode(json))[columnsKey(notes)];
+        const available = Array.isArray(configured)
+            ? [...new Set(configured.filter((key): key is string => columns.some((column) => column.key === key)))]
+            : [];
+        const next = available.length ? available : defaultColumns;
+        await setActiveBrowserColumns({ vals: next }, localErrors);
+        shown = next;
+    }
+
+    async function updateMode(next: boolean) {
+        await setConfigBool({ key: modeKey, value: next, undoable: false }, localErrors);
+        collectionDidChange("browser");
+        notesMode = next;
+        await loadColumns(next);
+    }
 
     async function loadPage(index: number) {
         rows = await Promise.all(ids.slice(index * pageSize, (index + 1) * pageSize)
@@ -115,7 +134,7 @@
             const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
             columns = available.columns;
             notesMode = mode.val;
-            await setActiveBrowserColumns({ vals: shown }, localErrors);
+            await loadColumns(notesMode);
             await refreshCollection();
         });
         return () => { alive = false; collectionChanges.removeEventListener("change", changed); };
@@ -144,9 +163,7 @@
     function switchMode(next: boolean) {
         if (next === notesMode) return;
         void run(async () => {
-            await setConfigBool({ key: modeKey, value: next, undoable: false }, localErrors);
-            collectionDidChange("browser");
-            notesMode = next;
+            await updateMode(next);
             const activeSort = columns.find(({ key }) => key === sort);
             if (activeSort && !defaultSort(activeSort)) { sort = "noteFld"; reverse = false; }
             await refreshResults();
@@ -157,6 +174,10 @@
         const next = shown.includes(key) ? shown.filter((item) => item !== key) : [...shown, key];
         if (!next.length) return;
         void run(async () => {
+            await setConfigJsonNoUndo({
+                key: columnsKey(notesMode), valueJson: new TextEncoder().encode(JSON.stringify(next)), undoable: false,
+            }, localErrors);
+            collectionDidChange("browser");
             await setActiveBrowserColumns({ vals: next }, localErrors);
             shown = next;
             await loadPage(page);
@@ -277,9 +298,7 @@
         operation = undefined;
         void run(async () => {
             if (!notesMode) {
-                await setConfigBool({ key: modeKey, value: true, undoable: false }, localErrors);
-                collectionDidChange("browser");
-                notesMode = true;
+                await updateMode(true);
                 sort = "noteFld"; reverse = false;
             }
             draft = search = await filterText({ case: "nids", value: { ids: group } });

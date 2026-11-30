@@ -54,6 +54,8 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await page.getByRole("checkbox", { name: "Tags", exact: true }).check();
     await expect(results.getByRole("columnheader", { name: "Tags" })).toBeVisible();
     await page.getByText("Columns", { exact: true }).click();
+    await page.reload();
+    await expect(results.getByRole("columnheader", { name: "Tags" })).toBeVisible();
     await results.getByRole("button", { name: "Sort Field" }).click();
     await expect(results.getByRole("columnheader", { name: "Sort Field" })).toHaveAttribute("aria-sort", "descending");
     await page.getByRole("button", { name: "Notes", exact: true }).click();
