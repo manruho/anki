@@ -1,3 +1,19 @@
+diff --git a/ts/routes/image-occlusion/Toolbar.svelte b/ts/routes/image-occlusion/Toolbar.svelte
+index 8775de9..c86e029 100644
+--- a/ts/routes/image-occlusion/Toolbar.svelte
++++ b/ts/routes/image-occlusion/Toolbar.svelte
+@@ -133,6 +133,11 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+             return;
+         }
+ 
++        const target = event.target instanceof Element ? event.target : null;
++        if (!target?.closest(".editor-main")) {
++            return;
++        }
++
+         if (event.ctrlKey) {
+             controlClicked = true;
+         }
 diff --git a/ts/routes/image-occlusion/mask-editor.ts b/ts/routes/image-occlusion/mask-editor.ts
 index 6d4d0d2..942a224 100644
 --- a/ts/routes/image-occlusion/mask-editor.ts
