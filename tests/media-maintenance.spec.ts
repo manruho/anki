@@ -131,7 +131,8 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
 });
 
-test("opens media check after an IndexedDB quota failure and retries the pending edit", async ({ page, context }) => {
+for (const action of ["retry", "discard"] as const) {
+test(`frees media storage after a quota failure, then can ${action} the edit`, async ({ page, context }) => {
     await context.route("**/core-worker.js", async (route) => {
         const response = await route.fetch();
         await route.fulfill({ response, body: `
@@ -174,6 +175,9 @@ test("opens media check after an IndexedDB quota failure and retries the pending
     const save = editor.getByRole("button", { name: "Save changes" });
     await save.click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await front.fill("Before quota retry");
+    await save.click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     await front.fill("Quota retry draft");
     await save.click();
     await expect(editor.getByRole("alert")).toContainText("You can use Check media without leaving the editor");
@@ -188,8 +192,16 @@ test("opens media check after an IndexedDB quota failure and retries the pending
     await expect(check.getByRole("button", { name: "Empty trash" })).toBeHidden();
     await check.getByRole("button", { name: "Close media check" }).click();
     await expect(front).toHaveValue("Quota retry draft");
-    await retry.click();
-    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    if (action === "retry") {
+        await retry.click();
+        await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    } else {
+        page.once("dialog", (dialog) => dialog.accept());
+        await page.getByRole("link", { name: "Study", exact: true }).click();
+        await expect(editor).toBeHidden();
+        await page.getByRole("link", { name: "Edit note" }).click();
+    }
     await page.reload();
-    await expect(front).toHaveValue("Quota retry draft", { timeout: 30_000 });
+    await expect(front).toHaveValue(action === "retry" ? "Quota retry draft" : "Before quota retry", { timeout: 30_000 });
 });
+}

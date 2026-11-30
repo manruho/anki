@@ -5,7 +5,7 @@ import {
 } from "../../.build/generated/backend";
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
-import { saveCollection } from "../../.build/generated/post";
+import { RetryEditorWrite } from "../../.build/generated/post";
 import { createMediaDraft } from "./media";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
@@ -13,6 +13,8 @@ export interface AddSelection {
     deck: string;
     noteType: string;
 }
+
+const editorWrite = { editorWrite: true };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     noteId?: bigint;
@@ -76,7 +78,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     container.append(form);
 
     let editors: HTMLTextAreaElement[] = [];
-    let pending: (() => void | Promise<void>) | undefined;
+    let pending: (() => Promise<void>) | undefined;
     let conversionOpen = false;
     let addFields: string[] = [];
     const submitLabel = submit.textContent;
@@ -91,14 +93,18 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 if (watcher.isStale() || !container.isConnected) return;
                 error.hidden = true;
                 message.textContent = "";
-                if (pending) {
-                    if (retry) await persist();
-                } else {
-                    await action();
-                }
+                if (pending && !retry) return;
+                await (pending ?? action)();
+                pending = undefined;
             });
         } catch (err) {
-            showError(error, err);
+            if (err instanceof RetryEditorWrite) {
+                pending ??= action;
+                showError(error, `${err.message} You can use Check media without leaving the editor, then retry saving.`);
+            } else {
+                pending = undefined;
+                showError(error, err);
+            }
         } finally {
             controls.disabled = false;
             for (const control of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button")) {
@@ -109,19 +115,6 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             if (watcher.isStale()) watcher.applyReadOnly();
         }
     };
-    async function persist() {
-        try {
-            await saveCollection({ allowMediaRecovery: true });
-        } catch (cause) {
-            const detail = cause instanceof Error ? cause.message : String(cause);
-            throw new Error(`${detail} You can use Check media without leaving the editor, then retry saving.`);
-        }
-        const complete = pending!;
-        pending = undefined;
-        deps.changed();
-        await complete();
-    }
-
     function draft(): Note {
         const copy = note.clone();
         copy.fields = editors.map((editor) => editor.value);
@@ -217,15 +210,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 const assigned = request.newTemplates.filter((index) => index !== -1);
                 if (new Set(assigned).size !== assigned.length) throw new Error("Map each old card to at most one new card.");
                 if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) return;
-                await changeNotetype(request, readOnly);
-                pending = async () => {
-                    note = await getNote({ nid: note.id }, readOnly);
-                    await loadType(note.notetypeId);
-                    closeConversion();
-                    renderFields();
-                    message.textContent = "Note type changed.";
-                };
-                await persist();
+                await changeNotetype(request, editorWrite);
+                deps.changed();
+                note = await getNote({ nid: note.id }, readOnly);
+                await loadType(note.notetypeId);
+                closeConversion();
+                renderFields();
+                message.textContent = "Note type changed.";
             })));
             conversion.append(row(apply, button("Cancel", () => void run(async () => closeConversion()))));
             conversionOpen = true;
@@ -249,19 +240,17 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             if (state === FieldState.DUPLICATE && !confirm("A note already has this first field. Save anyway?")) return;
             updated.fields = await media.materialize(updated.fields);
             const noteId = loadedNote
-                ? (await updateNotes({ notes: [updated] }, readOnly), updated.id)
-                : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, readOnly)).noteId;
-            pending = async () => {
-                message.textContent = loadedNote ? "Changes saved." : `Note added · ID ${noteId}`;
-                idInput.value = String(noteId);
-                note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
-                if (!loadedNote) note.tags = updated.tags;
-                addFields = [];
-                media.clear();
-                renderFields();
-                editors[0]?.focus();
-            };
-            await persist();
+                ? (await updateNotes({ notes: [updated] }, editorWrite), updated.id)
+                : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, editorWrite)).noteId;
+            deps.changed();
+            message.textContent = loadedNote ? "Changes saved." : `Note added · ID ${noteId}`;
+            idInput.value = String(noteId);
+            note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
+            if (!loadedNote) note.tags = updated.tags;
+            addFields = [];
+            media.clear();
+            renderFields();
+            editors[0]?.focus();
         }, true);
     };
     return { ...watcher.session, dispose: media.stop };

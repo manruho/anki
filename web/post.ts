@@ -2,13 +2,14 @@ import type { Message } from "@bufbuild/protobuf";
 
 type WorkerAction =
     | { action: "init"; languages: readonly string[] }
-    | { action: "save"; allowMediaRecovery: boolean }
-    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
+    | { action: "save" }
+    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
-type Reply = { id: number; data?: WorkerResult; error?: string };
+type Reply = { id: number; data?: WorkerResult; error?: string; retryEditorWrite?: boolean };
+export class RetryEditorWrite extends Error {}
 const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
 let worker: Worker | undefined;
 let sequence = 0;
@@ -22,7 +23,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(new Error(data.error));
+            if (data.error !== undefined) request.reject(data.retryEditorWrite ? new RetryEditorWrite(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
         worker.onerror = (event) => {
@@ -42,6 +43,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
 export interface PostProtoOptions {
     alertOnError?: boolean;
     persist?: boolean;
+    editorWrite?: boolean;
 }
 
 export async function postProto<T>(
@@ -51,7 +53,9 @@ export async function postProto<T>(
     options: PostProtoOptions = {},
 ): Promise<T> {
     const bytes = input.toBinary();
-    const output = await send({ action: "rpc", method, bytes, persist: options.persist !== false }, [bytes.buffer]);
+    const output = await send({
+        action: "rpc", method, bytes, persist: options.persist !== false, editorWrite: options.editorWrite === true,
+    }, [bytes.buffer]);
     return outputType.fromBinary(output!);
 }
 
@@ -59,8 +63,8 @@ export async function openCollection(): Promise<void> {
     await send({ action: "init", languages: navigator.languages });
 }
 
-export async function saveCollection({ allowMediaRecovery = false } = {}): Promise<void> {
-    await send({ action: "save", allowMediaRecovery });
+export async function saveCollection(): Promise<void> {
+    await send({ action: "save" });
 }
 
 export async function importPackage(file: File): Promise<void> {

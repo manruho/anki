@@ -17,7 +17,7 @@ function audioExtension(type: string): string {
 }
 
 export function createMediaDraft(message: HTMLElement) {
-    const assets = new Map<string, { file: File; name?: string }>();
+    const assets = new Map<string, File>();
     let recording: MediaRecorder | undefined;
     let starting = false;
     let generation = 0;
@@ -25,7 +25,7 @@ export function createMediaDraft(message: HTMLElement) {
 
     function attach(input: HTMLTextAreaElement, file: File) {
         const token = `[media draft ${crypto.randomUUID()}]`;
-        assets.set(token, { file });
+        assets.set(token, file);
         input.setRangeText(token, input.selectionStart, input.selectionEnd, "end");
         message.textContent = `Attached ${file.name}. Save to add it to the collection.`;
     }
@@ -94,13 +94,13 @@ export function createMediaDraft(message: HTMLElement) {
 
     async function materialize(fields: string[]): Promise<string[]> {
         const used = [...assets].filter(([token]) => fields.some((value) => value.includes(token)));
-        await checkStorageSpace(used.reduce((bytes, [, { file, name }]) => bytes + (name ? 0 : file.size), 0));
-        for (const [token, asset] of used) {
-            asset.name ??= (await addMediaFile({
-                desiredName: asset.file.name,
-                data: new Uint8Array(await asset.file.arrayBuffer()),
+        await checkStorageSpace(used.reduce((bytes, [, file]) => bytes + file.size, 0));
+        for (const [token, file] of used) {
+            const name = (await addMediaFile({
+                desiredName: file.name,
+                data: new Uint8Array(await file.arrayBuffer()),
             }, readOnly)).val;
-            const markup = mediaMarkup(asset.name, asset.file.type);
+            const markup = mediaMarkup(name, file.type);
             fields = fields.map((value) => value.replaceAll(token, markup));
         }
         return fields;

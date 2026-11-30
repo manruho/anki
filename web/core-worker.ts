@@ -1,5 +1,6 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
+import { String as ProtoString } from "../.build/generated/anki/generic_pb";
 import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
 import { TrashMediaFilesRequest } from "../.build/generated/anki/media_pb";
 import routes from "../.build/generated/rpc.json";
@@ -36,8 +37,8 @@ interface CoreModule {
 
 type Request = { id: number } & (
     | { action: "init"; languages: string[] }
-    | { action: "save"; allowMediaRecovery: boolean }
-    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
+    | { action: "save" }
+    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
 );
@@ -53,6 +54,10 @@ let unsaved = false;
 let recoveringEditorSave = false;
 const mediaRecoveryMethods = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
 const stagedTrashSources = new Set<string>();
+const editorWriteNames = new Map([
+    ["addNote", "Add note"], ["updateNotes", "Edit note"], ["changeNotetype", "Change note type"],
+]);
+class RetryEditorWrite extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -136,6 +141,30 @@ function persistTrashDeletion(module: CoreModule): Promise<void> {
     });
 }
 
+async function saveEditorWrite(module: CoreModule, method: string, bytes: Uint8Array): Promise<Uint8Array> {
+    const name = editorWriteNames.get(method);
+    if (!name) throw new Error(`Unexpected editor write: ${method}`);
+    // Isolate this edit from the preceding undo step, including coalesced note updates.
+    const step = call(module, "addCustomUndoEntry", new ProtoString({ val: name }).toBinary());
+    let result: Uint8Array;
+    try {
+        result = call(module, method, bytes);
+    } catch (error) {
+        call(module, "undo", new Uint8Array());
+        throw error;
+    }
+    call(module, "mergeUndoEntries", step);
+    try {
+        await save(module);
+    } catch (error) {
+        call(module, "undo", new Uint8Array());
+        unsaved = false;
+        recoveringEditorSave = true;
+        throw new RetryEditorWrite(error instanceof Error ? error.message : String(error));
+    }
+    return result;
+}
+
 async function open(languages: string[]): Promise<void> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
     await new Promise<void>((resolve, reject) => {
@@ -183,18 +212,14 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     const module = core;
     if (!module) throw new Error("The collection is not open.");
     if (request.action === "save") {
-        try {
-            await save(module);
-        } catch (error) {
-            recoveringEditorSave ||= request.allowMediaRecovery;
-            throw error;
-        }
+        await save(module);
         return;
     }
     const mediaRecovery = recoveringEditorSave && request.action === "rpc" && mediaRecoveryMethods.has(request.method);
     if (unsaved && !mediaRecovery) await save(module);
     switch (request.action) {
         case "rpc": {
+            if (request.editorWrite) return saveEditorWrite(module, request.method, request.bytes);
             const result = call(module, request.method, request.bytes);
             if (mediaRecovery) {
                 if (request.method === "trashMediaFiles") {
@@ -240,7 +265,10 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
             self.postMessage({ id: data.id, data: result }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
-            self.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) });
+            self.postMessage({
+                id: data.id, error: error instanceof Error ? error.message : String(error),
+                retryEditorWrite: error instanceof RetryEditorWrite,
+            });
         }
     });
 };
