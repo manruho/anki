@@ -5,7 +5,7 @@ import type { Card } from "../.build/generated/anki/cards_pb";
 import {
     BuryOrSuspendCardsRequest_Mode, CardAnswer_Rating, type CongratsInfoResponse, type SchedulingStates,
 } from "../.build/generated/anki/scheduler_pb";
-import { frameSource, insertComparison, prepareTyping, renderNodes, type TypedAnswer } from "./card-content";
+import { renderCardContent } from "./card-content";
 import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 
 interface ReviewerOptions extends StudyActions {
@@ -28,9 +28,7 @@ const reviews = [
 interface ActiveCard {
     card: Card;
     states: SchedulingStates;
-    answer: string;
-    typed?: TypedAnswer;
-    css: string;
+    renderAnswer: (provided: string) => Promise<string>;
     startedAt: number;
 }
 
@@ -117,24 +115,21 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         }
         const card = item.card;
         const rendered = await renderExistingCard({ cardId: card.id }, readOnly);
-        const question = await prepareTyping(renderNodes(rendered.questionNodes), card.noteId, card.templateIdx);
-        const source = await frameSource(question.question, rendered.css, card.templateIdx, true);
-        active = { card, states: item.states, answer: renderNodes(rendered.answerNodes),
-            typed: question.typed, css: rendered.css, startedAt: performance.now() };
+        const { question, requiresTyping, renderAnswer } = await renderCardContent(rendered, card.templateIdx, card.noteId);
+        active = { card, states: item.states, renderAnswer, startedAt: performance.now() };
         showTools(card.flags & 7);
-        frame.srcdoc = source;
+        frame.srcdoc = question;
         reveal.hidden = false;
-        typedLabel.hidden = !question.typed;
-        if (question.typed) typed.focus();
+        typedLabel.hidden = !requiresTyping;
+        if (requiresTyping) typed.focus();
     }
 
     async function revealAnswer(): Promise<void> {
         if (!active || answerShown) return;
-        const { card, states, answer, typed: expected, css, startedAt } = active;
-        const [intervals, comparison] = await Promise.all([
-            describeNextStates(states, readOnly), insertComparison(answer, expected, typed.value),
+        const { card, states, renderAnswer, startedAt } = active;
+        const [intervals, source] = await Promise.all([
+            describeNextStates(states, readOnly), renderAnswer(typed.value),
         ]);
-        const source = await frameSource(comparison, css, card.templateIdx, false);
         stopReplay();
         frame.srcdoc = source;
         answerShown = true;

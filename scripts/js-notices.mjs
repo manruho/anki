@@ -5,6 +5,10 @@ const licenses = {
         copyright: "Copyright 2021-2024 Buf Technologies, Inc.",
         files: ["protobuf-LICENSE", "protobuf-varint-LICENSE"],
     },
+    "katex@0.19.1": {
+        copyright: "Copyright (c) 2013-2020 Khan Academy and other contributors",
+        files: ["../node_modules/katex/LICENSE"],
+    },
 };
 
 const { outputs } = JSON.parse(readFileSync(process.argv[2], "utf8"));
