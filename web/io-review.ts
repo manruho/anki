@@ -10,6 +10,55 @@ import {
 import type { Size } from "@anki/routes/image-occlusion/types";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const SAFE_NOTE_TAGS = new Set([
+    "B", "STRONG", "I", "EM", "U", "S", "SUB", "SUP", "BR",
+    "DIV", "P", "SPAN", "UL", "OL", "LI", "CODE", "PRE",
+]);
+
+/**
+ * Sanitizes Image Occlusion note field HTML (Header / Back Extra) to a strict
+ * formatting-only allowlist with no attributes, preventing XSS when editing or
+ * previewing imported third-party APKG notes.
+ */
+export function sanitizeNoteHtml(html: string): string {
+    if (!html) return "";
+    const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+    const root = parsed.body.firstElementChild;
+    if (!root) return "";
+
+    const sanitizeNode = (node: Node): Node | null => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            return parsed.createTextNode(node.textContent ?? "");
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return null;
+        const el = node as Element;
+        const tag = el.tagName.toUpperCase();
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "IFRAME" || tag === "OBJECT" || tag === "EMBED" || tag === "SVG" || tag === "MATH") {
+            return null;
+        }
+        if (SAFE_NOTE_TAGS.has(tag)) {
+            const clean = parsed.createElement(tag.toLowerCase());
+            for (const child of Array.from(el.childNodes)) {
+                const safeChild = sanitizeNode(child);
+                if (safeChild) clean.append(safeChild);
+            }
+            return clean;
+        }
+        const frag = parsed.createDocumentFragment();
+        for (const child of Array.from(el.childNodes)) {
+            const safeChild = sanitizeNode(child);
+            if (safeChild) frag.append(safeChild);
+        }
+        return frag;
+    };
+
+    const out = parsed.createElement("div");
+    for (const child of Array.from(root.childNodes)) {
+        const safeChild = sanitizeNode(child);
+        if (safeChild) out.append(safeChild);
+    }
+    return out.innerHTML;
+}
 
 export interface IoShapeProperties {
     activeShapeColor: string;
@@ -286,7 +335,7 @@ export function buildOcclusionSvg(
     const svg = doc.createElementNS(SVG_NS, "svg");
     svg.setAttribute("id", "image-occlusion-svg");
     svg.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
-    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
 
     for (const shape of activeShapes) {
         const el = createSvgShapeElement(
