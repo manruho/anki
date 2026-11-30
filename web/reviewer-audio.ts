@@ -1,5 +1,7 @@
 import type { Playback } from "./card-content";
 
+type PlaylistEntry = Playback | { player: HTMLMediaElement };
+
 export function createReviewerAudio() {
     let playback: AbortController | undefined;
 
@@ -8,21 +10,41 @@ export function createReviewerAudio() {
         playback = undefined;
     }
 
-    function play(entries: Playback[]): void {
+    function play(entries: PlaylistEntry[]): void {
         stop();
         const { signal } = playback = new AbortController();
         void (async () => {
             for (const entry of entries) {
                 if (signal.aborted) break;
-                const started = await (("speech" in entry)
-                    ? speak(entry.speech, signal)
-                    : playFile(entry, signal));
+                const started = await ("player" in entry ? playInline(entry.player, signal)
+                    : "speech" in entry ? speak(entry.speech, signal) : playFile(entry, signal));
                 if (!started) break;
             }
         })();
     }
 
     return { play, stop };
+}
+
+function playInline(player: HTMLMediaElement, signal: AbortSignal): Promise<boolean> {
+    return new Promise((resolve) => {
+        function finish(advance: boolean): void {
+            signal.removeEventListener("abort", cancel);
+            player.removeEventListener("ended", ended);
+            player.removeEventListener("error", ended);
+            resolve(advance);
+        }
+        function ended(): void { finish(true); }
+        function cancel(): void {
+            player.pause();
+            finish(false);
+        }
+        player.currentTime = 0;
+        signal.addEventListener("abort", cancel, { once: true });
+        player.addEventListener("ended", ended, { once: true });
+        player.addEventListener("error", ended, { once: true });
+        void player.play().catch((error: DOMException) => finish(error.name !== "NotAllowedError"));
+    });
 }
 
 function playFile(entry: Extract<Playback, { url: string }>, signal: AbortSignal): Promise<boolean> {

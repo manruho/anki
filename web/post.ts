@@ -10,7 +10,14 @@ type WorkerAction =
     | { action: "stage-image"; name: string; bytes: Uint8Array }
     | { action: "unstage-image"; path: string };
 
-type WorkerResult = Uint8Array | null | undefined;
+export interface CollectionStorageIdentity {
+    id: string;
+    hadCollection: boolean;
+    hadMarker: boolean;
+}
+
+type BinaryResult = Uint8Array | null | undefined;
+type WorkerResult = BinaryResult | CollectionStorageIdentity;
 type Reply = { id: number; data?: WorkerResult; error?: string; retryEditorWrite?: boolean; mutationApplied?: boolean };
 export class RetryEditorWrite extends Error {}
 export class RpcSaveError extends Error {}
@@ -23,6 +30,8 @@ let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
 
+function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
+function send(input: Exclude<WorkerAction, { action: "init" }>, transfer?: Transferable[]): Promise<BinaryResult>;
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
@@ -126,8 +135,8 @@ export async function postProto<T>(
     }
 }
 
-export async function openCollection(): Promise<void> {
-    await send({ action: "init", languages: navigator.languages });
+export function openCollection(): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages: navigator.languages });
 }
 
 export async function saveCollection(): Promise<void> {

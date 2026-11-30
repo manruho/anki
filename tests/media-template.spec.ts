@@ -10,6 +10,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await page.locator('input[type="file"]').setInputFiles(fixture);
     await expect(page.getByText("Imported media-template.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
 
     const frame = page.locator("#card-content");
     const card = frame.contentFrame();
@@ -64,6 +65,8 @@ test("renders an imported template, plays its local audio and retains media afte
     await page.screenshot({ path: testInfo.outputPath("h2-mathjax.png") });
 
     await page.reload();
+    await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect(question).toBeVisible({ timeout: 30_000 });
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(player).toHaveJSProperty("duration", 1);
@@ -95,6 +98,7 @@ test("autoplays and replays hidden sound tags without adding inline controls, an
     await page.locator('input[type="file"]').setInputFiles(fixture);
     const deck = page.getByRole("button", { name: "Media · Geometry" });
     await deck.click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect.poll(async () => (await logged()).slice(-4)).toEqual(question);
     await logged(true);
     await page.getByRole("button", { name: "Replay audio" }).click();
@@ -112,6 +116,7 @@ test("plays a hidden video in an overlay without showing an inline player", asyn
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)));
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
     const field = editor.getByLabel("Front", { exact: true });

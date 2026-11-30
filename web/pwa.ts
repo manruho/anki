@@ -1,3 +1,7 @@
+import { getDeckNames } from "../.build/generated/backend";
+import type { CollectionStorageIdentity } from "./post";
+import { readOnly } from "./study-ui";
+
 export interface SwStatus {
     version: string;
     activeVersion: string;
@@ -13,13 +17,13 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 interface CollectionSentinel {
-    hadDecks: boolean;
-    deckCount: number;
-    updatedAt: number;
+    id?: string | null;
+    hadDecks?: boolean;
 }
 
 export interface PwaController {
-    recordCollectionState(deckCount: number): void;
+    collectionOpened(identity: CollectionStorageIdentity): Promise<void>;
+    acknowledgeCollection(): void;
     notifyQuotaError(): void;
     notifyBootFailure(): void;
     openStorageDialog(): void;
@@ -59,10 +63,9 @@ function readSentinel(): CollectionSentinel | null {
     }
 }
 
-function writeSentinel(value: CollectionSentinel | null): void {
+function writeSentinel(id: string | null): void {
     try {
-        if (!value) localStorage.removeItem(sentinelKey());
-        else localStorage.setItem(sentinelKey(), JSON.stringify(value));
+        localStorage.setItem(sentinelKey(), JSON.stringify({ id }));
     } catch {
         // Ignore storage errors in restricted private browsing modes.
     }
@@ -125,6 +128,7 @@ export function initPwa(options: {
     const evictionBanner = byId("eviction-banner");
     const evictionPersistButton = byId<HTMLButtonElement>("eviction-persist");
     const evictionDismissButton = byId<HTMLButtonElement>("eviction-dismiss");
+    let collectionId: string | undefined;
 
     const storageWarning = byId("storage-warning");
     const storageWarningText = byId("storage-warning-text");
@@ -344,10 +348,12 @@ export function initPwa(options: {
         void refreshSwUi();
         void requestPersistence();
     });
-    evictionDismissButton?.addEventListener("click", () => {
+    function acknowledgeCollection(): void {
+        if (collectionId) writeSentinel(collectionId);
         if (evictionBanner) evictionBanner.hidden = true;
-        writeSentinel(null);
-    });
+        void refreshStorageUi();
+    }
+    evictionDismissButton?.addEventListener("click", acknowledgeCollection);
     storageWarningOpen?.addEventListener("click", () => openStorageDialog());
     for (const button of trashButtons) {
         button?.addEventListener("click", async () => {
@@ -596,17 +602,22 @@ export function initPwa(options: {
     void refreshStorageUi();
 
     return {
-        recordCollectionState(deckCount: number): void {
+        async collectionOpened({ id, hadCollection, hadMarker }): Promise<void> {
+            collectionId = id;
             const previous = readSentinel();
-            if (deckCount > 0) {
-                if (evictionBanner) evictionBanner.hidden = true;
-                writeSentinel({ hadDecks: true, deckCount, updatedAt: Date.now() });
-            } else if (previous?.hadDecks && evictionBanner) {
-                evictionBanner.hidden = false;
+            const evicted = previous?.id !== undefined ? previous.id !== id
+                : previous?.hadDecks && (!hadCollection || (!hadMarker
+                    && !(await getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly)).entries.length));
+            if (evicted) {
+                if (previous?.id === undefined) writeSentinel(null);
+                if (evictionBanner) evictionBanner.hidden = false;
                 announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
+                void refreshStorageUi();
+            } else {
+                acknowledgeCollection();
             }
-            void refreshStorageUi();
         },
+        acknowledgeCollection,
         notifyQuotaError(): void {
             if (storageWarning && storageWarningText) {
                 storageWarningText.textContent = "Browser storage is full or blocked. Empty media trash or free up space, then retry saving.";

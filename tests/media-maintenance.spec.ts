@@ -57,6 +57,7 @@ test("pastes and records media into a note, then checks missing and unused media
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator("#card-content");
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
@@ -108,6 +109,7 @@ test("keeps both media files when two unused files have the same name in trash",
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
     const field = editor.getByLabel("Front", { exact: true });
     const check = page.getByRole("dialog", { name: "Media check" });
@@ -144,6 +146,7 @@ test("keeps media-check repairs and other unsaved fields in an open editor", asy
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
     const front = editor.getByLabel("Front", { exact: true });
@@ -179,6 +182,7 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
     await editor.getByLabel("Front", { exact: true }).evaluate((input) => {
@@ -237,6 +241,7 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("link", { name: "Edit note" }).click();
     const editor = page.getByRole("region", { name: "Collection editor" });
     const front = editor.getByLabel("Front", { exact: true });
