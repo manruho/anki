@@ -1,13 +1,12 @@
 import {
-    answerCard, describeNextStates, extractAvTags, getCurrentDeck, getDeckNames,
+    answerCard, describeNextStates, getCurrentDeck, getDeckNames,
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
-import type { RenderedTemplateNode } from "@generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { importPackage, readMedia, saveCollection } from "@generated/post";
+import { importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
-import { IO_CARD_EXTRA_CSS, enhanceImageOcclusionCard } from "./io-review";
+import { renderCardContent } from "./card-content";
 import { initPwa } from "./pwa";
 import { collectionChanges, collectionDidChange, routeHref, startShell } from "./shell";
 
@@ -29,13 +28,6 @@ const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
 const readOnly = { alertOnError: false, persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
-const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
-const mimeTypes: Record<string, string> = {
-    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
-    svg: "image/svg+xml", webp: "image/webp", avif: "image/avif",
-    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
-    mp4: "video/mp4", webm: "video/webm",
-};
 
 let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
 let ready = false;
@@ -91,83 +83,6 @@ function showEmpty(title: string, description: string): void {
     editIo.hidden = true;
 }
 
-function renderNodes(nodes: RenderedTemplateNode[]): string {
-    return nodes.map(({ value }) => value.case === "text" ? value.value
-        : value.case === "replacement" ? value.value.currentText : "").join("");
-}
-
-async function mediaUrl(source: string): Promise<string | undefined> {
-    const names = new Set([source]);
-    try {
-        names.add(decodeURIComponent(source));
-    } catch {
-        // Anki also stores literal percent signs in media references.
-    }
-    for (const name of names) {
-        const type = mimeTypes[name.split(".").at(-1)?.toLowerCase() ?? ""];
-        if (!type || /[:/\\\0]/.test(name)) continue;
-        const bytes = await readMedia(name);
-        if (!bytes) continue;
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(new Blob([bytes], { type }));
-        });
-    }
-}
-
-function disableNavigation(content: DocumentFragment): void {
-    for (const node of content.querySelectorAll("iframe, object, embed, script, link, meta, base, animate, set")) {
-        node.remove();
-    }
-    for (const node of content.querySelectorAll("*")) {
-        for (const attr of Array.from(node.attributes)) {
-            if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
-                && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
-            if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
-        }
-        if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
-    }
-}
-
-async function frameSource(text: string, css: string, questionSide: boolean): Promise<{ html: string; isIo: boolean }> {
-    const side = await extractAvTags({ text, questionSide }, readOnly);
-    const template = document.createElement("template");
-    template.innerHTML = side.text;
-    disableNavigation(template.content);
-    const mediaAttributes = template.content.querySelectorAll("[src], [poster], [srcset]");
-    await Promise.all(Array.from(mediaAttributes, async (node) => {
-        node.removeAttribute("srcset");
-        for (const attr of ["src", "poster"]) {
-            const value = node.getAttribute(attr);
-            if (value === null) continue;
-            const url = await mediaUrl(value);
-            if (url) node.setAttribute(attr, url);
-            else node.removeAttribute(attr);
-        }
-    }));
-    const isIo = await enhanceImageOcclusionCard(template.content, css);
-    for (const { value } of side.avTags) {
-        if (value.case !== "soundOrVideo") continue;
-        const url = await mediaUrl(value.value);
-        if (url) {
-            const player = document.createElement(url.startsWith("data:video/") ? "video" : "audio");
-            player.src = url;
-            player.controls = true;
-            template.content.append(player);
-        }
-    }
-
-    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
-    const safeCss = css.replace(/<\/style/gi, "<\\/style");
-    const extraCss = isIo ? IO_CARD_EXTRA_CSS : "";
-    return {
-        html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video{max-width:100%}${safeCss}${extraCss}</style></head><body class="card">${template.innerHTML}</body></html>`,
-        isIo,
-    };
-}
-
 async function refreshDecks(): Promise<void> {
     const [{ entries }, current] = await Promise.all([
         getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly),
@@ -186,7 +101,7 @@ async function refreshDecks(): Promise<void> {
             collectionDidChange("current-deck");
             await refreshDecks();
             await nextCard();
-            byId("deck-title").focus();
+            byId("deck-title").focus({ preventScroll: true });
         });
         decks.append(button);
     }
@@ -211,18 +126,16 @@ async function nextCard(): Promise<void> {
     }
     const id = next.card.id;
     const rendered = await renderExistingCard({ cardId: id }, readOnly);
-    const [question, answer] = await Promise.all([
-        frameSource(renderNodes(rendered.questionNodes), rendered.css, true),
-        frameSource(renderNodes(rendered.answerNodes), rendered.css, false),
-    ]);
-    card = { id, states: next.states, startedAt: performance.now(), answer: answer.html };
-    frame.srcdoc = question.html;
+    const [question, answer] = await renderCardContent(rendered, next.card.templateIdx);
+    card = { id, states: next.states, startedAt: performance.now(), answer };
+    frame.srcdoc = question;
     frame.hidden = false;
     empty.hidden = true;
     reveal.hidden = false;
     cardInfo.href = routeHref({ page: "card-info", id });
     cardInfo.hidden = false;
-    if (question.isIo || answer.isIo) {
+    const isIo = question.includes('id="image-occlusion-svg"') || answer.includes('id="image-occlusion-svg"');
+    if (isIo) {
         editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
         editIo.hidden = false;
     } else {
@@ -315,6 +228,7 @@ packageInput.onchange = () => {
         collectionDidChange("import");
         await refreshDecks();
         await nextCard();
+        study.focus({ preventScroll: true });
         notice.textContent = `Imported ${file.name}`;
     });
 };
