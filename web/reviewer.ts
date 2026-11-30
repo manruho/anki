@@ -6,6 +6,7 @@ import {
     BuryOrSuspendCardsRequest_Mode, CardAnswer_Rating, type CongratsInfoResponse, type SchedulingStates,
 } from "../.build/generated/anki/scheduler_pb";
 import { renderCardContent } from "./card-content";
+import { routeHref } from "./shell";
 import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 
 interface ReviewerOptions extends StudyActions {
@@ -15,6 +16,7 @@ interface ReviewerOptions extends StudyActions {
     updateUndo: () => Promise<void>;
     undo: () => void;
     back: () => void;
+    onKeydown: (event: KeyboardEvent) => void;
 }
 
 const flags = ["No flag", "Red", "Orange", "Green", "Blue", "Pink", "Turquoise", "Purple"];
@@ -41,11 +43,12 @@ function hiddenByDetails(player: HTMLMediaElement): boolean {
     return false;
 }
 
-export function createReviewer({ run, commit, blocked, finished, counts, changed, updateUndo, undo, back }: ReviewerOptions) {
+export function createReviewer({ run, commit, blocked, finished, counts, changed, updateUndo, undo, back, onKeydown }: ReviewerOptions) {
     const reviewer = byId("reviewer");
     let frame = byId<HTMLIFrameElement>("card-content");
     const reveal = byId<HTMLButtonElement>("reveal");
     const editNote = byId<HTMLAnchorElement>("edit-note");
+    const cardInfo = byId<HTMLAnchorElement>("card-info");
     const ratings = byId("ratings");
     const typedLabel = byId("typed-label");
     const typed = byId<HTMLInputElement>("typed-answer");
@@ -65,7 +68,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         replacement.addEventListener("load", () => {
             const doc = replacement.contentDocument;
             if (frame !== replacement || !active || doc?.URL !== "about:srcdoc") return;
-            doc.addEventListener("keydown", shortcuts);
+            doc.addEventListener("keydown", onKeydown);
             replayButton.hidden = !players().length;
         });
         frame.replaceWith(replacement);
@@ -110,6 +113,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         reviewer.hidden = true;
         reveal.hidden = true;
         editNote.hidden = true;
+        cardInfo.hidden = true;
         typedLabel.hidden = true;
         typed.value = "";
         ratings.hidden = true;
@@ -136,8 +140,10 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         showTools(card.flags & 7);
         replaceFrame(question);
         reveal.hidden = false;
-        editNote.href = `#edit-note/${card.noteId}`;
+        editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
         editNote.hidden = false;
+        cardInfo.href = routeHref({ page: "card-info", id: card.id });
+        cardInfo.hidden = false;
         typedLabel.hidden = !requiresTyping;
         if (requiresTyping) typed.focus();
     }
@@ -226,8 +232,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     }
 
     function shortcuts(event: KeyboardEvent): void {
-        if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || blocked()
-            || document.querySelector("dialog[open]")) return;
+        if (blocked()) return;
         const target = event.target as Element | null;
         const editing = target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
         const key = event.key.toLowerCase();
@@ -259,6 +264,5 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     }
 
     reveal.onclick = () => void run(revealAnswer);
-    document.addEventListener("keydown", shortcuts);
-    return { next, clear };
+    return { next, clear, shortcuts };
 }

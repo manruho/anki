@@ -1,3 +1,5 @@
+import "@anki/routes/base.scss";
+import "./style.css";
 import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
@@ -8,19 +10,14 @@ import { errors, showError, type EditorSession } from "./editor/ui";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
+import { collectionDidChange, isStudyRoute, startShell, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
-import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
+import { importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
-type View = "home" | "overview" | "review" | "completion";
-type StudyDestination = { view: "home" } | { view: Exclude<View, "home">; deckId: bigint };
-const studyRoutes = {
-    home: "#deck-home",
-    overview: "#overview",
-    review: "#review",
-    completion: "#completion",
-} satisfies Record<View, string>;
+type StudyDestination = Exclude<StudyRoute, { page: "study" }>;
+type View = StudyDestination["page"];
 const study = byId("study-section");
-const workspace = byId("workspace");
+const editorPanel = byId("editor-panel");
 const deckTree = byId("decks");
 const deckControls = byId("deck-controls");
 const title = byId("deck-title");
@@ -33,7 +30,7 @@ const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const undoButton = byId<HTMLButtonElement>("undo");
 
-let view: View = "home";
+let view: View = "deck-home";
 let viewDeckId: bigint | undefined;
 let current: Deck;
 let ready = false;
@@ -43,8 +40,6 @@ let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
-let activeHash: string | undefined;
-let activeHistoryIndex = 0;
 let collectionQueue = Promise.resolve();
 let collectionActions = 0;
 
@@ -66,7 +61,7 @@ function setBusy(value: boolean): void {
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = !ready || blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
+        "#study-view aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
     )) {
         control.disabled = value || (!!pending && pending.button !== control);
     }
@@ -99,14 +94,14 @@ function refreshStudyIfNeeded(): void {
     if (!ready || study.hidden || blocked() || (!collectionChanged && !requestedView)) return;
     const refreshNeeded = collectionChanged;
     const requested = requestedView;
-    const hash = activeHash;
+    const hash = location.hash;
     collectionChanged = false;
     requestedView = undefined;
     if (!refreshNeeded && requested && "deckId" in requested
-        && requested.view === view && requested.deckId === viewDeckId && requested.deckId === current.id) return;
+        && requested.page === view && requested.deckId === viewDeckId && requested.deckId === current.id) return;
     void run(async () => {
         if (refreshNeeded) await refresh();
-        const target = requested?.view ?? view;
+        const target = requested?.page ?? view;
         if (requested && "deckId" in requested && !deckHome.get(requested.deckId)) {
             showHome();
             title.focus();
@@ -115,17 +110,18 @@ function refreshStudyIfNeeded(): void {
         if (requested && "deckId" in requested && requested.deckId !== current.id) {
             await commit(() => setCurrentDeck({ did: requested.deckId }, readOnly), async () => {
                 await refresh();
-                if (!study.hidden && activeHash === hash && location.hash === hash) await showTarget();
+                collectionDidChange("current-deck");
+                if (!study.hidden && location.hash === hash) await showTarget();
             });
         } else {
             await showTarget();
         }
 
         async function showTarget(): Promise<void> {
-            if (target === "review" || target === "completion") await startReview();
+            if (target === "review" || target === "congrats") await startReview();
             else if (target === "overview") showOverview();
             else showHome();
-            if (requested?.view === "home") title.focus();
+            if (requested?.page === "deck-home") title.focus();
         }
     });
 }
@@ -165,7 +161,10 @@ const commit: Commit = async (operation, saved, retryButton) => {
 const deckHome = createDeckHome({
     run, commit, blocked,
     select: async (id) => {
-        await commit(() => setCurrentDeck({ did: id }, readOnly), async () => changed("", "overview"));
+        await commit(() => setCurrentDeck({ did: id }, readOnly), async () => {
+            collectionDidChange("current-deck");
+            await changed("", "overview");
+        });
         title.focus();
     },
     changed,
@@ -176,16 +175,21 @@ const reviewer = createReviewer({
     finished: showCompletion,
     counts: updateCounts,
     changed: async (notice) => {
+        collectionDidChange("review");
         await refresh();
         await reviewer.next();
         byId("notice").textContent = notice;
     },
-    updateUndo,
+    updateUndo: async () => {
+        collectionDidChange("review");
+        await updateUndo();
+    },
     undo: () => undoButton.click(),
     back: () => void run(async () => {
         showOverview();
         title.focus();
     }),
+    onKeydown: studyShortcut,
 });
 
 function updateCounts(newCount: number, learning: number, review: number): void {
@@ -210,17 +214,15 @@ async function refresh(): Promise<void> {
 async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
     await refresh();
     if ((target ?? view) === "overview") showOverview();
-    else if ((target ?? view) === "home") showHome();
+    else if (target === "home" || (!target && view === "deck-home")) showHome();
     byId("notice").textContent = notice;
 }
 
 function setView(target: View): void {
     view = target;
-    viewDeckId = target === "home" ? undefined : current.id;
-    const hash = target === "home" ? studyRoutes.home : `${studyRoutes[target]}/${viewDeckId}`;
-    if (study.hidden || activeHash === undefined || activeHash !== location.hash || activeHash === hash) return;
-    history.replaceState(history.state, "", hash);
-    activeHash = hash;
+    viewDeckId = target === "deck-home" ? undefined : current.id;
+    if (!ready || study.hidden) return;
+    shell.replaceStudyRoute(target === "deck-home" ? { page: target } : { page: target, deckId: current.id });
 }
 
 function showSummary(target: View, heading: string, phase: string, subtitle: string, body: string): void {
@@ -236,7 +238,7 @@ function showSummary(target: View, heading: string, phase: string, subtitle: str
 
 function showHome(): void {
     const hasDecks = deckHome.hasStudyDecks();
-    showSummary("home", "Your collection", "DECK HOME", hasDecks ? "Choose a deck to study" : "Ready when you are",
+    showSummary("deck-home", "Your collection", "DECK HOME", hasDecks ? "Choose a deck to study" : "Ready when you are",
         hasDecks ? "Select a deck to see what’s due, manage its cards, or start studying."
             : "Create a deck or import an Anki package to get started.");
     byId("counts").hidden = true;
@@ -277,7 +279,7 @@ function showCompletion(info: CongratsInfoResponse): void {
         info.reviewRemaining ? "You’ve reached today’s review limit." : "",
         info.haveUserBuried || info.haveSchedBuried ? "Some cards are buried." : "",
     ].filter(Boolean).join(" ");
-    showSummary("completion", current.name, "SESSION COMPLETE", "No cards due",
+    showSummary("congrats", current.name, "SESSION COMPLETE", "No cards due",
         details || "Congratulations! You’ve finished for now.");
     const toolbar = byId("deck-actions");
     toolbar.append(
@@ -296,8 +298,9 @@ function showCompletion(info: CongratsInfoResponse): void {
 }
 
 undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async ({ operation }) => {
+    collectionDidChange("review");
     await refresh();
-    if (view === "review" || view === "completion") await startReview();
+    if (view === "review" || view === "congrats") await startReview();
     else if (view === "overview") showOverview();
     else showHome();
     byId("notice").textContent = `Undid ${operation}`;
@@ -313,6 +316,7 @@ packageInput.onchange = () => {
         await withCollection(async () => {
             await importPackage(file);
             pwa.acknowledgeCollection();
+            collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
         });
         await changed(`Imported ${file.name}`, "home");
@@ -320,64 +324,49 @@ packageInput.onchange = () => {
     });
 };
 
-function route(): void {
-    const { hash } = location;
-    if (hash === activeHash) return;
-    const historyIndex: number | undefined = history.state?.ankiRouteIndex;
-    if (activeEditor?.isDirty() && !confirm("Discard your unsaved changes?")) {
-        history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
-        return;
-    }
-    activeHistoryIndex = historyIndex ?? activeHistoryIndex + 1;
-    if (historyIndex === undefined) {
-        history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
-    }
-    activeHash = hash;
+function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
     requestedView = undefined;
-    const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
-    const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
-    for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
-        if (link.hash === `#${page}`) link.setAttribute("aria-current", "page");
-        else link.removeAttribute("aria-current");
-    }
-    study.toggleAttribute("hidden", page !== "study");
-    workspace.hidden = page === "study";
-    deckTree.inert = deckControls.inert = page !== "study";
-    workspace.replaceChildren();
+    const studying = isStudyRoute(route);
+    const editing = route?.page === "add-note" || route?.page === "note-types";
+    study.hidden = !studying;
+    editorPanel.hidden = !editing;
+    deckTree.inert = deckControls.inert = !studying;
+    study.append(notice);
+    editorPanel.replaceChildren();
     mountedEditor = undefined;
     activeEditor = undefined;
-    if (page === "study") {
-        study.append(notice);
-        if (hash === "#study-section") study.focus();
-        const destination = /^#(overview|review|completion)\/([1-9]\d*)$/.exec(hash);
-        if (hash === studyRoutes.home) requestedView = { view: "home" };
-        else if (destination) requestedView = {
-            view: destination[1] as Exclude<View, "home">,
-            deckId: BigInt(destination[2]),
-        };
-        else if (view !== "home") setView(view);
+    if (studying) {
+        if (route.page !== "study") requestedView = route;
+        else if (view !== "deck-home") setView(view);
         refreshStudyIfNeeded();
         return;
     }
+    if (!editing) return;
+    const editorRoute = route;
+    if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
-        workspace.replaceChildren(panel, notice);
+        editorPanel.replaceChildren(panel, notice);
         activeEditor = undefined;
         const changed = () => {
             collectionChanged = true;
+            collectionDidChange("edit");
             refreshStudyIfNeeded();
         };
         const deps = { changed, withCollection };
-        const mounted = page === "note-types" ? mountNotetypes(panel, {
-            ...deps,
-            renderPreview: renderCardSide,
-        }) : mountEditor(panel, {
-            ...deps,
-            noteId: noteId === undefined ? undefined : BigInt(noteId),
-            selection,
-            refresh: async (selection) => {
-                if (panel.isConnected) await mountPanel(selection);
-            },
+        const mounted = opened.then(async () => {
+            if (!panel.isConnected) return;
+            return editorRoute.page === "note-types" ? mountNotetypes(panel, {
+                ...deps,
+                renderPreview: renderCardSide,
+            }) : mountEditor(panel, {
+                ...deps,
+                noteId: editorRoute.noteId,
+                selection,
+                refresh: async (selection) => {
+                    if (panel.isConnected) await mountPanel(selection);
+                },
+            });
         });
         mountedEditor = mounted.then((session) => {
             if (panel.isConnected) activeEditor = session;
@@ -393,34 +382,43 @@ function route(): void {
     void mountPanel();
 }
 
-document.addEventListener("keydown", (event) => {
-    if (event.key !== "?" || event.defaultPrevented || event.isComposing || event.repeat
-        || event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
-    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
-    if (document.querySelector("dialog[open]:not(#shortcuts-dialog)")) return;
-    event.preventDefault();
-    pwa.toggleShortcutsDialog();
+function studyShortcut(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (event.key === "?" && !event.ctrlKey && !event.metaKey
+        && !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+        && !document.querySelector("dialog[open]:not(#shortcuts-dialog)")) {
+        event.preventDefault();
+        pwa.toggleShortcutsDialog();
+        return;
+    }
+    if (!ready || study.hidden || target?.closest?.("audio, video") || document.querySelector("dialog[open]")) return;
+    reviewer.shortcuts(event);
+}
+
+document.addEventListener("keydown", studyShortcut);
+
+const shell = startShell({
+    canLeave: () => !activeEditor?.isDirty() || confirm("Discard your unsaved changes?"),
+    onRoute: renderCollectionRoute,
+});
+window.addEventListener("beforeunload", (event) => {
+    if (activeEditor?.isDirty()) {
+        event.preventDefault();
+        event.returnValue = "";
+    }
 });
 
 void run(async () => {
     try {
-        await pwa.collectionOpened(await openCollection());
+        await pwa.collectionOpened(await shell.opened);
         await refresh();
-        ready = true;
         deckControls.hidden = false;
         showHome();
+        ready = true;
     } catch (error) {
-        showSummary("home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
+        showSummary("deck-home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
         pwa.notifyBootFailure();
         throw error;
     }
-    window.addEventListener("hashchange", route);
-    window.addEventListener("beforeunload", (event) => {
-        if (activeEditor?.isDirty()) {
-            event.preventDefault();
-            event.returnValue = "";
-        }
-    });
-    route();
 });

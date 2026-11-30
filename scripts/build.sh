@@ -21,12 +21,11 @@ if [[ ! -d "$upstream/.git" ]]; then
     https://github.com/ankitects/anki.git "$upstream"
 fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
-# Reuse the patched checkout and compiled dependencies on subsequent builds.
-if git -C "$upstream" apply --reverse --check "$root/patches/anki-emscripten.patch" 2>/dev/null; then
-  :
-else
-  git -C "$upstream" apply "$root/patches/anki-emscripten.patch"
-fi
+# Refresh the tracked sources without discarding the cached bridge and build artifacts.
+git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
+for browser_patch in anki-emscripten anki-svelte-browser; do
+  git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
+done
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
 cp core/{build.rs,Cargo.toml,main.rs} "$bridge/"
@@ -39,8 +38,11 @@ if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
   tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
   patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
 fi
-if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-fsrs-emscripten.patch" 2>/dev/null; then
-  git -C "$upstream" apply "$root/patches/anki-fsrs-emscripten.patch"
+fsrs_patch="$root/patches/anki-fsrs-emscripten.patch"
+fsrs_vendor='web-anki-core/fsrs/*'
+git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
+if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
+  git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
 if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-typeanswer-escape.patch" 2>/dev/null; then
   git -C "$upstream" apply "$root/patches/anki-typeanswer-escape.patch"
@@ -48,6 +50,7 @@ fi
 
 (
   cd "$upstream"
+  export STRINGS_TS="$generated/ftl.ts"
   export PROTOC_BINARY="$(command -v protoc)"
   export CC_wasm32_unknown_emscripten=emcc AR_wasm32_unknown_emscripten=emar
   export LIBSQLITE3_FLAGS="-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
@@ -67,17 +70,18 @@ fi
     '-C' 'link-arg=-sEXPORTED_RUNTIME_METHODS=["FS","IDBFS","HEAPU8"]'
 )
 product="$upstream/target/$target/release"
-cp "$product/web-anki-core.js" dist/core.mjs
-cp "$product/web_anki_core.wasm" dist/
 cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
+cp "$upstream/ts/lib/generated/ftl-helpers.ts" "$generated/"
 cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
   --plugin=protoc-gen-es="$root/node_modules/.bin/protoc-gen-es" \
   --es_out="$generated" --es_opt=target=ts "$upstream"/proto/anki/*.proto
-node_modules/.bin/esbuild web/app.ts web/core-worker.ts web/sw.ts --bundle --format=esm \
+node_modules/.bin/vite build --config web/vite.config.mjs
+cp "$product/web-anki-core.js" dist/core.mjs
+cp "$product/web_anki_core.wasm" dist/
+node_modules/.bin/esbuild web/core-worker.ts web/sw.ts --bundle --format=esm \
   --target=es2022 --outdir=dist --external:./core.mjs --minify --metafile="$cache/web-bundle.json"
-cp web/{index.html,style.css,manifest.webmanifest} LICENSE dist/
-rm -rf dist/icons
+cp web/manifest.webmanifest LICENSE dist/
 cp -R web/icons dist/icons
 cp fixtures/sample.apkg dist/
 (
@@ -100,7 +104,7 @@ test -s "$cache/wasm-licenses.txt"
   cat "$emscripten_dir/LICENSE" "$emscripten_dir/AUTHORS"
   printf '\n'
   cat "$cache/wasm-licenses.txt"
-  node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json"
+  node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json" "$cache/vite-packages.json"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/
 node "$root/scripts/generate-sw-manifest.mjs" dist

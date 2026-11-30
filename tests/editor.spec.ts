@@ -250,7 +250,7 @@ test("refreshes the edited study card after an in-flight reveal", async ({ page 
     await expect(card.getByText("Old answer")).toHaveCount(0);
 });
 
-test("opens editing routes when the first card cannot render", async ({ page }) => {
+test("opens editing routes when the first card cannot render on startup", async ({ page }) => {
     await page.addInitScript(() => {
         if (!sessionStorage.getItem("mock-render-error")) return;
         const post = Worker.prototype.postMessage;
@@ -268,11 +268,13 @@ test("opens editing routes when the first card cannot render", async ({ page }) 
     await page.getByLabel("Front", { exact: true }).fill("Test card", { timeout: 30_000 });
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
-    await page.evaluate(() => sessionStorage.setItem("mock-render-error", "1"));
     await page.goto("./#study");
-    await page.reload();
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
+    await expect(page).toHaveURL(/#review\/\d+$/);
+    await page.evaluate(() => sessionStorage.setItem("mock-render-error", "1"));
+    await page.reload();
     await expect(page.getByRole("alert")).toHaveText("Could not render this card.", { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Study card unavailable" })).toBeVisible();
     await page.getByRole("link", { name: "Add note", exact: true }).click();
@@ -314,6 +316,11 @@ test("protects unsaved edits when leaving the note editor or note type manager",
     });
     await study.click();
     await keepType;
+    await expect(page).toHaveURL(/#note-types$/);
+    await expect(name).toHaveValue("Unsaved note type name");
+    const keepTypeInStatistics = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await keepTypeInStatistics;
     await expect(page).toHaveURL(/#note-types$/);
     await expect(name).toHaveValue("Unsaved note type name");
     page.once("dialog", (dialog) => dialog.accept());

@@ -56,7 +56,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
     dialog.oncancel = (event) => { if (blocked()) event.preventDefault(); };
 
     function edit(title: string, submit: string, fields: HTMLElement[], save: () => Promise<void>): void {
-        byId("dialog-title").textContent = title;
+        byId("deck-dialog-title").textContent = title;
         byId("dialog-fields").replaceChildren(...fields);
         dialogError.hidden = true;
         ok.textContent = submit;
@@ -263,7 +263,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
                     await refresh(current);
                     tree.querySelector<HTMLButtonElement>(`[data-collapse="${node.deckId}"]`)?.focus();
                 },
-            )), "collapse");
+            )), "deck-collapse");
             collapse.dataset.collapse = String(node.deckId);
             collapse.setAttribute("aria-label", `${node.collapsed ? "Expand" : "Collapse"} ${node.name}`);
             collapse.setAttribute("aria-expanded", String(!node.collapsed));
