@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
+const reviewHistory = fileURLToPath(new URL("./fsrs-history.apkg", import.meta.url));
 
 test("serves the bundled JavaScript license notices from the footer", async ({ page }) => {
     await page.goto("./");
@@ -43,6 +44,19 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toHaveAttribute("aria-current", "true");
     await page.screenshot({ path: testInfo.outputPath("persisted-review.png") });
+});
+
+test("keeps review cards as reviews when importing a package through the UI", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
+    await page.locator('input[type="file"]').setInputFiles(reviewHistory);
+    await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#new-count")).toHaveText("0");
+    await expect(page.locator("#review-count")).toHaveText(/^[1-9]\d*$/);
 });
 
 test("does not let a second tab overwrite the same browser collection", async ({ page, context }) => {
