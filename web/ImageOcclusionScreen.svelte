@@ -33,6 +33,7 @@
     import {
         buildOcclusionSvg,
         parseShapePropertiesFromCss,
+        sanitizeNoteHtml,
     } from "./io-review";
     import { collectionDidChange, routeHref } from "./shell";
 
@@ -80,6 +81,30 @@
         occludeInactive = value;
         if (previewOpen) refreshPreview();
     });
+
+    const unsubNotes = notesDataStore.subscribe(() => {
+        if (previewOpen) refreshPreview();
+    });
+
+    let cleanupCanvasSync: (() => void) | undefined;
+
+    function attachCanvasPreviewSync(): void {
+        cleanupCanvasSync?.();
+        cleanupCanvasSync = undefined;
+        const fabricCanvas = (globalThis as { canvas?: { on: (e: string, cb: () => void) => void; off: (e: string, cb: () => void) => void } }).canvas;
+        if (!fabricCanvas) return;
+        const onCanvasChange = () => {
+            if (previewOpen) refreshPreview();
+        };
+        fabricCanvas.on("object:added", onCanvasChange);
+        fabricCanvas.on("object:modified", onCanvasChange);
+        fabricCanvas.on("object:removed", onCanvasChange);
+        cleanupCanvasSync = () => {
+            fabricCanvas.off("object:added", onCanvasChange);
+            fabricCanvas.off("object:modified", onCanvasChange);
+            fabricCanvas.off("object:removed", onCanvasChange);
+        };
+    }
 
     function clearMessages(): void {
         errorMessage = "";
@@ -301,11 +326,13 @@
         let nextOrd = 1;
         for (const item of shapesWithGroups) {
             const list = Array.isArray(item) ? item : [item];
-            if (list.length === 1 && list[0] instanceof Text) {
+            if (list.every((s) => s instanceof Text)) {
                 entries.push({ ordinal: 0, shapes: list });
                 continue;
             }
-            const existingOrd = list[0]?.ordinal;
+            const existingOrd = list.find(
+                (s) => !(s instanceof Text) && typeof s.ordinal === "number" && s.ordinal > 0,
+            )?.ordinal;
             const ord = typeof existingOrd === "number" && existingOrd > 0 ? existingOrd : nextOrd++;
             if (ord >= nextOrd) nextOrd = ord + 1;
             entries.push({ ordinal: ord, shapes: list });
@@ -393,11 +420,11 @@
             return;
         }
 
-        const fieldsData = (get(notesDataStore) as Array<{ textareaValue: string }> | undefined) ?? [];
-        const headerRaw = fieldsData[0]?.textareaValue?.trim() ?? "";
-        const backExtraRaw = fieldsData[1]?.textareaValue?.trim() ?? "";
-        const header = headerRaw ? `<div>${headerRaw}</div>` : "";
-        const backExtra = backExtraRaw ? `<div>${backExtraRaw}</div>` : "";
+        const fieldsData = (get(notesDataStore) as Array<{ textareaValue: string; divValue?: string }> | undefined) ?? [];
+        const headerRaw = sanitizeNoteHtml((fieldsData[0]?.textareaValue || fieldsData[0]?.divValue || "").trim());
+        const backExtraRaw = sanitizeNoteHtml((fieldsData[1]?.textareaValue || fieldsData[1]?.divValue || "").trim());
+        const header = headerRaw;
+        const backExtra = backExtraRaw;
         const tags = (get(tagsWritable) ?? []).filter((t) => Boolean(t && t.trim()));
 
         busy = true;
@@ -446,6 +473,8 @@
 
     onDestroy(() => {
         unsubHide();
+        unsubNotes();
+        cleanupCanvasSync?.();
         window.removeEventListener("paste", handlePaste);
         void releaseStagedImage();
     });
@@ -633,7 +662,7 @@
 
             <div class="io-preview-card">
                 {#if previewHeader}
-                    <div class="io-preview-text">{previewHeader}</div>
+                    <div class="io-preview-text">{@html sanitizeNoteHtml(previewHeader)}</div>
                 {/if}
                 <div
                     class="io-preview-stage"
@@ -643,7 +672,7 @@
                     {@html previewSvgMarkup}
                 </div>
                 {#if previewSide === "answer" && previewBackExtra}
-                    <div class="io-preview-text io-preview-extra">{previewBackExtra}</div>
+                    <div class="io-preview-text io-preview-extra">{@html sanitizeNoteHtml(previewBackExtra)}</div>
                 {/if}
             </div>
         </section>
@@ -652,13 +681,13 @@
     {#if mode}
         <div class="io-editor-meta">
             <span>Image: <strong>{imageName}</strong></span>
-            <span class="io-hint">Tools: Rectangle (R), Ellipse (O), Polygon (F), Text label (T), Select (V), Group (G)</span>
+            <span class="io-hint">Tools: Rectangle (R), Ellipse (E), Polygon (P), Text label (T), Select (S), Group (G)</span>
         </div>
         <div class="io-editor-stage" data-loaded={imageLoaded ? "true" : "false"}>
             {#key editorKey}
                 <ImageOcclusionPage
                     {mode}
-                    on:image-loaded={() => { imageLoaded = true; }}
+                    on:image-loaded={() => { imageLoaded = true; attachCanvasPreviewSync(); }}
                 />
             {/key}
         </div>
