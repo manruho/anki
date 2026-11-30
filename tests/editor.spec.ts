@@ -36,6 +36,8 @@ test("adds and checks a note, edits it from review and reopens it by ID", async 
 
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
     await expect(card.getByText("What is spaced repetition?")).toBeVisible();
     await page.getByRole("link", { name: "Edit note" }).click();
@@ -89,6 +91,8 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
     await add.click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
     await expect(card.getByText("[...]", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Show answer" }).click();
@@ -226,6 +230,8 @@ test("refreshes the edited study card after an in-flight reveal", async ({ page 
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const reveal = page.getByRole("button", { name: "Show answer" });
     await reveal.click();
     await expect(page.locator("#study-section")).toHaveAttribute("aria-busy", "true");
@@ -262,8 +268,12 @@ test("opens editing routes when the first card cannot render on startup", async 
     await page.getByLabel("Front", { exact: true }).fill("Test card", { timeout: 30_000 });
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
-    await page.evaluate(() => sessionStorage.setItem("mock-render-error", "1"));
     await page.goto("./#study");
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
+    await expect(page).toHaveURL(/#review\/\d+$/);
+    await page.evaluate(() => sessionStorage.setItem("mock-render-error", "1"));
     await page.reload();
     await expect(page.getByRole("alert")).toHaveText("Could not render this card.", { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Study card unavailable" })).toBeVisible();

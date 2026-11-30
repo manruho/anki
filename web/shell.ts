@@ -1,22 +1,19 @@
 import { cardStats, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, statisticsTitle,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, qtMiscBrowse, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
 import { openCollection } from "@generated/post";
+import type { CollectionStorageIdentity } from "./post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
 
-export type Route =
-    | { page: "study" }
-    | { page: "stats" }
-    | { page: "browse" }
-    | { page: "card-info" | "deck-options"; id: bigint }
-    | { page: "image-occlusion"; noteId?: bigint }
-    | { page: "add-note"; noteId?: bigint }
-    | { page: "note-types" };
+export type StudyRoute = { page: "study" } | { page: "deck-home" }
+    | { page: "overview" | "review" | "congrats"; deckId: bigint };
+export type Route = StudyRoute | { page: "stats" } | { page: "browse" } | { page: "card-info" | "deck-options"; id: bigint }
+    | { page: "image-occlusion"; noteId?: bigint } | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
 export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options";
 export const collectionChanges = new EventTarget();
 
@@ -27,6 +24,10 @@ export function collectionDidChange(change: CollectionChange): void {
 export function routeHref(route: Route): string {
     switch (route.page) {
         case "study": return "#study";
+        case "deck-home": return "#deck-home";
+        case "overview":
+        case "review":
+        case "congrats": return `#${route.page}/${route.deckId}`;
         case "stats": return "#stats";
         case "browse": return "#browse";
         case "card-info": return `#card-info/${route.id}`;
@@ -37,8 +38,20 @@ export function routeHref(route: Route): string {
     }
 }
 
+export function isStudyRoute(route: Route | undefined): route is StudyRoute {
+    return route?.page === "study" || route?.page === "deck-home" || !!route && "deckId" in route;
+}
+
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
+    if (location.hash === "#deck-home") return { page: "deck-home" };
+    const study = /^#(overview|review|congrats|completion)\/([1-9]\d*)$/.exec(location.hash);
+    if (study) {
+        const deckId = BigInt(study[2]);
+        if (BigInt.asIntN(64, deckId) !== deckId) return;
+        const page = study[1] === "completion" ? "congrats" : study[1] as "overview" | "review" | "congrats";
+        return { page, deckId };
+    }
     if (location.hash === "#stats") return { page: "stats" };
     if (location.hash === "#image-occlusion") return { page: "image-occlusion" };
     const ioId = /^#image-occlusion\/(\d+)$/.exec(location.hash)?.[1];
@@ -159,19 +172,20 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     screenStatus.textContent = "";
     screenContent.inert = false;
     workspace.removeAttribute("aria-busy");
-    setCurrent(studyLink, route?.page === "study");
+    const studying = isStudyRoute(route);
+    setCurrent(studyLink, studying);
     setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
     setCurrent(browseLink, route?.page === "browse");
     setCurrent(addNoteLink, route?.page === "add-note");
     setCurrent(noteTypesLink, route?.page === "note-types");
-    const collectionPage = route?.page === "study" || route?.page === "add-note" || route?.page === "note-types";
+    const collectionPage = studying || route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !collectionPage;
     workspace.hidden = collectionPage;
     onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse"
+        : route?.page === "browse" ? browseLink.textContent
         : route?.page === "card-info" ? "Card info"
         : route?.page === "image-occlusion" ? "Image Occlusion"
         : route?.page === "deck-options" ? "Deck options"
@@ -218,6 +232,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
             return;
         }
         if (route.page === "browse") {
+            screenTitle.textContent = qtMiscBrowse();
             const { default: Browser } = await import("./browser/Browser.svelte");
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
@@ -248,8 +263,8 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
 
 export function startShell({ canLeave, onRoute }: {
     canLeave: () => boolean;
-    onRoute: (route: Route | undefined, moveFocus: boolean, opened: Promise<void>) => void;
-}): Promise<void> {
+    onRoute: (route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>) => void;
+}) {
     let activeHash: string | undefined;
     let activeHistoryIndex = 0;
     async function navigate(moveFocus: boolean): Promise<void> {
@@ -272,7 +287,7 @@ export function startShell({ canLeave, onRoute }: {
         const route = readRoute();
         void renderRoute(route, moveFocus, false, () => {
             onRoute(route, moveFocus, opened);
-            if (moveFocus && route?.page === "study") {
+            if (moveFocus && isStudyRoute(route)) {
                 const target = hash === "#study-section" ? "#study-section" : "#deck-title";
                 document.querySelector<HTMLElement>(target)!.focus();
             }
@@ -318,20 +333,28 @@ export function startShell({ canLeave, onRoute }: {
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
-    collection = openCollection();
-    const translations = collection.then(async () => {
+    const opened = openCollection();
+    const translations = opened.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
         ioLink.textContent = notetypesImageOcclusionName();
+        browseLink.textContent = qtMiscBrowse();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();
     });
     // A translation failure must not prevent the existing study screen from
     // opening the collection. Upstream screens wait for both services.
-    const opened = collection;
     collection = translations;
     void translations.catch(() => {});
     void navigate(false);
-    return opened;
+    return {
+        opened,
+        replaceStudyRoute(route: StudyRoute): void {
+            const hash = routeHref(route);
+            if (activeHash !== location.hash || activeHash === hash || !isStudyRoute(readRoute())) return;
+            history.replaceState(history.state, "", hash);
+            activeHash = hash;
+        },
+    };
 }
