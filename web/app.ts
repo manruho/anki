@@ -6,6 +6,7 @@ import type { RenderedTemplateNode } from "../.build/generated/anki/card_renderi
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
 import { initImportExportUI } from "./import-export";
+import { initPwa } from "./pwa";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -38,6 +39,14 @@ let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: str
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
+const pwa = initPwa({
+    announce(text: string) {
+        notice.textContent = text;
+    },
+    canReload() {
+        return !busy && !pendingRating;
+    },
+});
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -60,8 +69,12 @@ async function run(action: () => Promise<void>): Promise<void> {
     try {
         await action();
     } catch (error) {
-        errorBox.textContent = error instanceof Error ? error.message : String(error);
+        const message = error instanceof Error ? error.message : String(error);
+        errorBox.textContent = message;
         errorBox.hidden = false;
+        if (/browser storage|quota/i.test(message)) {
+            pwa.notifyQuotaError();
+        }
     } finally {
         setBusy(false);
     }
@@ -171,6 +184,7 @@ async function refreshDecks(): Promise<void> {
         decks.append(button);
     }
     byId("deck-title").textContent = current.name;
+    pwa.recordCollectionState(entries.length);
 }
 
 async function nextCard(): Promise<void> {
@@ -212,10 +226,16 @@ reveal.onclick = () => void run(async () => {
     for (const [rating, label] of labels.entries()) {
         const button = document.createElement("button");
         button.type = "button";
+        const shortcut = String(rating + 1);
+        button.setAttribute("aria-keyshortcuts", shortcut);
+        button.dataset.rating = shortcut;
         button.textContent = label;
+        const keyHint = document.createElement("kbd");
+        keyHint.setAttribute("aria-hidden", "true");
+        keyHint.textContent = shortcut;
         const interval = document.createElement("small");
         interval.textContent = vals[rating] ?? "";
-        button.append(interval);
+        button.append(" ", keyHint, interval);
         button.onclick = () => void run(async () => {
             if (!pendingRating) {
                 await answerCard({
@@ -266,6 +286,53 @@ packageInput.onchange = () => {
     });
 };
 
+function isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
+
+document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isEditableTarget(event.target)) return;
+
+    if (event.key === "?") {
+        event.preventDefault();
+        pwa.toggleShortcutsDialog();
+        return;
+    }
+
+    if (document.querySelector("dialog[open]")) return;
+    if (!ready || busy) return;
+
+    if (event.key === " " || event.key === "Enter") {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active.matches("button, a, summary, [role='button']")) {
+            return;
+        }
+        if (!reveal.hidden && !reveal.disabled) {
+            event.preventDefault();
+            reveal.click();
+            return;
+        }
+        if (!ratings.hidden) {
+            const target = pendingRating ?? ratings.querySelector<HTMLButtonElement>('button[data-rating="3"]');
+            if (target && !target.disabled) {
+                event.preventDefault();
+                target.click();
+            }
+        }
+        return;
+    }
+
+    if (!ratings.hidden && ["1", "2", "3", "4"].includes(event.key)) {
+        const button = ratings.querySelector<HTMLButtonElement>(`button[data-rating="${event.key}"]`);
+        if (button && !button.disabled) {
+            event.preventDefault();
+            button.click();
+        }
+    }
+});
+
 void run(async () => {
     try {
         await openCollection();
@@ -274,6 +341,7 @@ void run(async () => {
         await nextCard();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
+        pwa.notifyBootFailure();
         throw error;
     }
 });

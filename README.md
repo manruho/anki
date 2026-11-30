@@ -6,7 +6,7 @@ A browser port using [Anki’s Rust core](https://github.com/ankitects/anki/tree
 
 Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck, reveal the answer, and rate the card. The app saves the import or rating to IndexedDB before reporting success.
 
-Use a current browser with WebAssembly, module workers, Web Locks and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. Clearing site data or using private browsing can delete them. Keep a separate copy of important decks: there is not yet an export UI or cloud backup.
+Use a current browser with WebAssembly, module workers, Web Locks, Service Workers and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. The app ships a web app manifest and versioned service worker so you can install it and study offline once cached. Open **Offline & storage** to request persistent storage (to help guard against browser disk eviction), inspect quota usage, check for updates, or roll back to the previous cached app version without touching your decks. Use `Space`/`Enter` to reveal or rate **Good**, `1`–`4` to rate, and `?` for the keyboard shortcuts dialog. Keep a separate copy of important decks: clearing site data or using private browsing can still delete them.
 
 ## Build and serve
 
@@ -38,6 +38,7 @@ The tests serve the production build under `/anki/`, import the real fixture in 
 - `scripts/build.sh` fetches pinned Anki and Fluent translations into `.build/`, applies the [browser patches](patches/), and compiles Rust with bundled SQLite and zstd. Emscripten supplies the C runtime and filesystem. The browser build does not require cross-origin isolation.
 - `core/` is a C-ABI adapter to `Backend::run_service_method`. It uses Emscripten’s JS bindings instead of wasm-bindgen, which does not target Emscripten. Typed protobuf clients and RPC IDs come from upstream descriptors. `web/post.ts` replaces desktop IPC so future upstream Svelte screens can use the same clients.
 - `web/core-worker.ts` serializes WASM access and saves the collection, media database, and imported media via IDBFS. The browser SQLite databases use rollback journals so the saved database does not depend on an in-memory WAL; Web Locks exclude concurrent writers.
+- `scripts/generate-sw-manifest.mjs` hashes all static files in `dist/` into `dist/sw-manifest.json` and embeds the build version in `dist/sw.js` (`web/sw.ts`). The service worker caches the active version and retains the previous version for safe offline rollback; `web/pwa.ts` wires install prompts, update/rollback controls, and storage persistence/eviction detection.
 - Imported HTML is displayed in a sandboxed frame without scripts or external requests. Supported local images and AV can be embedded by filename; full card-template and media compatibility is deferred.
 
 AnkiWeb and AnkiHub connections, add-ons, native backups, and the FSRS optimizer UI are not shipped. Review intervals come from the Anki core; that does not imply parity with all desktop review options.
@@ -50,4 +51,4 @@ The current app works without Firebase. The [sync work package](docs/ROADMAP.md)
 
 This project is **AGPL-3.0-or-later**; see [LICENSE](LICENSE). Anki is copyright Ankitects Pty Ltd and contributors; see the upstream [license notice](https://github.com/ankitects/anki/blob/25.09.4/LICENSE) and [contributors](https://github.com/ankitects/anki/blob/25.09.4/CONTRIBUTORS). The pinned [Anki source](https://github.com/ankitects/anki/tree/25.09.4), [FSRS 5.1.0 source](https://crates.io/crates/fsrs/5.1.0) (BSD-3-Clause), patches, dependency lockfiles and build scripts provide the corresponding source. This is a community port, not the official Anki or AnkiWeb service.
 
-Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and bundled component license files. The static site links to these notices in its footer.
+Each build generates `dist/THIRD_PARTY_NOTICES.txt` from the locked WASM dependency graph and the licenses of bundled components and npm packages. The static site links to these notices in its footer.
