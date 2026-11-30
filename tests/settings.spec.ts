@@ -96,6 +96,19 @@ test("localizes custom study shell controls in Japanese", async ({ browser }) =>
     await expect(page.locator("#import")).toContainText(".apkg をインポート");
     await expect(page.locator("#deck-title")).toHaveText("コレクション");
     await expect(page.locator("#phase")).toHaveText("デッキホーム");
+    await page.locator("#package").setInputFiles(sample);
+    await expect(page.locator(".deck-number.new").first()).toBeVisible();
+    await context.close();
+});
+
+test("uses English when it outranks Japanese in browser languages", async ({ browser }) => {
+    const context = await browser.newContext({ locale: "en-US" });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "languages", { get: () => ["en-US", "ja-JP"] });
+    });
+    await page.goto("./");
+    await expect(page.locator("#new-deck")).toHaveText("Create deck");
     await context.close();
 });
 

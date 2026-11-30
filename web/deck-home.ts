@@ -277,9 +277,13 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             parent.append(icon);
         }
         row.append(parent);
-        for (const [label, count] of [[uiText("New", "新規"), node.newCount], [uiText("Learning", "学習中"), node.learnCount], [uiText("Due", "復習"), node.reviewCount]] as const) {
+        for (const [key, label, count] of [
+            ["new", uiText("New", "新規"), node.newCount],
+            ["learning", uiText("Learning", "学習中"), node.learnCount],
+            ["due", uiText("Due", "復習"), node.reviewCount],
+        ] as const) {
             const cell = element("span", String(count));
-            cell.className = `deck-number ${label.toLowerCase()}`;
+            cell.className = `deck-number ${key}`;
             cell.setAttribute("aria-label", `${count} ${label}`);
             row.append(cell);
         }

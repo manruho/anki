@@ -3,7 +3,12 @@ import { selectedLocale } from "./browser-settings";
 export function japaneseUi(): boolean {
     const explicit = selectedLocale();
     const languages = explicit ? [explicit] : navigator.languages?.length ? [...navigator.languages] : [navigator.language];
-    return languages.some((language) => language.toLowerCase().startsWith("ja"));
+    for (const language of languages) {
+        const lower = language.toLowerCase();
+        if (lower.startsWith("ja")) return true;
+        if (lower.startsWith("en")) return false;
+    }
+    return false;
 }
 
 export function uiText(english: string, japanese: string): string {
