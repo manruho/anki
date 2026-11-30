@@ -90,11 +90,15 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
             return setFlag({ cardIds, flag: Number(value("flag")) }, localErrors);
         case "due":
             return setDueDate({ cardIds, days: value("days") }, localErrors);
-        case "reposition":
+        case "reposition": {
+            const cards = await Promise.all(cardIds.map((cid) => getCard({ cid }, localErrors)));
+            const newIds = cards.filter(({ ctype, queue }) => ctype === 0 || queue === 0).map(({ id }) => id);
+            if (!newIds.length) throw new Error("No new cards selected. No positions were changed.");
             return sortCards({
-                cardIds, startingFrom: Number(value("start")), stepSize: Number(value("step")),
+                cardIds: newIds, startingFrom: Number(value("start")), stepSize: Number(value("step")),
                 randomize: checked("randomize"), shiftExisting: checked("shift"),
             }, localErrors);
+        }
         case "reset":
             return scheduleCardsAsNew({
                 cardIds, log: true, restorePosition: checked("restore"), resetCounts: checked("counts"),

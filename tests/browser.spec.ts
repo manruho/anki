@@ -180,3 +180,32 @@ test("retries only persistence when a bulk edit has already run", async ({ page,
     await page.reload();
     await expect(results.getByRole("button", { name: "What is the capital of Japan!?", exact: true })).toBeVisible();
 });
+
+test("repositions only when the selection contains new cards", async ({ page }) => {
+    await importFixtures(page);
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await page.getByRole("link", { name: "Browse", exact: true }).click();
+
+    const results = page.getByRole("region", { name: "Search results" });
+    const newCard = results.getByRole("row").filter({ hasText: "Card content test" });
+    const due = newCard.getByRole("cell").nth(3);
+    await expect(due).toContainText("New");
+    const originalPosition = await due.innerText();
+    await results.getByRole("button", { name: "What is the capital of Japan?" }).click();
+    const noNew = await openDialog(page, "Actions", "Reposition");
+    await noNew.getByRole("checkbox", { name: "Shift position of existing cards" }).check();
+    await noNew.getByRole("button", { name: "Apply" }).click();
+    await expect(noNew.getByRole("alert")).toHaveText("No new cards selected. No positions were changed.");
+    await noNew.getByRole("button", { name: "Cancel" }).click();
+    await expect(due).toHaveText(originalPosition);
+
+    await newCard.getByRole("button", { name: "Card content test" }).click();
+    const reposition = await openDialog(page, "Actions", "Reposition");
+    await reposition.getByRole("spinbutton", { name: "Start position" }).fill("25");
+    await reposition.getByRole("button", { name: "Apply" }).click();
+    await expect(due).toContainText(/New.*25/);
+});
