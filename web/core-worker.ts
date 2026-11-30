@@ -9,6 +9,7 @@ import {
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 import type { CollectionStorageIdentity } from "./post";
+import { collectionRoot } from "./profile-storage";
 
 type SyncCallback = (error?: unknown) => void;
 
@@ -36,6 +37,7 @@ interface CoreModule {
     };
     IDBFS: {
         DB_STORE_NAME: string;
+        quit(): void;
         getDB(name: string, callback: (error: unknown, db: IDBDatabase) => void): void;
         storeLocalEntry(path: string, entry: unknown, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
@@ -245,8 +247,7 @@ async function restoreAttachment(module: CoreModule, name: string): Promise<void
 
 async function open(languages: string[], profileId: string): Promise<CollectionStorageIdentity> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
-    const defaultRoot = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
-    root = profileId ? `${defaultRoot}-profile-${profileId}` : defaultRoot;
+    root = collectionRoot(new URL(".", import.meta.url).pathname, profileId);
     collectionPath = root + "/collection.anki2";
     const markerPath = root + "/.collection-id";
     mediaFolderPath = root + "/collection.media";
@@ -258,8 +259,9 @@ async function open(languages: string[], profileId: string): Promise<CollectionS
                 reject(new Error("The collection is open in another tab. Close that tab and reload."));
                 return;
             }
+            let module: CoreModule | undefined;
             try {
-                const module: CoreModule = await loadCore();
+                module = await loadCore();
                 // IDBFS suppresses individual request errors; abort the transaction instead.
                 const { storeRemoteEntry, removeRemoteEntry } = module.IDBFS;
                 module.IDBFS.storeRemoteEntry = (store, path, entry, callback) =>
@@ -285,6 +287,7 @@ async function open(languages: string[], profileId: string): Promise<CollectionS
                 // The worker holds the exclusive lock for its lifetime.
                 await new Promise<never>(() => {});
             } catch (error) {
+                module?.IDBFS.quit();
                 unsaved = false;
                 reject(error);
             }

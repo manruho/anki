@@ -1,5 +1,6 @@
 import { getDeckNames } from "../.build/generated/backend";
 import type { CollectionStorageIdentity } from "./post";
+import { collectionSentinelKey } from "./profile-storage";
 import { readOnly } from "./study-ui";
 
 export interface SwStatus {
@@ -47,11 +48,6 @@ function formatBytes(bytes: number): string {
         unit++;
     }
     return `${value >= 10 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
-}
-
-function sentinelKey(profileId?: string): string {
-    const scope = new URL(".", window.location.href).pathname;
-    return `anki:collection-meta:${scope}${profileId ? `:${profileId}` : ""}`;
 }
 
 function readSentinel(key: string): CollectionSentinel | null {
@@ -105,7 +101,7 @@ function setupDialogClose(dialog: HTMLDialogElement | null): void {
 }
 
 export function initPwa(options: { announce?: (text: string) => void; canReload?: () => boolean; profileId?: string } = {}): PwaController {
-    const collectionKey = sentinelKey(options.profileId);
+    const collectionKey = collectionSentinelKey(new URL(".", document.baseURI).pathname, options.profileId);
     const announce = options.announce ?? (() => {});
     const canReload = options.canReload ?? (() => true);
 

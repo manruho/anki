@@ -87,6 +87,68 @@ for (const [locale, script] of [
     });
 }
 
+test("renames a profile without losing data and deletes its storage only after switching", async ({ page, context }) => {
+    await page.goto("./#profiles");
+    const profiles = page.getByRole("combobox", { name: "Profiles" });
+    const remove = page.getByRole("button", { name: "Delete", exact: true });
+    await expect(remove).toBeDisabled();
+    await page.getByRole("textbox", { name: "Name:" }).fill("Temporary");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.locator("#import")).toBeEnabled();
+    await page.locator("#package").setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.locator("#open-backups").click();
+    await page.locator("#backup-create").click();
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    await page.locator("#tools-dialog-close").click();
+
+    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await expect(remove).toBeDisabled();
+    const id = await profiles.inputValue();
+    const storage = (owner: Page) => owner.evaluate(async (id) => ({
+        database: (await indexedDB.databases()).some(({ name }) => name?.endsWith(`-profile-${id}`)),
+        sentinel: Object.keys(localStorage).some((key) => key.startsWith("anki:collection-meta:") && key.endsWith(`:${id}`)),
+    }), id);
+    await expect.poll(() => storage(page)).toEqual({ database: true, sentinel: true });
+    page.once("dialog", (dialog) => dialog.accept("Renamed"));
+    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(profiles.locator("option:checked")).toHaveText("Renamed");
+    await page.reload();
+    await expect(profiles.locator("option:checked")).toHaveText("Renamed");
+    await expect(profiles).toHaveValue(id);
+    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+    await page.locator("#open-backups").click();
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    await page.locator("#tools-dialog-close").click();
+
+    const other = await context.newPage();
+    await other.goto("./#profiles");
+    const otherProfiles = other.getByRole("combobox", { name: "Profiles" });
+    await otherProfiles.selectOption({ label: "Default" });
+    await other.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(other.locator("#import")).toBeEnabled();
+    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await otherProfiles.selectOption({ label: "Renamed" });
+    const otherRemove = other.getByRole("button", { name: "Delete", exact: true });
+    other.once("dialog", (dialog) => dialog.dismiss());
+    await otherRemove.click();
+    await expect(otherProfiles.locator("option:checked")).toHaveText("Renamed");
+    other.once("dialog", (dialog) => dialog.accept());
+    await otherRemove.click();
+    await expect(other.getByRole("alert")).toHaveText(/collection is open in another tab/);
+    expect(await storage(page)).toEqual({ database: true, sentinel: true });
+
+    await page.close();
+    await expect.poll(() => other.evaluate(async (id) =>
+        (await navigator.locks.query()).held?.some(({ name }) => name?.endsWith(`-profile-${id}`)), id)).toBe(false);
+    other.once("dialog", (dialog) => dialog.accept());
+    await otherRemove.click();
+    await expect(otherProfiles.locator("option", { hasText: "Renamed" })).toHaveCount(0);
+    await expect(otherRemove).toBeDisabled();
+    expect(await storage(other)).toEqual({ database: false, sentinel: false });
+});
+
 test("keeps Default and named profiles isolated while both collections are open", async ({ page, context }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
