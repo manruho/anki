@@ -32,11 +32,11 @@ function scopeId(): string {
 }
 
 function cachePrefix(): string {
-    return `anki-app-${scopeId()}-`;
+    return `anki-app::${scopeId()}::`;
 }
 
 function metaCacheName(): string {
-    return `anki-sw-meta-${scopeId()}`;
+    return `anki-sw-meta::${scopeId()}`;
 }
 
 function cacheName(version: string): string {
