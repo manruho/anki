@@ -1,55 +1,92 @@
 diff --git a/ts/routes/graphs/GraphsPage.svelte b/ts/routes/graphs/GraphsPage.svelte
+index 64ce63e..e3ea4ba 100644
 --- a/ts/routes/graphs/GraphsPage.svelte
 +++ b/ts/routes/graphs/GraphsPage.svelte
-@@ -23,7 +23,8 @@
+@@ -22,18 +22,21 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     /** See RangeBox */
      export let controller: Component<any> | null = RangeBox;
 
-     function browserSearch(event: CustomEvent) {
+-    function browserSearch(event: CustomEvent) {
 -        bridgeCommand(`browserSearch: ${$search} ${event.detail.query}`);
-+        const filter = $search.trim();
++    function browserSearch(event: CustomEvent, sourceSearch: string) {
++        const filter = sourceSearch.trim();
 +        bridgeCommand(`browserSearch: ${filter ? `(${filter}) ` : ""}${event.detail.query}`);
      }
  </script>
 
+-<WithGraphData {search} {days} let:sourceData let:loading let:prefs let:revlogRange>
++<WithGraphData {search} {days} let:sourceData let:sourceSearch let:searchError let:loading let:prefs let:revlogRange>
+     {#if controller}
+         <svelte:component this={controller} {search} {days} {loading} />
+     {/if}
+
+     <div class="graphs-container">
+-        {#if sourceData && revlogRange}
++        {#if searchError}
++            <p class="alert alert-danger" role="alert">{searchError}</p>
++        {:else if sourceData && revlogRange}
+             {#each graphs as graph}
+                 <svelte:component
+                     this={graph}
+@@ -41,7 +44,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+                     {prefs}
+                     {revlogRange}
+                     nightMode={$pageTheme.isDark}
+-                    on:search={browserSearch}
++                    on:search={(event) => browserSearch(event, sourceSearch)}
+                 />
+             {/each}
+         {/if}
 diff --git a/ts/routes/graphs/WithGraphData.svelte b/ts/routes/graphs/WithGraphData.svelte
-index 5a9d3e9..79efb8d 100644
+index 5a9d3e9..215cd49 100644
 --- a/ts/routes/graphs/WithGraphData.svelte
 +++ b/ts/routes/graphs/WithGraphData.svelte
-@@ -20,8 +20,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
--
-+
+@@ -20,21 +20,33 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
      const prefsPromise = autoSavingPrefs(
          () => getGraphPreferences({}),
 -        setGraphPreferences,
 -    );
 +        (prefs) => setGraphPreferences(prefs).catch(() => {}),
 +    ).catch(() => null);
--
-+
+
      let sourceData: GraphsResponse | null = null;
++    let sourceSearch = "";
++    let searchError = "";
      let loading = true;
-@@ -29,10 +29,12 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
--
-+
++    let request = 0;
+     $: updateSourceData($search, $days);
+
      async function updateSourceData(search: string, days: number): Promise<void> {
-         // ensure the fast-loading preferences come first
+-        // ensure the fast-loading preferences come first
 -        await prefsPromise;
--        loading = true;
++        const current = ++request;
+         loading = true;
++        searchError = "";
++        // ensure the fast-loading preferences come first
          try {
-+            if (!await prefsPromise) return;
-+            loading = true;
-             sourceData = await graphs({ search, days });
-+        } catch {
-+            // The backend adapter displays the error.
+-            sourceData = await graphs({ search, days });
++            if (!await prefsPromise || current !== request) return;
++            const data = await graphs({ search, days }, { alertOnError: false });
++            if (current !== request) return;
++            sourceData = data;
++            sourceSearch = search;
++        } catch (error) {
++            if (current !== request) return;
++            sourceData = null;
++            searchError = error instanceof Error ? error.message : String(error);
          } finally {
-             loading = false;
+-            loading = false;
++            if (current === request) loading = false;
          }
-@@ -48,5 +50,7 @@ graph data, as it gets updated as the user changes options, and we don't want
+     }
+
+@@ -48,5 +60,7 @@ graph data, as it gets updated as the user changes options, and we don't want
  the current graphs to disappear until the new graphs have finished loading.
  -->
  {#await prefsPromise then prefs}
 -    <slot {revlogRange} {prefs} {sourceData} {loading} />
 +    {#if prefs}
-+        <slot {revlogRange} {prefs} {sourceData} {loading} />
++        <slot {revlogRange} {prefs} {sourceData} {sourceSearch} {searchError} {loading} />
 +    {/if}
  {/await}

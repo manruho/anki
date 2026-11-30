@@ -172,8 +172,6 @@ export function startShell(): Promise<void> {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    // The graph route starts asynchronous requests from inside its components.
-    // The RPC adapter already reports those failures to the active screen.
     window.addEventListener("hashchange", () => void renderRoute(true));
     collectionChanges.addEventListener("change", () => {
         if (readRoute()?.page === "stats") void renderRoute(false);

@@ -96,6 +96,31 @@ test("supports study shortcuts while the card frame is focused", async ({ page }
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
 });
 
+test("removes invalid Statistics results and recovers on the next valid search", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
+    const category = counts.getByRole("button", { name: "New", exact: true });
+    await expect(category).toBeVisible();
+
+    const search = page.locator("#statisticsSearchText");
+    const error = page.locator("#workspace").getByRole("alert");
+    await search.fill("Japan OR");
+    await search.press("Tab");
+    await expect(error).toContainText("Invalid search");
+    await expect(category).toHaveCount(0);
+
+    await search.fill("Japan");
+    await search.press("Tab");
+    await expect(category).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await category.click();
+    await expect(page.getByRole("dialog", { name: "Matching cards" }).getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
+});
+
 test.describe("right-to-left locale", () => {
     test.use({ locale: "ar" });
 
