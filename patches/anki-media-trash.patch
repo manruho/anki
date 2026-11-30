@@ -1,0 +1,180 @@
+diff --git a/rslib/src/media/files.rs b/rslib/src/media/files.rs
+--- a/rslib/src/media/files.rs
++++ b/rslib/src/media/files.rs
+@@ -332,7 +332,7 @@
+
+     for file in files {
+         let src_path = media_folder.join(file.as_ref());
+-        let dst_path = trash_folder.join(file.as_ref());
++        let mut dst_path = trash_folder.join(file.as_ref());
+
+         // if the file doesn't exist, nothing to do
+         if let Err(e) = fs::metadata(&src_path) {
+@@ -344,8 +344,23 @@
+         }
+
+-        // move file to trash, clobbering any existing file with the same name
+-        fs::rename(&src_path, &dst_path)?;
++        // Preserve earlier files in the trash, following the media hash suffix convention.
++        if dst_path.try_exists()? {
++            let hash = sha1_of_file(&src_path)?;
++            dst_path.set_file_name(add_hash_suffix_to_file_stem(file.as_ref(), &hash));
++            let mut occurrence = 0_u64;
++            while dst_path.try_exists()? {
++                occurrence += 1;
++                let mut key = [0; 28];
++                key[..20].copy_from_slice(&hash);
++                key[20..].copy_from_slice(&occurrence.to_le_bytes());
++                dst_path.set_file_name(add_hash_suffix_to_file_stem(
++                    file.as_ref(),
++                    &sha1_of_data(&key),
++                ));
++            }
++        }
++        fs::rename(&src_path, &dst_path)?;
+
+         // mark it as modified, so we can expire it in the future
+         let secs = time::SystemTime::now();
+         let times = FileTimes::new().set_accessed(secs).set_modified(secs);
+diff --git a/proto/anki/media.proto b/proto/anki/media.proto
+index 76d4293..0f36e2e 100644
+--- a/proto/anki/media.proto
++++ b/proto/anki/media.proto
+@@ -13,6 +13,7 @@ import "anki/notetypes.proto";
+ service MediaService {
+   rpc CheckMedia(generic.Empty) returns (CheckMediaResponse);
+   rpc AddMediaFile(AddMediaFileRequest) returns (generic.String);
++  rpc PreviewMediaFiles(PreviewMediaFilesRequest) returns (PreviewMediaFilesResponse);
+   rpc TrashMediaFiles(TrashMediaFilesRequest) returns (generic.Empty);
+   rpc EmptyTrash(generic.Empty) returns (generic.Empty);
+   rpc RestoreTrash(generic.Empty) returns (generic.Empty);
+@@ -40,3 +41,12 @@ message AddMediaFileRequest {
+   string desired_name = 1;
+   bytes data = 2;
+ }
++
++message PreviewMediaFilesRequest {
++  repeated AddMediaFileRequest files = 1;
++}
++
++message PreviewMediaFilesResponse {
++  repeated string names = 1;
++  uint64 bytes_needed = 2;
++}
+diff --git a/rslib/src/media/files.rs b/rslib/src/media/files.rs
+index 6be7367..aa1882a 100644
+--- a/rslib/src/media/files.rs
++++ b/rslib/src/media/files.rs
+@@ -173,28 +173,55 @@ pub fn add_data_to_folder_uniquely<'a, P>(
+ where
+     P: AsRef<Path>,
+ {
+-    let normalized_name = normalize_filename(desired_name);
+-
+-    let mut target_path = folder.as_ref().join(normalized_name.as_ref());
+-
+-    let existing_file_hash = existing_file_sha1(&target_path)?;
+-    if existing_file_hash.is_none() {
+-        // no file with that name exists yet
+-        write_file(&target_path, data)?;
+-        return Ok(normalized_name);
++    let (name, needs_write) = choose_media_filename(desired_name, sha1, |name| {
++        existing_file_sha1(&folder.as_ref().join(name))
++    })?;
++    if needs_write {
++        write_file(folder.as_ref().join(name.as_ref()), data)?;
+     }
++    Ok(name)
++}
+
+-    if existing_file_hash.unwrap() == sha1 {
+-        // existing file has same checksum, nothing to do
+-        return Ok(normalized_name);
++fn choose_media_filename(
++    desired_name: &str,
++    sha1: Sha1Hash,
++    mut existing_hash: impl FnMut(&str) -> Result<Option<Sha1Hash>, FileIoError>,
++) -> Result<(Cow<'_, str>, bool), FileIoError> {
++    let name = normalize_filename(desired_name);
++    match existing_hash(&name)? {
++        None => Ok((name, true)),
++        Some(hash) if hash == sha1 => Ok((name, false)),
++        Some(_) => {
++            let hashed_name = add_hash_suffix_to_file_stem(&name, &sha1);
++            let needs_write = existing_hash(&hashed_name)? != Some(sha1);
++            Ok((hashed_name.into(), needs_write))
++        }
+     }
++}
+
+-    // give it a unique name based on its hash
+-    let hashed_name = add_hash_suffix_to_file_stem(normalized_name.as_ref(), &sha1);
+-    target_path.set_file_name(&hashed_name);
+-
+-    write_file(&target_path, data)?;
+-    Ok(hashed_name.into())
++pub(super) fn preview_media_files<'a>(
++    folder: &Path,
++    files: impl Iterator<Item = (&'a str, &'a [u8])>,
++) -> Result<(Vec<String>, u64), FileIoError> {
++    let mut staged = std::collections::HashMap::new();
++    let mut bytes_needed = 0;
++    let names = files
++        .map(|(desired_name, data)| {
++            let sha1 = sha1_of_data(data);
++            let (name, needs_write) = choose_media_filename(desired_name, sha1, |name| {
++                match staged.get(name) {
++                    Some(hash) => Ok(Some(*hash)),
++                    None => existing_file_sha1(&folder.join(name)),
++                }
++            })?;
++            if needs_write {
++                bytes_needed += data.len() as u64;
++                staged.insert(name.clone(), sha1);
++            }
++            Ok(name.into_owned())
++        })
++        .collect::<Result<_, FileIoError>>()?;
++    Ok((names, bytes_needed))
+ }
+
+ /// Convert foo.jpg into foo-abcde12345679.jpg
+diff --git a/rslib/src/media/service.rs b/rslib/src/media/service.rs
+index b2ec99d..9342068 100644
+--- a/rslib/src/media/service.rs
++++ b/rslib/src/media/service.rs
+@@ -5,11 +5,13 @@ use std::collections::HashSet;
+ use anki_proto::generic;
+ use anki_proto::media::AddMediaFileRequest;
+ use anki_proto::media::CheckMediaResponse;
++use anki_proto::media::{PreviewMediaFilesRequest, PreviewMediaFilesResponse};
+ use anki_proto::media::TrashMediaFilesRequest;
+
+ use crate::collection::Collection;
+ use crate::error;
+ use crate::error::OrNotFound;
++use crate::media::files::preview_media_files;
+ use crate::notes::service::to_i64s;
+ use crate::notetype::NotetypeId;
+
+@@ -44,6 +46,20 @@ impl crate::services::MediaService for Collection {
+         self.media()?.remove_files(&input.fnames)
+     }
+
++    fn preview_media_files(
++        &mut self,
++        input: PreviewMediaFilesRequest,
++    ) -> error::Result<PreviewMediaFilesResponse> {
++        let (names, bytes_needed) = preview_media_files(
++            &self.media_folder,
++            input
++                .files
++                .iter()
++                .map(|file| (file.desired_name.as_str(), file.data.as_slice())),
++        )?;
++        Ok(PreviewMediaFilesResponse { names, bytes_needed })
++    }
++
+     fn empty_trash(&mut self) -> error::Result<()> {
+         self.media_checker()?.empty_trash()
+     }

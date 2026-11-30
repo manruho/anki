@@ -1,27 +1,84 @@
-import { addMediaFile } from "../../.build/generated/backend";
+import { addMediaFile, previewMediaFiles } from "../../.build/generated/backend";
 import { createMediaBlobResolver, mediaExtension, mediaType } from "../media";
-import { button, collectionWrite, element } from "./ui";
+import { checkStorageSpace } from "../storage-quota";
+import { button, collectionWrite, element, readOnly } from "./ui";
 
 function isFieldMedia(type: string | undefined): boolean {
-    return /^(image|audio)\//.test(type ?? "");
+    return /^(image|audio|video)\//.test(type ?? "");
 }
 
-export async function storeAttachment(file: File): Promise<string> {
+function normalizeAttachment(file: File): File {
     const declared = file.type.split(";")[0];
     const known = mediaType(file.name);
     const extension = mediaExtension(declared);
     const name = isFieldMedia(known) ? file.name
         : isFieldMedia(declared) && extension ? `${file.name || "attachment"}.${extension}` : undefined;
-    if (!name) throw new Error("Choose a supported image or audio file.");
-    const { val } = await addMediaFile({ desiredName: name, data: new Uint8Array(await file.arrayBuffer()) });
-    if (mediaType(name)?.startsWith("audio/")) {
+    if (!name) throw new Error("Choose a supported image, audio, or video file.");
+    return new File([file], name, { type: mediaType(name) ?? declared });
+}
+
+function mediaMarkup(name: string, type: string, alt?: string): string {
+    if (!type.startsWith("image/")) {
         const text = element("span");
-        text.textContent = val;
+        text.textContent = name;
         return `[sound:${text.innerHTML}]`;
     }
     const image = element("img");
-    image.setAttribute("src", val);
+    image.setAttribute("src", name);
+    if (alt !== undefined) image.alt = alt;
     return image.outerHTML;
+}
+
+export function createMediaDraft(message: HTMLElement) {
+    const assets = new Map<string, File>();
+
+    function attach(input: HTMLTextAreaElement, files: File[], offset?: number) {
+        const tokens = files.map(normalizeAttachment).map((file) => {
+            const token = `[media draft ${crypto.randomUUID()}]`;
+            assets.set(token, file);
+            return token;
+        });
+        input.setRangeText(tokens.join(""), offset ?? input.selectionStart, offset ?? input.selectionEnd, "end");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        message.textContent = `Attached ${files.map((file) => file.name).join(", ")}. Save to add it to the collection.`;
+    }
+
+    function previewField(value: string) {
+        for (const [token, file] of assets) {
+            if (file.type.startsWith("image/")) value = value.replaceAll(token, () => mediaMarkup(token, file.type, file.name));
+        }
+        return value;
+    }
+
+    async function prepare(fields: string[]) {
+        const used = [...assets].filter(([token]) => fields.some((value) => value.includes(token)));
+        const files = await Promise.all(used.map(async ([, file]) => ({
+            desiredName: file.name,
+            data: new Uint8Array(await file.arrayBuffer()),
+        })));
+        const withNames = (names: string[]) => used.reduce((result, [token, file], index) =>
+            result.map((value) => value.replaceAll(token, () => mediaMarkup(names[index], file.type))), fields);
+        let preview: { names: string[]; bytesNeeded: bigint } | undefined;
+        async function plan() {
+            return preview ??= files.length
+                ? await previewMediaFiles({ files }, readOnly)
+                : { names: [], bytesNeeded: 0n };
+        }
+        return {
+            async preview() {
+                return withNames((await plan()).names);
+            },
+            async materialize() {
+                const { bytesNeeded } = await plan();
+                if (bytesNeeded) await checkStorageSpace(Number(bytesNeeded));
+                const names = [];
+                for (const file of files) names.push((await addMediaFile(file, { alertOnError: false })).val);
+                return withNames(names);
+            },
+        };
+    }
+
+    return { attach, prepare, previewField, get: (token: string) => assets.get(token), clear: () => assets.clear() };
 }
 
 function dropCaret(input: HTMLTextAreaElement, x: number, y: number): number {
@@ -64,7 +121,7 @@ export function bindAttachments(
 ): void {
     const picker = element("input");
     picker.type = "file";
-    picker.accept = "image/*,audio/*,.weba,.opus,.oga";
+    picker.accept = "image/*,audio/*,video/*,.weba,.opus,.oga";
     picker.multiple = true;
     picker.hidden = true;
     picker.onchange = () => {
@@ -94,7 +151,7 @@ export function bindAttachments(
     });
 }
 
-export function fieldImages(input: HTMLTextAreaElement, signal: AbortSignal): HTMLElement {
+export function fieldImages(input: HTMLTextAreaElement, signal: AbortSignal, draft: ReturnType<typeof createMediaDraft>): HTMLElement {
     const preview = element("div");
     preview.className = "editing-field-images";
     let revision = 0;
@@ -110,7 +167,7 @@ export function fieldImages(input: HTMLTextAreaElement, signal: AbortSignal): HT
     async function update() {
         if (signal.aborted) return;
         const template = element("template");
-        template.innerHTML = input.value;
+        template.innerHTML = draft.previewField(input.value);
         const images = Array.from(template.content.querySelectorAll("img[src]"), (image) => ({
             name: image.getAttribute("src")!,
             alt: image.alt,
@@ -120,7 +177,7 @@ export function fieldImages(input: HTMLTextAreaElement, signal: AbortSignal): HT
         previous = key;
         const current = ++revision;
         const resolve = createMediaBlobResolver();
-        const blobs = await Promise.all(images.map(({ name }) => resolve(name).catch(() => undefined)));
+        const blobs = await Promise.all(images.map(({ name }) => draft.get(name) ?? resolve(name).catch(() => undefined)));
         if (signal.aborted || current !== revision) return;
         clear();
         blobs.forEach((blob, index) => {

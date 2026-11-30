@@ -31,6 +31,10 @@ def main() -> None:
                 "name": "Diagram",
                 "qfmt": '{{#Diagram}}<article><h2>{{Title}}</h2><div class="figure">{{Diagram}}'
                 '<div>Find the hypotenuse <b>\\(<br>c\\)</b>.<div class="listen">{{Sound}}</div></div>'
+                '<div id="script-result"></div>'
+                '<script>document.getElementById("script-result").textContent = '
+                'typeof fetch === "undefined" && typeof localStorage === "undefined" '
+                '? "Template script ran in isolation" : "Unexpected browser API";</script>'
                 '</div></article>{{/Diagram}}',
                 "afmt": '{{FrontSide}}<div class="solution">{{Explanation}}</div>',
             },
@@ -60,7 +64,9 @@ def main() -> None:
         r'<div class="invalid-math">\(\gdef\ankileaked{z}\notacommand<br>x\)</div>'
         r'<div class="macro-math"><span>\(\gdef\ankifirst{x}\newcommand{\ankisecond}{y}\)</span>'
         r"\[\ankifirst<br>+\ankisecond\]</div>"
-        r'<div class="leaked-macro">\[\ankileaked<br>+1\]</div>',
+        r'<div class="leaked-macro">\[\ankileaked<br>+1\]</div>'
+        r'<div class="physics-math">\[\dv{x}{t}\]</div>'
+        r"[anki:tts lang=en_US speed=1.2]The hypotenuse is five.[/anki:tts]",
     ]))
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)

@@ -298,7 +298,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                         }
                     }
                     const rendered = await renderUncommittedCard({
-                        note, cardOrd, template: previewTemplate, fillEmpty: !id,
+                        note, cardOrd, template: previewTemplate, fillEmpty: !id, partialRender: true,
                     }, readOnly);
                     rendered.css = css.css;
                     const html = await deps.renderPreview(rendered, cardOrd, sides.value === "front");

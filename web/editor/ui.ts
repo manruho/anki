@@ -61,6 +61,7 @@ export interface EditorDeps {
 export interface EditorSession {
     isDirty(): boolean;
     collectionChanged(): Promise<void>;
+    mediaChecked?(): Promise<void>;
 }
 
 export function collectionWrite(control: HTMLButtonElement): HTMLButtonElement {

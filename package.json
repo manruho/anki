@@ -11,6 +11,7 @@
     "@bufbuild/protobuf": "1.10.1",
     "@floating-ui/dom": "1.6.13",
     "@fluent/bundle": "0.18.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.31.0",
     "@mdi/svg": "7.4.47",
     "@poppanator/sveltekit-svg": "5.0.0",
     "@popperjs/core": "2.11.8",
@@ -26,6 +27,8 @@
     "lru-cache": "10.4.3",
     "marked": "5.1.2",
     "mathjax": "3.2.2",
+    "mathjax-full": "3.2.2",
+    "quickjs-emscripten-core": "0.31.0",
     "svelte": "5.56.3"
   },
   "overrides": {

@@ -1,6 +1,6 @@
 import "@anki/routes/base.scss";
 import "./style.css";
-import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import { emptyTrash, getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { renderCardSide } from "./card-content";
@@ -8,6 +8,7 @@ import { createDeckHome } from "./deck-home";
 import { mount as mountEditor, type AddSelection } from "./editor";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initImportExportUI } from "./import-export";
+import { initMediaCheck } from "./media-check";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
@@ -33,6 +34,7 @@ const openExportButton = byId<HTMLButtonElement>("open-export");
 const openBackupsButton = byId<HTMLButtonElement>("open-backups");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
+const mediaCheck = byId<HTMLButtonElement>("check-media");
 const undoButton = byId<HTMLButtonElement>("undo");
 const deckOptions = byId<HTMLAnchorElement>("deck-options");
 
@@ -61,7 +63,13 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
 const blocked = () => busy || !!pending;
 const pwa = initPwa({
     announce: (text) => { notice.textContent = text; },
-    canReload: () => !blocked() && !toolsBusy && collectionActions === 0 && !hasPendingCollectionWrite(),
+    canReload: () => !blocked() && !toolsBusy && collectionActions === 0 && !hasPendingCollectionWrite() && !activeEditor?.isDirty(),
+    async emptyMediaTrash() {
+        await withCollection(() => emptyTrash({}, { alertOnError: false }));
+    },
+});
+initMediaCheck((operation) => run(() => withCollection(operation)), async () => {
+    await (await mountedEditor)?.mediaChecked?.();
 });
 
 function setBusy(value: boolean): void {
@@ -73,9 +81,10 @@ function setBusy(value: boolean): void {
     openImportButton.disabled = toolsDisabled;
     openExportButton.disabled = toolsDisabled;
     openBackupsButton.disabled = toolsDisabled;
+    mediaCheck.disabled = toolsDisabled;
     deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "#study-view aside button:not(#import):not(#open-import):not(#open-export):not(#open-backups), #study-section button, #study-section select, #deck-dialog button",
+        "#study-view aside button:not(#import, #open-import, #open-export, #open-backups, #check-media), #study-section button, #study-section select, #deck-dialog button, #media-dialog .pwa-dialog-actions button",
     )) {
         control.disabled = value || (!!pending && pending.button !== control);
     }
@@ -376,18 +385,24 @@ collectionChanges.addEventListener("change", (event) => {
     }
 });
 
+function replaceEditorPanel(...children: HTMLElement[]): void {
+    panelLifetime?.abort();
+    panelLifetime = undefined;
+    activeEditor = undefined;
+    mountedEditor = undefined;
+    editorPanel.replaceChildren(...children);
+}
+
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
     requestedView = undefined;
     const studying = isStudyRoute(route);
+    if (!studying) reviewer.stopReplay();
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !studying;
     editorPanel.hidden = !editing;
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
-    panelLifetime?.abort();
-    editorPanel.replaceChildren();
-    mountedEditor = undefined;
-    activeEditor = undefined;
+    replaceEditorPanel();
     if (studying) {
         if (route.page !== "study") requestedView = route;
         else if (view !== "deck-home") setView(view);
@@ -398,11 +413,9 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     const editorRoute = route;
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
-        panelLifetime?.abort();
-        const lifetime = panelLifetime = new AbortController();
         const panel = document.createElement("div");
-        editorPanel.replaceChildren(panel, notice);
-        activeEditor = undefined;
+        replaceEditorPanel(panel, notice);
+        const lifetime = panelLifetime = new AbortController();
         const changed = () => {
             collectionChanged = true;
             collectionDidChange("edit");

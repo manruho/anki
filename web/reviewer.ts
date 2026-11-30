@@ -1,11 +1,14 @@
 import {
-    answerCard, buryOrSuspendCards, congratsInfo, describeNextStates, getQueuedCards, renderExistingCard, setFlag,
+    answerCard, buryOrSuspendCards, congratsInfo, describeNextStates, getConfigBool, getDeck, getDeckConfig,
+    getQueuedCards, renderExistingCard, setFlag,
 } from "../.build/generated/backend";
 import type { Card } from "../.build/generated/anki/cards_pb";
+import { ConfigKey_Bool } from "../.build/generated/anki/config_pb";
 import {
     BuryOrSuspendCardsRequest_Mode, CardAnswer_Rating, type CongratsInfoResponse, type SchedulingStates,
 } from "../.build/generated/anki/scheduler_pb";
-import { renderCardContent } from "./card-content";
+import { renderCardContent, type Playback } from "./card-content";
+import { createReviewerAudio } from "./reviewer-audio";
 import { routeHref } from "./shell";
 import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 
@@ -32,6 +35,10 @@ interface ActiveCard {
     states: SchedulingStates;
     renderAnswer: (provided: string) => Promise<string>;
     startedAt: number;
+    questionAudio: (Playback | undefined)[];
+    answerAudio: (Playback | undefined)[];
+    autoplay: boolean;
+    replayQuestion: boolean;
 }
 
 function hiddenByDetails(player: HTMLMediaElement): boolean {
@@ -60,7 +67,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     let answerShown = false;
     let replayButton: HTMLButtonElement;
     let flagMenu: HTMLSelectElement;
-    let replayGeneration = 0;
+    const audio = createReviewerAudio();
 
     function replaceFrame(source?: string): void {
         const replacement = frame.cloneNode(false) as HTMLIFrameElement;
@@ -74,7 +81,8 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
                 editIo.href = routeHref({ page: "image-occlusion", noteId: active.card.noteId });
                 editIo.hidden = false;
             }
-            replayButton.hidden = !players().length;
+            replayButton.hidden = !playlist(true, true).length;
+            if (active.autoplay && !reviewer.closest("[hidden]")) audio.play(playlist(false));
         });
         frame.replaceWith(replacement);
         frame = replacement;
@@ -85,29 +93,37 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     }
 
     function stopReplay(): void {
-        replayGeneration++;
+        audio.stop();
         for (const player of players()) player.pause();
+    }
+
+    function playlist(replaying: boolean, includeClosed = false): (Playback | { player: HTMLMediaElement })[] {
+        if (!active) return [];
+        const framePlayers = players();
+        const result: (Playback | { player: HTMLMediaElement })[] = [];
+        function add(entries: (Playback | undefined)[], side: string): void {
+            for (const [index, entry] of entries.entries()) {
+                if (!entry) continue;
+                const player = framePlayers.find((element) => element.dataset.ankiPlayer === side + ":" + index
+                    && element.closest("details"));
+                if (!player) result.push(entry);
+                else if (includeClosed || !hiddenByDetails(player)) result.push({ player });
+            }
+        }
+        if (!answerShown || (replaying && active.replayQuestion)) add(active.questionAudio, "q");
+        if (answerShown) add(active.answerAudio, "a");
+        if (replaying) {
+            for (const player of framePlayers) {
+                if (!player.dataset.ankiPlayer && (includeClosed || !hiddenByDetails(player))) result.push({ player });
+            }
+        }
+        return result;
     }
 
     function replay(): void {
         if (!active || blocked()) return;
         stopReplay();
-        const playlist = players();
-        const generation = replayGeneration;
-        function play(index: number): void {
-            if (generation !== replayGeneration) return;
-            let player = playlist[index];
-            while (player && hiddenByDetails(player)) player = playlist[++index];
-            if (!player) return;
-            player.currentTime = 0;
-            const next = () => play(index + 1);
-            player.addEventListener("ended", next, { once: true });
-            void player.play().catch(() => {
-                player.removeEventListener("ended", next);
-                next();
-            });
-        }
-        play(0);
+        audio.play(playlist(true));
     }
 
     function clear(): void {
@@ -140,9 +156,17 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
             return;
         }
         const card = item.card;
-        const rendered = await renderExistingCard({ cardId: card.id }, readOnly);
-        const { question, requiresTyping, renderAnswer } = await renderCardContent(rendered, card.templateIdx, card.noteId);
-        active = { card, states: item.states, renderAnswer, startedAt: performance.now() };
+        const [rendered, deck, hideButtons] = await Promise.all([
+            renderExistingCard({ cardId: card.id, partialRender: true }, readOnly),
+            getDeck({ did: card.originalDeckId || card.deckId }, readOnly),
+            getConfigBool({ key: ConfigKey_Bool.HIDE_AUDIO_PLAY_BUTTONS }, readOnly),
+        ]);
+        const config = deck.kind.case === "normal"
+            ? (await getDeckConfig({ dcid: deck.kind.value.configId }, readOnly)).config : undefined;
+        const { question, requiresTyping, renderAnswer, questionAudio, answerAudio } =
+            await renderCardContent(rendered, card.templateIdx, card.noteId, hideButtons.val);
+        active = { card, states: item.states, renderAnswer, questionAudio, answerAudio, startedAt: performance.now(),
+            autoplay: !config?.disableAutoplay, replayQuestion: !config?.skipQuestionWhenReplayingAnswer };
         showTools(card.flags & 7);
         replaceFrame(question);
         reveal.hidden = false;
@@ -209,6 +233,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
 
     function showTools(flagIndex: number): void {
         replayButton = action("Replay audio", replay);
+        replayButton.setAttribute("aria-keyshortcuts", "R");
         replayButton.hidden = true;
         flagMenu = element("select");
         for (const [i, label] of flags.entries()) {
@@ -270,5 +295,5 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     }
 
     reveal.onclick = () => void run(revealAnswer);
-    return { next, clear, shortcuts };
+    return { next, clear, shortcuts, stopReplay };
 }

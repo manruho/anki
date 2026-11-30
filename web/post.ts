@@ -10,7 +10,7 @@ export interface BackupInfo {
 type WorkerAction =
     | { action: "init"; languages: readonly string[] }
     | { action: "save" }
-    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
+    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string }
     | { action: "stageFile"; name: string; bytes: Uint8Array }
@@ -34,7 +34,8 @@ export interface CollectionStorageIdentity {
 }
 
 type WorkerResult = unknown;
-type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+type Reply = { id: number; data?: WorkerResult; error?: string; retryEditorWrite?: boolean; mutationApplied?: boolean };
+export class RetryEditorWrite extends Error {}
 export class RpcSaveError extends Error {}
 const pending = new Map<number, {
     resolve: (value: WorkerResult) => void;
@@ -55,8 +56,10 @@ function send<T = WorkerResult>(input: WorkerAction, transfer: Transferable[] = 
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
-            else request.resolve(data.data);
+            if (data.error !== undefined) {
+                const ErrorType = data.retryEditorWrite ? RetryEditorWrite : data.mutationApplied ? RpcSaveError : Error;
+                request.reject(new ErrorType(data.error));
+            } else request.resolve(data.data);
         };
         worker.onerror = (event) => {
             fatal = new Error(event.message || "The Anki worker stopped. Reload to recover.");
@@ -89,6 +92,7 @@ export function hasPendingCollectionWrite(): boolean {
 export interface PostProtoOptions {
     alertOnError?: boolean;
     persist?: boolean;
+    editorWrite?: boolean;
 }
 
 const readOnlyMethods = new Set([
@@ -143,7 +147,7 @@ export async function postProto<T>(
     try {
         const bytes = input.toBinary();
         const persist = options.persist ?? !readOnlyMethods.has(method);
-        const output = await send<Uint8Array>({ action: "rpc", method, bytes, persist }, [bytes.buffer]);
+        const output = await send<Uint8Array>({ action: "rpc", method, bytes, persist, editorWrite: options.editorWrite === true }, [bytes.buffer]);
         return outputType.fromBinary(output);
     } catch (error) {
         if (options.alertOnError !== false) {
@@ -163,8 +167,8 @@ export async function saveCollection(): Promise<void> {
 
 export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
     const buffer = await file.arrayBuffer();
-    const output = await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
-    return ImportResponse.fromBinary(output!).log;
+    const output = await send<Uint8Array>({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+    return ImportResponse.fromBinary(output).log;
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {
@@ -224,7 +228,7 @@ export async function restoreCollectionBackup(name: string, backupBefore = true)
 export async function stageImageForOcclusion(file: Blob, filename = "image.png"): Promise<string> {
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    const encodedPath = await send({ action: "stage-image", name: filename, bytes }, [bytes.buffer]);
+    const encodedPath = await send<Uint8Array>({ action: "stage-image", name: filename, bytes }, [bytes.buffer]);
     if (!encodedPath) throw new Error("Could not stage image for occlusion.");
     return new TextDecoder().decode(encodedPath);
 }
