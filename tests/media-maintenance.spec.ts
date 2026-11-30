@@ -197,9 +197,11 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
             const put = IDBObjectStore.prototype.put;
             const remove = IDBObjectStore.prototype.delete;
             let storageFull = false;
+            let failed = false;
             self.addEventListener("message", ({ data }) => {
-                if (data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
+                if (!failed && data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
                     storageFull = true;
+                    failed = true;
                 }
             });
             IDBObjectStore.prototype.delete = function (key) {
