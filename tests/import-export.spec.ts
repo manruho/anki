@@ -619,3 +619,93 @@ test("notifies an open note editor when a backup is restored from collection too
 
     await context.close();
 });
+
+test("clears browser selection/preview and queues refresh on collection replacement while idle or busy", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    // Hook Worker.prototype.postMessage so we can pause one browserRowForId RPC (after searchCards already returned)
+    await page.addInitScript(() => {
+        const origPostMessage = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message: unknown, ...rest: unknown[]) {
+            const msg = message as { action?: string; method?: string } | null;
+            const win = window as unknown as {
+                __pauseNextRowLoad?: boolean;
+                __rowLoadPaused?: boolean;
+                __releaseRowLoad?: () => void;
+            };
+            if (win.__pauseNextRowLoad && msg?.action === "rpc" && msg?.method === "browserRowForId") {
+                win.__pauseNextRowLoad = false;
+                win.__rowLoadPaused = true;
+                win.__releaseRowLoad = () => {
+                    win.__releaseRowLoad = undefined;
+                    origPostMessage.apply(this, [message, ...rest] as Parameters<typeof origPostMessage>);
+                };
+                return;
+            }
+            return origPostMessage.apply(this, [message, ...rest] as Parameters<typeof origPostMessage>);
+        };
+    });
+
+    await waitForReady(page);
+
+    // 1. Add a note and create a backup capturing only this note
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByLabel("Front", { exact: true }).fill("Before Backup Browser Card", { timeout: 20_000 });
+    await page.getByLabel("Back", { exact: true }).fill("Before Backup Back");
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+
+    await page.click("#open-backups");
+    await page.click("#backup-create");
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    const backupName = (await page.locator(".backup-item strong").first().textContent())!;
+    await page.click("#tools-dialog-close");
+
+    // 2. Add a second note after the backup
+    await page.getByLabel("Front", { exact: true }).fill("After Backup Browser Card");
+    await page.getByLabel("Back", { exact: true }).fill("After Backup Back");
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+
+    // 3. Open Browse, select the post-backup card, and verify preview is showing it
+    await page.getByRole("link", { name: "Browse", exact: true }).click();
+    const results = page.getByRole("region", { name: "Search results" });
+    await expect(results.getByText("After Backup Browser Card")).toBeVisible({ timeout: 20_000 });
+    await results.getByRole("button", { name: "After Backup Browser Card" }).click();
+    const frame = page.locator('iframe[title="Card preview"]');
+    await expect(frame).toBeVisible();
+    await expect(frame.contentFrame().getByText("After Backup Browser Card")).toBeVisible();
+
+    // 4. Restore the backup while Browser is idle: selection and preview must clear and rows update
+    await page.click("#open-backups");
+    const targetRow = page.locator(".backup-item", { hasText: backupName });
+    await targetRow.locator("button", { hasText: "Restore" }).click();
+    await targetRow.locator("button", { hasText: "Confirm restore" }).click();
+    await expect(page.locator("#tools-dialog-status")).toContainText("Restored collection");
+    await page.click("#tools-dialog-close");
+
+    await expect(results.getByText("Before Backup Browser Card")).toBeVisible({ timeout: 20_000 });
+    await expect(results.getByText("After Backup Browser Card")).toHaveCount(0);
+    await expect(results.locator('tbody input[type="checkbox"]:checked')).toHaveCount(0);
+    await expect(frame).toHaveCount(0);
+
+    // 5. Pause browserRowForId after searchCards has already returned the old 1-card ID list, then import sample.apkg
+    await page.evaluate(() => {
+        (window as unknown as { __pauseNextRowLoad?: boolean; __rowLoadPaused?: boolean }).__pauseNextRowLoad = true;
+        (window as unknown as { __pauseNextRowLoad?: boolean; __rowLoadPaused?: boolean }).__rowLoadPaused = false;
+    });
+    const searchInput = page.getByRole("searchbox", { name: "Search" });
+    await searchInput.fill("");
+    await searchInput.press("Enter");
+    await page.waitForFunction(() => (window as unknown as { __rowLoadPaused?: boolean }).__rowLoadPaused === true);
+
+    await page.locator('input[type="file"]').setInputFiles(sampleFixture);
+    await expect(page.locator("#notice")).toContainText("Imported sample.apkg", { timeout: 20_000 });
+
+    // 6. Release the paused row load: the queued import refresh must run and show the newly imported cards
+    await page.evaluate(() => (window as unknown as { __releaseRowLoad?: () => void }).__releaseRowLoad?.());
+    await expect(results.getByText("What is the capital of Japan?")).toBeVisible({ timeout: 20_000 });
+
+    await context.close();
+});

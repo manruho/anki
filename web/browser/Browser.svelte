@@ -115,18 +115,33 @@
         await refreshResults(preserve);
     }
 
+    let pendingImportRefresh = false;
+
     async function run(task: () => Promise<void>) {
         if (busy || !alive) return;
         busy = true;
         error = "";
         try { await task(); }
         catch (reason) { error = message(reason); }
-        finally { busy = false; }
+        finally {
+            busy = false;
+            if (pendingImportRefresh && alive) {
+                pendingImportRefresh = false;
+                void run(() => refreshCollection(false));
+            }
+        }
     }
 
     onMount(() => {
         const changed = (event: Event) => {
-            if ((event as CustomEvent).detail === "import") void run(() => refreshCollection(true));
+            if ((event as CustomEvent).detail !== "import") return;
+            selected = new Set();
+            focused = undefined;
+            anchor = undefined;
+            operation = undefined;
+            previewVersion++;
+            if (busy) pendingImportRefresh = true;
+            else void run(() => refreshCollection(false));
         };
         collectionChanges.addEventListener("change", changed);
         busy = false;
@@ -270,6 +285,7 @@
     $effect(() => {
         const id = cardId;
         const back = answer;
+        previewVersion;
         let active = true;
         preview = "";
         if (id !== undefined) {
