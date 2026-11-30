@@ -1,6 +1,6 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
-import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
+import { ImportAnkiPackageOptions, ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
@@ -172,7 +172,11 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             const packagePath = "/tmp/anki/import.apkg";
             module.FS.writeFile(packagePath, request.bytes);
             try {
-                call(module, "importAnkiPackage", new ImportAnkiPackageRequest({ packagePath }).toBinary());
+                const options = ImportAnkiPackageOptions.fromBinary(
+                    call(module, "getImportAnkiPackagePresets", new Uint8Array()),
+                );
+                options.withScheduling = true;
+                call(module, "importAnkiPackage", new ImportAnkiPackageRequest({ packagePath, options }).toBinary());
                 await save(module);
             } finally {
                 module.FS.unlink(packagePath);
