@@ -3,7 +3,7 @@ import {
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { importPackage, saveCollection } from "@generated/post";
+import { hasPendingCollectionWrite, importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
 import { frameSource, renderNodes } from "./card-frame";
@@ -37,7 +37,7 @@ const pwa = initPwa({
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating;
+        return !busy && !pendingRating && !hasPendingCollectionWrite();
     },
 });
 

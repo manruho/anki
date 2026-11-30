@@ -10,7 +10,11 @@ type WorkerAction =
 type WorkerResult = Uint8Array | null | undefined;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
 export class RpcSaveError extends Error {}
-const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
+const pending = new Map<number, {
+    resolve: (value: WorkerResult) => void;
+    reject: (reason: Error) => void;
+    writes: boolean;
+}>();
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
@@ -35,9 +39,17 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
     }
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
         worker!.postMessage({ id, ...input }, transfer);
+        const writes = input.action === "save" || input.action === "import" || (input.action === "rpc" && input.persist);
+        pending.set(id, { resolve, reject, writes });
     });
+}
+
+export function hasPendingCollectionWrite(): boolean {
+    for (const request of pending.values()) {
+        if (request.writes) return true;
+    }
+    return false;
 }
 
 export interface PostProtoOptions {
