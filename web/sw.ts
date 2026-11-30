@@ -63,14 +63,18 @@ function buildAssetMap(assets: SwAsset[]): AssetMap {
     return map;
 }
 
-async function readMeta(): Promise<SwMeta | null> {
-    if (cachedMeta) return cachedMeta;
+async function readMeta(fresh = false): Promise<SwMeta | null> {
+    if (!fresh && cachedMeta) return cachedMeta;
     const cache = await caches.open(metaCacheName());
     const response = await cache.match(metaUrl());
-    if (!response) return null;
+    if (!response) {
+        cachedMeta = null;
+        return null;
+    }
     try {
         const parsed = (await response.json()) as Partial<SwMeta>;
         if (!parsed.activeVersion || !parsed.versions || typeof parsed.versions !== "object") {
+            cachedMeta = null;
             return null;
         }
         cachedMeta = {
@@ -82,6 +86,7 @@ async function readMeta(): Promise<SwMeta | null> {
         };
         return cachedMeta;
     } catch {
+        cachedMeta = null;
         return null;
     }
 }
@@ -148,7 +153,7 @@ async function hasAllBlobs(map: AssetMap | undefined): Promise<boolean> {
 
 self.addEventListener("install", (event) => {
     event.waitUntil((async () => {
-        const existingMeta = await readMeta();
+        const existingMeta = await readMeta(true);
         await precacheBlobs(BUILD_MANIFEST.assets);
         // Activate immediately on first install so the first visit is offline-ready;
         // on updates, wait for the user's "Update now" confirmation to avoid disrupting study.
@@ -160,7 +165,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
     event.waitUntil((async () => {
-        const existingMeta = await readMeta();
+        const existingMeta = await readMeta(true);
         const currentMap = await precacheBlobs(BUILD_MANIFEST.assets);
 
         let previousVersion: string | null = null;
@@ -267,7 +272,7 @@ self.addEventListener("message", (event) => {
 
     if (data.type === "GET_STATUS") {
         event.waitUntil((async () => {
-            const meta = await readMeta();
+            const meta = await readMeta(true);
             const activeVersion = meta?.activeVersion ?? BUILD_MANIFEST.version;
             const previousVersion = meta?.previousVersion ?? null;
             const rolledBackFrom = meta?.rolledBackFrom ?? null;
@@ -290,7 +295,7 @@ self.addEventListener("message", (event) => {
 
     if (data.type === "ROLLBACK") {
         event.waitUntil((async () => {
-            const meta = await readMeta();
+            const meta = await readMeta(true);
             const currentActive = meta?.activeVersion ?? BUILD_MANIFEST.version;
             const target = meta?.previousVersion ?? null;
             if (!meta || !target || !(await hasAllBlobs(meta.versions[target]))) {
@@ -312,7 +317,7 @@ self.addEventListener("message", (event) => {
 
     if (data.type === "REAPPLY_UPDATE") {
         event.waitUntil((async () => {
-            const meta = await readMeta();
+            const meta = await readMeta(true);
             const currentActive = meta?.activeVersion ?? BUILD_MANIFEST.version;
             const target = meta?.rolledBackFrom ?? (currentActive !== BUILD_MANIFEST.version ? BUILD_MANIFEST.version : null);
             if (!meta || !target || target === currentActive) {
