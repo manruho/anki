@@ -210,6 +210,7 @@ self.addEventListener("activate", (event) => {
         const legacyKeys = allKeys.filter((key) => key.startsWith(legacyPrefix));
 
         let previousVersion: string | null = null;
+        let rolledBackFrom: string | null = null;
         const versions: Record<string, AssetMap> = {
             [BUILD_MANIFEST.version]: currentMap,
         };
@@ -221,6 +222,16 @@ self.addEventListener("activate", (event) => {
         ) {
             previousVersion = existingMeta.activeVersion;
             versions[previousVersion] = existingMeta.versions[previousVersion];
+        } else if (existingMeta?.activeVersion === BUILD_MANIFEST.version) {
+            // SW-only update with unchanged asset manifest: keep existing rollback/re-apply targets intact.
+            if (existingMeta.previousVersion && existingMeta.versions[existingMeta.previousVersion]) {
+                previousVersion = existingMeta.previousVersion;
+                versions[previousVersion] = existingMeta.versions[previousVersion];
+            }
+            if (existingMeta.rolledBackFrom && existingMeta.versions[existingMeta.rolledBackFrom]) {
+                rolledBackFrom = existingMeta.rolledBackFrom;
+                versions[rolledBackFrom] = existingMeta.versions[rolledBackFrom];
+            }
         } else if (!existingMeta && legacyKeys.length > 0) {
             const legacyActive = await readLegacyActiveVersion();
             const activeLegacyKey = legacyActive
@@ -239,7 +250,7 @@ self.addEventListener("activate", (event) => {
         await writeMeta({
             activeVersion: BUILD_MANIFEST.version,
             previousVersion,
-            rolledBackFrom: null,
+            rolledBackFrom,
             versions,
             updatedAt: Date.now(),
         });
