@@ -32,9 +32,9 @@ jobs:
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
           npm run build
           test -s dist/THIRD_PARTY_NOTICES.txt
-          rg -q '^@bufbuild/protobuf@' dist/THIRD_PARTY_NOTICES.txt
-          rg -q 'Copyright .* Buf Technologies, Inc\.' dist/THIRD_PARTY_NOTICES.txt
-          rg -q 'Copyright 2008 Google Inc\.' dist/THIRD_PARTY_NOTICES.txt
+          grep -Eq '^@bufbuild/protobuf@' dist/THIRD_PARTY_NOTICES.txt
+          grep -Eq 'Copyright .* Buf Technologies, Inc\.' dist/THIRD_PARTY_NOTICES.txt
+          grep -Eq 'Copyright 2008 Google Inc\.' dist/THIRD_PARTY_NOTICES.txt
       - name: Test in Chromium
         run: |
           npx playwright install --with-deps chromium
