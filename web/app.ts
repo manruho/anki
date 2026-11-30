@@ -3,7 +3,7 @@ import {
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { importPackage, saveCollection } from "@generated/post";
+import { hasPendingCollectionWrite, importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
 import { renderCardContent, renderCardSide } from "./card-content";
@@ -11,7 +11,7 @@ import { mount as mountEditor, type AddSelection } from "./editor";
 import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initPwa } from "./pwa";
-import { collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -56,7 +56,7 @@ const pwa = initPwa({
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating && collectionActions === 0;
+        return !busy && !pendingRating && collectionActions === 0 && !hasPendingCollectionWrite();
     },
 });
 
@@ -266,6 +266,12 @@ packageInput.onchange = () => {
         }
     });
 };
+
+collectionChanges.addEventListener("change", (event) => {
+    if ((event as CustomEvent).detail !== "browser") return;
+    collectionChanged = true;
+    refreshStudyIfNeeded();
+});
 
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     const editing = route?.page === "add-note" || route?.page === "note-types";

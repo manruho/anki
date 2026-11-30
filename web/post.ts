@@ -9,8 +9,13 @@ type WorkerAction =
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
-type Reply = { id: number; data?: WorkerResult; error?: string };
-const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
+type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+export class RpcSaveError extends Error {}
+const pending = new Map<number, {
+    resolve: (value: WorkerResult) => void;
+    reject: (reason: Error) => void;
+    writes: boolean;
+}>();
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
@@ -23,7 +28,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(new Error(data.error));
+            if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
         worker.onerror = (event) => {
@@ -35,9 +40,17 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
     }
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
         worker!.postMessage({ id, ...input }, transfer);
+        const writes = input.action === "save" || input.action === "import" || (input.action === "rpc" && input.persist);
+        pending.set(id, { resolve, reject, writes });
     });
+}
+
+export function hasPendingCollectionWrite(): boolean {
+    for (const request of pending.values()) {
+        if (request.writes) return true;
+    }
+    return false;
 }
 
 export interface PostProtoOptions {
@@ -45,7 +58,13 @@ export interface PostProtoOptions {
     persist?: boolean;
 }
 
-const readOnlyMethods = new Set(["cardStats", "getGraphPreferences", "graphs", "i18nResources", "searchCards"]);
+const readOnlyMethods = new Set([
+    "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
+    "extractAvTags", "getAllConfig", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
+    "getFieldNames", "getGraphPreferences", "getNote", "getNotetypeNames", "getUndoStatus", "graphs",
+    "i18nResources", "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes",
+    "stripHtml",
+]);
 
 export async function postProto<T>(
     method: string,
