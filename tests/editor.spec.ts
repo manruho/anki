@@ -95,6 +95,19 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
     await expect(card.getByText("A cloze hides a phrase.", { exact: true })).toBeVisible();
 });
 
+test("reports invalid package imports on the active editor route", async ({ page }) => {
+    for (const route of ["add-note", "note-types"]) {
+        await page.goto(`./#${route}`);
+        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await page.locator("#package").setInputFiles({
+            name: "invalid.apkg", mimeType: "application/octet-stream", buffer: Buffer.from("not an Anki package"),
+        });
+        await expect(page.getByRole("alert")).toBeVisible();
+        await expect(page.getByRole("alert")).not.toBeEmpty();
+        await expect(page).toHaveURL(new RegExp(`#${route}$`));
+    }
+});
+
 test("reloads a clean form after import and blocks saving a dirty form", async ({ page }) => {
     await page.goto("./#add-note");
     const file = page.locator('input[type="file"]');
