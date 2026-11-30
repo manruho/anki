@@ -109,13 +109,33 @@ test("compares typed answers, reveals native hints, replays media and supports r
     await expect(frame.locator("script, [onclick]")).toHaveCount(0);
     const hint = frame.locator("details.hint");
     await expect(hint).toHaveJSProperty("open", false);
+    const audio = frame.locator("audio").first();
+    const hintAudio = hint.locator("audio");
+    await page.evaluate(() => {
+        const { contentDocument } = document.querySelector<HTMLIFrameElement>("#card-content")!;
+        const questionAudio = contentDocument!.querySelector<HTMLAudioElement>("audio")!;
+        const hiddenAudio = contentDocument!.querySelector<HTMLAudioElement>("details.hint audio")!;
+        const play = hiddenAudio.play.bind(hiddenAudio);
+        hiddenAudio.play = () => {
+            hiddenAudio.dataset.replayed = "true";
+            return play();
+        };
+        questionAudio.addEventListener("ended", () => {
+            setTimeout(() => { questionAudio.dataset.playlistAdvanced = "true"; }, 0);
+        }, { once: true });
+    });
+    const replay = page.getByRole("button", { name: "Replay audio" });
+    await expect(replay).toBeVisible();
+    await replay.click();
+    await expect.poll(() => audio.evaluate((node) => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+    await expect(audio).toHaveAttribute("data-playlist-advanced", "true");
+    await expect(hintAudio).not.toHaveAttribute("data-replayed");
+
     await frame.getByText("Hint", { exact: true }).click();
     await expect(hint).toHaveJSProperty("open", true);
     await expect(hint).toContainText("It begins with T.");
-    await expect(page.getByRole("button", { name: "Replay audio" })).toBeVisible();
-    const audio = frame.locator("audio");
     await page.keyboard.press("r");
-    await expect.poll(() => audio.evaluate((node) => (node as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+    await expect.poll(() => hintAudio.evaluate((node: HTMLAudioElement) => node.currentTime)).toBeGreaterThan(0);
 
     const input = page.getByRole("textbox", { name: "Type your answer" });
     await input.fill("Tokio");

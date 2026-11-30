@@ -27,7 +27,7 @@ def main() -> None:
         'What is the capital of Japan? [sound:review-tone.wav]'
         '<script>parent.document.title = "Script ran"</script>'
         '<span onclick="parent.document.title = \'Script ran\'"></span>',
-        "Tokyo", "It begins with T.",
+        "Tokyo", "It begins with T. [sound:review-tone.wav]",
     ], tags=["capitals"]))
 
     basic = genanki.Model(

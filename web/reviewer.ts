@@ -65,8 +65,10 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         const playlist = players();
         const generation = replayGeneration;
         function play(index: number): void {
+            if (generation !== replayGeneration) return;
+            while (playlist[index]?.closest("details:not([open])")) index++;
             const player = playlist[index];
-            if (!player || generation !== replayGeneration) return;
+            if (!player) return;
             player.currentTime = 0;
             const next = () => play(index + 1);
             player.addEventListener("ended", next, { once: true });
