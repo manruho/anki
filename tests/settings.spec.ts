@@ -92,6 +92,10 @@ test("keeps Default and named profiles isolated while both collections are open"
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.locator("#open-backups").click();
+    await page.locator("#backup-create").click();
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    await page.locator("#tools-dialog-close").click();
 
     const other = await context.newPage();
     await other.goto("./");
@@ -103,6 +107,9 @@ test("keeps Default and named profiles isolated while both collections are open"
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
     await expect(other.locator("#eviction-banner")).toBeHidden();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+    await other.locator("#open-backups").click();
+    await expect(other.getByText("No local backups yet.")).toBeVisible();
+    await other.locator("#tools-dialog-close").click();
 
     await other.getByRole("link", { name: "Profiles", exact: true }).click();
     const profiles = other.getByRole("combobox", { name: "Profiles" });
