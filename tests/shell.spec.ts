@@ -107,7 +107,7 @@ test("removes invalid Statistics results and recovers on the next valid search",
     await expect(category).toBeVisible();
     const reviews = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Reviews", exact: true }) });
     const time = reviews.getByRole("checkbox", { name: "Time", exact: true });
-    const threeMonths = reviews.getByRole("radio", { name: /3 months/ });
+    const threeMonths = reviews.getByRole("radio", { name: /3\p{Cf}* months/u });
     await time.check();
     await threeMonths.check();
 
