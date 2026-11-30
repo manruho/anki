@@ -1,15 +1,21 @@
 import type { Message } from "@bufbuild/protobuf";
+import { ImportResponse } from "./anki/import_export_pb";
 
 type WorkerAction =
     | { action: "init"; languages: readonly string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
-type Reply = { id: number; data?: WorkerResult; error?: string };
-const pending = new Map<number, { resolve: (value: WorkerResult) => void; reject: (reason: Error) => void }>();
+type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
+export class RpcSaveError extends Error {}
+const pending = new Map<number, {
+    resolve: (value: WorkerResult) => void;
+    reject: (reason: Error) => void;
+    writes: boolean;
+}>();
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
@@ -27,7 +33,7 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
-            if (data.error !== undefined) request.reject(new Error(data.error));
+            if (data.error !== undefined) request.reject(data.mutationApplied ? new RpcSaveError(data.error) : new Error(data.error));
             else request.resolve(data.data);
         };
         worker.onerror = (event) => {
@@ -39,9 +45,17 @@ function send(input: WorkerAction, transfer: Transferable[] = []): Promise<Worke
     }
     const id = ++sequence;
     return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
         worker!.postMessage({ id, ...input }, transfer);
+        const writes = input.action === "save" || input.action === "import" || (input.action === "rpc" && input.persist);
+        pending.set(id, { resolve, reject, writes });
     });
+}
+
+export function hasPendingCollectionWrite(): boolean {
+    for (const request of pending.values()) {
+        if (request.writes) return true;
+    }
+    return false;
 }
 
 export interface PostProtoOptions {
@@ -50,9 +64,13 @@ export interface PostProtoOptions {
 }
 
 const readOnlyMethods = new Set([
-    "cardStats", "computeFsrsParams", "computeOptimalRetention", "evaluateParamsLegacy",
-    "getDeckConfigsForUpdate", "getGraphPreferences", "getIgnoredBeforeCount", "getPreferences", "getRetentionWorkload",
-    "graphs", "i18nResources", "searchCards", "simulateFsrsReview", "simulateFsrsWorkload",
+    "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
+    "computeFsrsParams", "computeOptimalRetention", "evaluateParamsLegacy", "extractAvTags",
+    "getAllConfig", "getCard", "getConfigBool", "getDeckConfigsForUpdate", "getDeckNames",
+    "getEmptyCards", "getFieldNames", "getGraphPreferences", "getIgnoredBeforeCount", "getNote",
+    "getNotetypeNames", "getPreferences", "getRetentionWorkload", "getUndoStatus", "graphs", "i18nResources",
+    "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes", "simulateFsrsReview",
+    "simulateFsrsWorkload", "stripHtml",
 ]);
 
 export async function postProto<T>(
@@ -82,11 +100,12 @@ export async function saveCollection(): Promise<void> {
     await send({ action: "save" });
 }
 
-export async function importPackage(file: File): Promise<void> {
+export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
     importing++;
     try {
         const buffer = await file.arrayBuffer();
-        await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+        const output = await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+        return ImportResponse.fromBinary(output!).log;
     } finally {
         importing--;
     }

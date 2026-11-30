@@ -1,6 +1,6 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
-import { ImportAnkiPackageOptions, ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
+import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
@@ -33,7 +33,7 @@ type Request = { id: number } & (
     | { action: "init"; languages: string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string }
 );
 
@@ -43,6 +43,7 @@ let mediaDbPath: string;
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
+class RpcSaveError extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -169,23 +170,25 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     switch (request.action) {
         case "rpc": {
             const result = call(module, request.method, request.bytes);
-            if (request.persist) await save(module);
+            if (request.persist) {
+                try { await save(module); }
+                catch (error) { throw new RpcSaveError(error instanceof Error ? error.message : String(error)); }
+            }
             return result;
         }
         case "import": {
             const packagePath = "/tmp/anki/import.apkg";
             module.FS.writeFile(packagePath, request.bytes);
             try {
-                const options = ImportAnkiPackageOptions.fromBinary(
-                    call(module, "getImportAnkiPackagePresets", new Uint8Array()),
-                );
-                options.withScheduling = true;
-                call(module, "importAnkiPackage", new ImportAnkiPackageRequest({ packagePath, options }).toBinary());
+                const result = call(module, "importAnkiPackage", new ImportAnkiPackageRequest({
+                    packagePath,
+                    options: { withScheduling: request.withScheduling },
+                }).toBinary());
                 await save(module);
+                return result;
             } finally {
                 module.FS.unlink(packagePath);
             }
-            return;
         }
         case "media": {
             if (!request.name || /[\/\\\0]/.test(request.name) || [".", ".."].includes(request.name)) return null;
@@ -204,7 +207,10 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
             self.postMessage({ id: data.id, data: result }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
-            self.postMessage({ id: data.id, error: error instanceof Error ? error.message : String(error) });
+            self.postMessage({
+                id: data.id, error: error instanceof Error ? error.message : String(error),
+                mutationApplied: error instanceof RpcSaveError,
+            });
         }
     });
 };

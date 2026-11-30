@@ -49,6 +49,7 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
 test("keeps review cards as reviews when importing a package through the UI", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();

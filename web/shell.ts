@@ -10,10 +10,10 @@ import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
 import { activeProfileId, selectedLocale } from "./browser-settings";
 
-export type Route = { page: "study" | "stats" | "preferences" | "profiles" }
+export type Route = { page: "study" | "stats" | "browse" | "preferences" | "profiles" }
     | { page: "card-info" | "deck-options"; id: bigint }
     | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
-export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "deck-options" | "preferences";
+export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options" | "preferences";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -24,6 +24,7 @@ export function routeHref(route: Route): string {
     switch (route.page) {
         case "study": return "#study";
         case "stats": return "#stats";
+        case "browse": return "#browse";
         case "preferences": return "#preferences";
         case "profiles": return "#profiles";
         case "card-info": return `#card-info/${route.id}`;
@@ -36,6 +37,7 @@ export function routeHref(route: Route): string {
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#browse") return { page: "browse" };
     if (location.hash === "#preferences") return { page: "preferences" };
     if (location.hash === "#profiles") return { page: "profiles" };
     if (location.hash === "#add-note") return { page: "add-note" };
@@ -62,6 +64,7 @@ const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
+const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
 const preferencesLink = document.querySelector<HTMLAnchorElement>("#preferences-link")!;
 const profilesLink = document.querySelector<HTMLAnchorElement>("#profiles-link")!;
 const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
@@ -152,6 +155,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
     setCurrent(statsLink, route?.page === "stats");
+    setCurrent(browseLink, route?.page === "browse");
     setCurrent(preferencesLink, route?.page === "preferences");
     setCurrent(profilesLink, route?.page === "profiles");
     setCurrent(addNoteLink, route?.page === "add-note");
@@ -161,7 +165,8 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     workspace.hidden = collectionPage;
     onVisible?.();
     if (collectionPage) return;
-    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
+    screenTitle.textContent = route?.page === "stats" ? "Statistics"
+        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info"
         : route?.page === "deck-options" ? "Deck options" : route?.page === "preferences" ? "Preferences"
         : route?.page === "profiles" ? "Profiles" : "Page not found";
     if (moveFocus) screenTitle.focus();
@@ -224,6 +229,11 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
             deckOptions = options;
             await tick();
             options.state.resolveOriginalConfigs();
+            return;
+        }
+        if (route.page === "browse") {
+            const { default: Browser } = await import("./browser/Browser.svelte");
+            if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
         }
         screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();

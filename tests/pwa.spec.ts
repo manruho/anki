@@ -163,6 +163,20 @@ test("supports service worker updates and rollback without losing collection dat
             }
             const mime = contentTypes[extname(filePath)] ?? "application/octet-stream";
             res.writeHead(200, { "content-type": mime, "cache-control": "no-cache" });
+            if (rel === "core-worker.js") {
+                res.end(`${readFileSync(filePath, "utf8")}
+                    const dispatchForTest = self.onmessage;
+                    self.onmessage = (event) => {
+                        if (event.data.method !== "undo") return dispatchForTest.call(self, event);
+                        const channel = new BroadcastChannel("hold-undo");
+                        channel.onmessage = () => {
+                            channel.close();
+                            dispatchForTest.call(self, event);
+                        };
+                        channel.postMessage("held");
+                    };`);
+                return;
+            }
             res.end(readFileSync(filePath));
         } catch {
             res.writeHead(404).end("Not found");
@@ -195,6 +209,34 @@ test("supports service worker updates and rollback without losing collection dat
         await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
         await expect(page.locator("#update-banner")).toBeVisible({ timeout: 15_000 });
+        await page.getByRole("link", { name: "Browse", exact: true }).click();
+        const results = page.getByRole("region", { name: "Search results" });
+        const card = results.getByRole("button", { name: "What is the capital of Japan?", exact: true });
+        await card.click();
+        await page.getByText("Actions", { exact: true }).click();
+        await page.getByRole("button", { name: "Delete Notes", exact: true }).click();
+        await page.getByRole("dialog", { name: "Delete Notes" }).getByRole("button", { name: "Delete", exact: true }).click();
+        await expect(results.getByText(/No results/)).toBeVisible();
+        await page.evaluate(() => {
+            const channel = new BroadcastChannel("hold-undo");
+            channel.onmessage = () => {
+                document.documentElement.dataset.undoHeld = "true";
+                channel.close();
+            };
+        });
+        await page.getByText("Actions", { exact: true }).click();
+        await page.getByRole("button", { name: "Undo", exact: true }).click();
+        await expect(page.locator("html")).toHaveAttribute("data-undo-held", "true");
+        await page.getByRole("button", { name: "Update now" }).click();
+        await expect(page.locator("#update-banner")).toContainText("Wait for the current import or save to finish");
+        await page.evaluate(() => {
+            const channel = new BroadcastChannel("hold-undo");
+            channel.postMessage("release");
+            channel.close();
+        });
+        await expect(card).toBeVisible();
+        await page.getByRole("link", { name: "Study", exact: true }).click();
+        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
         await Promise.all([
             page.waitForEvent("load"),
             page.getByRole("button", { name: "Update now" }).click(),
@@ -232,6 +274,9 @@ test("supports service worker updates and rollback without losing collection dat
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("button", { name: "Offline & storage" }).click();
         await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
+        await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+        await page.getByRole("link", { name: "Browse", exact: true }).click();
+        await expect(card).toBeVisible();
     } finally {
         await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
