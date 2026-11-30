@@ -254,18 +254,24 @@ test.describe("German Browse", () => {
         await expect(dialog.getByRole("button", { name: "OK", exact: true })).toBeVisible();
     });
 
-    test("uses the card count for due dates in notes mode", async ({ page }) => {
+    test("focuses the localized due-date field in notes mode", async ({ page }) => {
         await selectSampleCardInBrowse(page);
         await page.getByRole("button", { name: "Notizen", exact: true }).click();
+        const searchbox = page.getByRole("searchbox");
+        await searchbox.fill("is:new");
+        await searchbox.press("Enter");
         const card = page.getByRole("button", { name: "What is the capital of Japan?", exact: true });
         await card.click();
         const dialog = await openDialog(page, "Actions", "Fälligkeitsdatum setzen");
+        const days = dialog.getByRole("textbox", { name: "In wie vielen Tagen soll die Karte fällig werden?" });
+        await expect(days).toBeFocused();
+        await page.keyboard.type("5");
+        await expect(days).toHaveValue("5");
         await expect(dialog.getByText(/Kartenverwaltung \(.*Notizen ausgewählt\)/)).toBeVisible();
-        await dialog.getByRole("textbox", { name: "In wie vielen Tagen soll die Karte fällig werden?" }).fill("3");
         await dialog.getByRole("button", { name: "OK", exact: true }).click();
         await expect(dialog).toBeHidden();
-        const searchbox = page.getByRole("searchbox");
-        await searchbox.fill("is:review prop:due=3");
+        await expect(card).toHaveCount(0);
+        await searchbox.fill("is:review prop:due=5");
         await searchbox.press("Enter");
         await expect(card).toBeVisible();
     });

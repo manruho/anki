@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import {
         actionsCancel, actionsClose, actionsDelete, actionsEmptyCards, actionsForgetCard, actionsReposition,
         actionsSearch, actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingAddTags2, browsingAllFields,
@@ -52,10 +52,14 @@
     onMount(() => {
         dialog.showModal();
         if (operation === "empty") void submit(new FormData());
-        if (operation === "due" && notesMode) {
-            void run(async () => { dueNoteCards = await selectedCards(ids, true); });
-        }
+        if (operation === "due" && notesMode) void loadDueNoteCards();
     });
+
+    async function loadDueNoteCards() {
+        await run(async () => { dueNoteCards = await selectedCards(ids, true); });
+        await tick();
+        dialog?.querySelector<HTMLInputElement>('input[name="days"]')?.focus();
+    }
 
     async function run(task: () => Promise<void>) {
         if (busy) return;
