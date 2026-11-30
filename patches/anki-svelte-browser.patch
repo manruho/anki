@@ -163,3 +163,27 @@ index acb0c5b..d938f6c 100644
 +    tooltip.target.remove();
 +    tooltip = null;
  }
+diff --git a/ts/routes/graphs/Graph.svelte b/ts/routes/graphs/Graph.svelte
+--- a/ts/routes/graphs/Graph.svelte
++++ b/ts/routes/graphs/Graph.svelte
+@@ -45,7 +45,7 @@
+             }
+
+             :global(text) {
+-                opacity: 0.5;
++                fill: var(--fg);
+                 font-size: 10px;
+
+                 @media only screen and (max-width: 800px) {
+diff --git a/ts/routes/graphs/NoDataOverlay.svelte b/ts/routes/graphs/NoDataOverlay.svelte
+--- a/ts/routes/graphs/NoDataOverlay.svelte
++++ b/ts/routes/graphs/NoDataOverlay.svelte
+@@ -25,7 +25,7 @@
+
+         text {
+             text-anchor: middle;
+-            fill: grey;
++            fill: var(--fg);
+         }
+     }
+ </style>
