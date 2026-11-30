@@ -29,6 +29,13 @@ def main() -> None:
         '<map name="map"><area alt="Map link" shape="default" href="https://example.com/"></map>'
         '<a href="https://example.com/">Link</a>'
         '<svg><a xlink:href="https://example.com/"><text x="0" y="20">SVG link</text></a></svg>'
+        '<svg width="30" height="30"><defs>'
+        '<linearGradient id="colors"><stop stop-color="red"/></linearGradient>'
+        '<linearGradient id="gradient" href="#colors"/>'
+        '<rect id="shape" width="20" height="20" fill="url(#gradient)"/>'
+        '</defs><use id="local-shape" xlink:href="#shape"/>'
+        '<use id="external-shape" href="https://example.com/shapes.svg#shape"/>'
+        '<a id="fragment-link" href="#shape"><text x="0" y="20">Fragment link</text></a></svg>'
         '<form action="https://example.com/"><button formaction="https://example.com/">Submit</button></form>',
         "Card content answer",
     ]))

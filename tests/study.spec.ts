@@ -42,7 +42,7 @@ test("does not let a second tab overwrite the same browser collection", async ({
     await expect(other.getByRole("button", { name: "Import .apkg" })).toBeDisabled();
 });
 
-test("neutralizes navigation attributes in rendered card content", async ({ page }) => {
+test("neutralizes navigation without breaking local SVG references", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
@@ -51,8 +51,11 @@ test("neutralizes navigation attributes in rendered card content", async ({ page
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.locator("area")).toHaveAttribute("alt", "Map link");
     await expect(card.locator("form button")).toHaveText("Submit");
-    await expect(card.locator("svg a")).toHaveText("SVG link");
-    await expect(card.locator('[href], [*|href], [action], [formaction]')).toHaveCount(0);
+    await expect(card.getByText("SVG link", { exact: true })).toBeAttached();
+    await expect(card.locator('[*|href]:not(#local-shape, #gradient), [action], [formaction]')).toHaveCount(0);
+    await expect(card.locator("#gradient")).toHaveAttribute("href", "#colors");
+    await expect(card.locator("#local-shape")).toHaveAttribute("xlink:href", "#shape");
+    await expect.poll(() => card.locator("#local-shape").evaluate((use) => (use as SVGUseElement).getBBox().width)).toBe(20);
 });
 
 test("does not persist a partial import when a media write fails", async ({ page, context }) => {

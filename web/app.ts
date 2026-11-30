@@ -22,6 +22,7 @@ const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
 const readOnly = { persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
+const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
 const mimeTypes: Record<string, string> = {
     png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
     svg: "image/svg+xml", webp: "image/webp", avif: "image/avif",
@@ -100,6 +101,8 @@ function disableNavigation(content: DocumentFragment): void {
     }
     for (const node of content.querySelectorAll("*")) {
         for (const attr of Array.from(node.attributes)) {
+            if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
+                && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
             if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
         }
         if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
