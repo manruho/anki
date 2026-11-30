@@ -1,21 +1,24 @@
 import {
-    answerCard, describeNextStates, extractAvTags, getCurrentDeck, getDeckNames,
+    answerCard, describeNextStates, getCurrentDeck, getDeckNames,
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
-import type { RenderedTemplateNode } from "@generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { importPackage, readMedia, saveCollection } from "@generated/post";
+import { importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
+import { renderCardContent, renderCardSide } from "./card-content";
+import { mount as mountEditor, type AddSelection } from "./editor";
+import { mount as mountNotetypes } from "./notetypes";
+import { errors, showError, type EditorSession } from "./editor/ui";
 import { initPwa } from "./pwa";
-import { collectionDidChange, routeHref, startShell } from "./shell";
+import { collectionDidChange, routeHref, startShell, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
 }
 
 const decks = byId("decks");
-const study = document.querySelector(".study")!;
+const study = byId("study-section");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
@@ -26,26 +29,34 @@ const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
+const editNote = byId<HTMLAnchorElement>("edit-note");
+const editorPanel = byId("editor-panel");
 const readOnly = { alertOnError: false, persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
-const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
-const mimeTypes: Record<string, string> = {
-    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
-    svg: "image/svg+xml", webp: "image/webp", avif: "image/avif",
-    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
-    mp4: "video/mp4", webm: "video/webm",
-};
 
 let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
+let collectionChanged = false;
+let mountedEditor: Promise<EditorSession | undefined> | undefined;
+let activeEditor: EditorSession | undefined;
+let collectionQueue = Promise.resolve();
+let collectionActions = 0;
+
+function withCollection<T>(action: () => Promise<T>): Promise<T> {
+    collectionActions++;
+    const result = collectionQueue.then(action).finally(() => { collectionActions--; });
+    collectionQueue = result.then(() => undefined, () => undefined);
+    return result;
+}
+
 const pwa = initPwa({
     announce(text: string) {
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating;
+        return !busy && !pendingRating && collectionActions === 0;
     },
 });
 
@@ -75,11 +86,22 @@ async function run(action: () => Promise<void>): Promise<void> {
         }
     } finally {
         setBusy(false);
+        refreshStudyIfNeeded();
     }
+}
+
+function refreshStudyIfNeeded(): void {
+    if (!collectionChanged || study.hidden || busy || pendingRating) return;
+    collectionChanged = false;
+    void run(async () => {
+        await refreshDecks();
+        await nextCard();
+    });
 }
 
 function showEmpty(title: string, description: string): void {
     card = undefined;
+    editNote.hidden = true;
     frame.hidden = true;
     frame.removeAttribute("srcdoc");
     empty.hidden = false;
@@ -88,78 +110,6 @@ function showEmpty(title: string, description: string): void {
     reveal.hidden = true;
     ratings.hidden = true;
     cardInfo.hidden = true;
-}
-
-function renderNodes(nodes: RenderedTemplateNode[]): string {
-    return nodes.map(({ value }) => value.case === "text" ? value.value
-        : value.case === "replacement" ? value.value.currentText : "").join("");
-}
-
-async function mediaUrl(source: string): Promise<string | undefined> {
-    const names = new Set([source]);
-    try {
-        names.add(decodeURIComponent(source));
-    } catch {
-        // Anki also stores literal percent signs in media references.
-    }
-    for (const name of names) {
-        const type = mimeTypes[name.split(".").at(-1)?.toLowerCase() ?? ""];
-        if (!type || /[:/\\\0]/.test(name)) continue;
-        const bytes = await readMedia(name);
-        if (!bytes) continue;
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(new Blob([bytes], { type }));
-        });
-    }
-}
-
-function disableNavigation(content: DocumentFragment): void {
-    for (const node of content.querySelectorAll("iframe, object, embed, script, link, meta, base, animate, set")) {
-        node.remove();
-    }
-    for (const node of content.querySelectorAll("*")) {
-        for (const attr of Array.from(node.attributes)) {
-            if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
-                && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
-            if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
-        }
-        if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
-    }
-}
-
-async function frameSource(text: string, css: string, questionSide: boolean): Promise<string> {
-    const side = await extractAvTags({ text, questionSide }, readOnly);
-    const template = document.createElement("template");
-    template.innerHTML = side.text;
-    disableNavigation(template.content);
-    const mediaAttributes = template.content.querySelectorAll("[src], [poster], [srcset]");
-    await Promise.all(Array.from(mediaAttributes, async (node) => {
-        node.removeAttribute("srcset");
-        for (const attr of ["src", "poster"]) {
-            const value = node.getAttribute(attr);
-            if (value === null) continue;
-            const url = await mediaUrl(value);
-            if (url) node.setAttribute(attr, url);
-            else node.removeAttribute(attr);
-        }
-    }));
-    for (const { value } of side.avTags) {
-        if (value.case !== "soundOrVideo") continue;
-        const url = await mediaUrl(value.value);
-        if (url) {
-            const player = document.createElement(url.startsWith("data:video/") ? "video" : "audio");
-            player.src = url;
-            player.controls = true;
-            template.content.append(player);
-        }
-    }
-
-    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
-    const safeCss = css.replace(/<\/style/gi, "<\\/style");
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video{max-width:100%}${safeCss}</style></head><body class="card">${template.innerHTML}</body></html>`;
 }
 
 async function refreshDecks(): Promise<void> {
@@ -180,7 +130,7 @@ async function refreshDecks(): Promise<void> {
             collectionDidChange("current-deck");
             await refreshDecks();
             await nextCard();
-            byId("deck-title").focus();
+            byId("deck-title").focus({ preventScroll: true });
         });
         decks.append(button);
     }
@@ -205,11 +155,10 @@ async function nextCard(): Promise<void> {
     }
     const id = next.card.id;
     const rendered = await renderExistingCard({ cardId: id }, readOnly);
-    const [question, answer] = await Promise.all([
-        frameSource(renderNodes(rendered.questionNodes), rendered.css, true),
-        frameSource(renderNodes(rendered.answerNodes), rendered.css, false),
-    ]);
+    const [question, answer] = await renderCardContent(rendered, next.card.templateIdx);
     card = { id, states: next.states, startedAt: performance.now(), answer };
+    editNote.href = routeHref({ page: "add-note", noteId: next.card.noteId });
+    editNote.hidden = false;
     frame.srcdoc = question;
     frame.hidden = false;
     empty.hidden = true;
@@ -273,7 +222,7 @@ function studyShortcut(event: KeyboardEvent): void {
         pwa.toggleShortcutsDialog();
         return;
     }
-    if (event.shiftKey || byId("study-view").hidden || !ready || busy || document.querySelector("dialog[open]")) return;
+    if (event.shiftKey || study.hidden || !ready || busy || document.querySelector("dialog[open]")) return;
 
     let button: HTMLButtonElement | null | undefined;
     if (event.key === " " || event.key === "Enter") {
@@ -300,10 +249,15 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         const withScheduling = importScheduling.checked;
-        const log = await importPackage(file, withScheduling);
-        collectionDidChange("import");
+        const log = await withCollection(async () => {
+            const result = await importPackage(file, withScheduling);
+            collectionDidChange("import");
+            await (await mountedEditor)?.collectionChanged();
+            return result;
+        });
         await refreshDecks();
         await nextCard();
+        if (!study.hidden) study.focus({ preventScroll: true });
         notice.textContent = `Imported ${file.name}`;
         const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
         if (withScheduling && existing) {
@@ -313,16 +267,83 @@ packageInput.onchange = () => {
     });
 };
 
-const opened = startShell();
+function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
+    const editing = route?.page === "add-note" || route?.page === "note-types";
+    study.hidden = route?.page !== "study";
+    editorPanel.hidden = !editing;
+    study.append(notice);
+    editorPanel.replaceChildren();
+    mountedEditor = undefined;
+    activeEditor = undefined;
+    if (!editing) {
+        if (!study.hidden) refreshStudyIfNeeded();
+        return;
+    }
+    const editorRoute = route;
+    if (moveFocus) editorPanel.focus();
+    function mountPanel(selection?: AddSelection) {
+        const panel = document.createElement("div");
+        editorPanel.replaceChildren(panel, notice);
+        activeEditor = undefined;
+        const changed = () => {
+            collectionChanged = true;
+            collectionDidChange("edit");
+            refreshStudyIfNeeded();
+        };
+        const deps = { changed, withCollection };
+        const mounted = opened.then(async () => {
+            if (!panel.isConnected) return;
+            return editorRoute.page === "note-types" ? mountNotetypes(panel, {
+                ...deps,
+                renderPreview: renderCardSide,
+            }) : mountEditor(panel, {
+                ...deps,
+                noteId: editorRoute.noteId,
+                selection,
+                refresh: async (selection) => {
+                    if (panel.isConnected) await mountPanel(selection);
+                },
+            });
+        });
+        mountedEditor = mounted.then((session) => {
+            if (panel.isConnected) activeEditor = session;
+            return session;
+        }, (err) => {
+            const error = errors();
+            panel.append(error);
+            showError(error, err);
+            return undefined;
+        });
+        return mountedEditor;
+    }
+    void mountPanel();
+}
+
+const opened = startShell({
+    canLeave: () => !activeEditor?.isDirty() || confirm("Discard your unsaved changes?"),
+    onRoute: renderCollectionRoute,
+});
+window.addEventListener("beforeunload", (event) => {
+    if (activeEditor?.isDirty()) {
+        event.preventDefault();
+        event.returnValue = "";
+    }
+});
+
 void run(async () => {
     try {
         await opened;
-        ready = true;
-        await refreshDecks();
-        await nextCard();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
         pwa.notifyBootFailure();
+        throw error;
+    }
+    ready = true;
+    try {
+        await refreshDecks();
+        await nextCard();
+    } catch (error) {
+        showEmpty("Study card unavailable", "You can still add or edit notes and manage note types.");
         throw error;
     }
 });
