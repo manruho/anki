@@ -1,10 +1,11 @@
 <script lang="ts">
     import * as tr from "@generated/ftl";
+    import { untrack } from "svelte";
     import { addProfile, deleteProfile, listProfiles, renameProfile, selectProfile } from "./browser-settings";
 
     let { activeId, translated }: { activeId: string; translated: boolean } = $props();
     let profiles = $state(listProfiles());
-    let selectedId = $state(activeId);
+    let selectedId = $state(untrack(() => activeId));
     let selected = $derived(profiles.find((profile) => profile.id === selectedId));
     let name = $state("");
     let error = $state("");

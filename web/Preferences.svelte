@@ -2,12 +2,13 @@
     import { setPreferences } from "@generated/backend";
     import type { Preferences } from "@generated/anki/config_pb";
     import * as tr from "@generated/ftl";
+    import { untrack } from "svelte";
     import { browserLocales, selectedLocale, selectLocale } from "./browser-settings";
 
     let { preferences, onSaved }: { preferences: Preferences; onSaved: () => void } = $props();
-    let scheduling = $state({ ...preferences.scheduling! });
-    let reviewing = $state({ ...preferences.reviewing! });
-    let editing = $state({ ...preferences.editing! });
+    let scheduling = $state(untrack(() => ({ ...preferences.scheduling! })));
+    let reviewing = $state(untrack(() => ({ ...preferences.reviewing! })));
+    let editing = $state(untrack(() => ({ ...preferences.editing! })));
     let minutes = $state(scheduling.learnAheadSecs / 60);
     let legacyTimezone = $state(!scheduling.newTimezone);
     let locale = $state(selectedLocale());
