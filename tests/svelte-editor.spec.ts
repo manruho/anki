@@ -1,6 +1,23 @@
 import { expect, test } from "@playwright/test";
 import { join } from "node:path";
 
+test("collapses and expands a field with the keyboard", async ({ page }) => {
+    await page.goto("./#add-note");
+    const surface = page.locator(".note-editor");
+    const toggle = surface.getByRole("button", { name: "Front", exact: true });
+    const front = surface.getByRole("textbox", { name: "Front", exact: true });
+    await expect(front).toBeVisible();
+    await page.getByLabel("Deck", { exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(front).toBeHidden();
+    await page.keyboard.press("Space");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(front).toBeVisible();
+});
+
 test("flushes the upstream editor's field and tag draft on Add and Edit", async ({ page }) => {
     await page.goto("./#add-note");
     const surface = page.locator(".note-editor");

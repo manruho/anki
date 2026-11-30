@@ -1,3 +1,38 @@
+diff --git a/ts/editor/CollapseLabel.svelte b/ts/editor/CollapseLabel.svelte
+index 57efba4..7a0c2cb 100644
+--- a/ts/editor/CollapseLabel.svelte
++++ b/ts/editor/CollapseLabel.svelte
+@@ -10,20 +10,28 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ 
+     export let collapsed: boolean;
+     export let tooltip: string;
++    export let tabbable = false;
+ 
+     const dispatch = createEventDispatcher();
+ 
+     function toggle() {
+         dispatch("toggle");
+     }
++
++    function keydown(event: KeyboardEvent) {
++        onEnterOrSpace(() => {
++            if (tabbable) event.preventDefault();
++            toggle();
++        })(event);
++    }
+ </script>
+ 
+ <span
+     class="collapse-label"
+     title={tooltip}
+     on:click|stopPropagation={toggle}
+-    on:keydown={onEnterOrSpace(() => toggle())}
+-    tabindex="-1"
++    on:keydown={keydown}
++    tabindex={tabbable ? 0 : -1}
+     role="button"
+     aria-expanded={!collapsed}
+ >
 diff --git a/ts/editor/Fields.svelte b/ts/editor/Fields.svelte
 index c918688..47ea5ad 100644
 --- a/ts/editor/Fields.svelte
@@ -25,8 +60,27 @@ index c918688..47ea5ad 100644
  
  <style lang="scss">
      .fields {
+diff --git a/ts/editor/LabelContainer.svelte b/ts/editor/LabelContainer.svelte
+index 3b60ad5..f48c1c8 100644
+--- a/ts/editor/LabelContainer.svelte
++++ b/ts/editor/LabelContainer.svelte
+@@ -8,12 +8,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     import CollapseLabel from "./CollapseLabel.svelte";
+ 
+     export let collapsed: boolean;
++    export let tabbable = false;
+ 
+     $: tooltip = collapsed ? tr.editingExpandField() : tr.editingCollapseField();
+ </script>
+ 
+ <div class="label-container">
+-    <CollapseLabel {collapsed} {tooltip} on:toggle>
++    <CollapseLabel {collapsed} {tooltip} {tabbable} on:toggle>
+         <slot name="field-name" />
+     </CollapseLabel>
+     <slot />
 diff --git a/ts/editor/NoteEditor.svelte b/ts/editor/NoteEditor.svelte
-index 17ced57..45d0c54 100644
+index 17ced57..2bf6fbf 100644
 --- a/ts/editor/NoteEditor.svelte
 +++ b/ts/editor/NoteEditor.svelte
 @@ -22,6 +22,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
@@ -152,7 +206,7 @@ index 17ced57..45d0c54 100644
      $: tagAmount = $tags.length;
  </script>
  
-@@ -645,6 +681,26 @@ Functionality exclusive to specific note-editing views (e.g. in the browser or
+@@ -645,6 +681,27 @@ Functionality exclusive to specific note-editing views (e.g. in the browser or
  the AddCards dialog) should be implemented in the user of this component.
  -->
  <div class="note-editor">
@@ -163,6 +217,7 @@ index 17ced57..45d0c54 100644
 +                    <svelte:fragment slot="field-label">
 +                        <LabelContainer
 +                            collapsed={fieldsCollapsed[index]}
++                            tabbable
 +                            on:toggle={() => fieldsCollapsed[index] = !fieldsCollapsed[index]}
 +                        >
 +                            <LabelName slot="field-name">{field.name}</LabelName>
@@ -179,7 +234,7 @@ index 17ced57..45d0c54 100644
      <EditorToolbar {size} {wrap} api={toolbar}>
          <slot slot="notetypeButtons" name="notetypeButtons" />
      </EditorToolbar>
-@@ -660,9 +716,9 @@ the AddCards dialog) should be implemented in the user of this component.
+@@ -660,9 +717,9 @@ the AddCards dialog) should be implemented in the user of this component.
          </Absolute>
      {/if}
  
@@ -191,7 +246,7 @@ index 17ced57..45d0c54 100644
                  mode={imageOcclusionMode}
                  on:save={saveOcclusions}
                  on:image-loaded={onImageLoaded}
-@@ -813,6 +869,7 @@ the AddCards dialog) should be implemented in the user of this component.
+@@ -813,6 +870,7 @@ the AddCards dialog) should be implemented in the user of this component.
              <TagEditor {tags} on:tagsupdate={saveTags} />
          </Collapsible>
      {/if}
@@ -199,7 +254,7 @@ index 17ced57..45d0c54 100644
  </div>
  
  <style lang="scss">
-@@ -822,26 +879,26 @@ the AddCards dialog) should be implemented in the user of this component.
+@@ -822,26 +880,26 @@ the AddCards dialog) should be implemented in the user of this component.
          height: 100%;
      }
  
