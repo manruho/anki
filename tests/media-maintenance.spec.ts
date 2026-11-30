@@ -196,9 +196,13 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         await route.fulfill({ response, body: `
             const put = IDBObjectStore.prototype.put;
             const remove = IDBObjectStore.prototype.delete;
+            let editingDraft = false;
             let freed = false;
             let trashed = false;
             self.addEventListener("message", ({ data }) => {
+                if (data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
+                    editingDraft = true;
+                }
                 if (data.method === "emptyTrash") trashed = true;
             });
             IDBObjectStore.prototype.delete = function (key) {
@@ -208,7 +212,7 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
                 return remove.call(this, key);
             };
             IDBObjectStore.prototype.put = function (value, key) {
-                if (!freed && String(key).endsWith('/collection.anki2')
+                if (editingDraft && !freed && String(key).endsWith('/collection.anki2')
                     && new TextDecoder().decode(value.contents).includes("Quota retry draft")) {
                     throw new DOMException('Test quota failure', 'QuotaExceededError');
                 }
