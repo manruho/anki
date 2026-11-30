@@ -3,7 +3,7 @@ import {
     getQueuedCards, renderExistingCard, setCurrentDeck,
 } from "@generated/backend";
 import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { importPackage, saveCollection } from "@generated/post";
+import { hasPendingCollectionWrite, importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
 import { renderCardContent, renderCardSide } from "./card-content";
@@ -57,7 +57,7 @@ const pwa = initPwa({
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating && collectionActions === 0;
+        return !busy && !pendingRating && collectionActions === 0 && !hasPendingCollectionWrite();
     },
 });
 
@@ -271,6 +271,13 @@ packageInput.onchange = () => {
     });
 };
 
+collectionChanges.addEventListener("change", (event) => {
+    const change = (event as CustomEvent<CollectionChange>).detail;
+    if (change !== "browser" && change !== "deck-options") return;
+    collectionChanged = true;
+    refreshStudyIfNeeded();
+});
+
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = route?.page !== "study";
@@ -334,12 +341,6 @@ window.addEventListener("beforeunload", (event) => {
     }
 });
 
-collectionChanges.addEventListener("change", (event) => {
-    if ((event as CustomEvent<CollectionChange>).detail === "deck-options") {
-        collectionChanged = true;
-        refreshStudyIfNeeded();
-    }
-});
 void run(async () => {
     try {
         await opened;

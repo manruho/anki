@@ -1,0 +1,207 @@
+<script lang="ts">
+    import { onMount } from "svelte";
+    import {
+        actionsCancel, actionsClose, actionsDelete, actionsEmptyCards, actionsForgetCard, actionsReposition,
+        actionsSearch, actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingChangeDeck,
+        browsingDeleteNotes, browsingFindAndReplace, browsingFindDuplicates, browsingMoveCardsToDeck,
+        browsingRandomizeOrder, browsingShiftPositionOfExistingCards, databaseCheckRebuilt, mediaCheckCheckMediaAction,
+    } from "@generated/ftl";
+    import { checkDatabase, checkMedia, getEmptyCards, removeCards } from "@generated/backend";
+    import type { EmptyCardsReport_NoteWithEmptyCards } from "@generated/anki/card_rendering_pb";
+    import { RpcSaveError, saveCollection } from "@generated/post";
+    import { applyAction, findDuplicates, flags, localErrors } from "./backend";
+    import type { Action } from "./backend";
+
+    type Tool = "duplicates" | "empty" | "database" | "media";
+    type Operation = Action | Tool;
+    type Deck = { id: bigint; name: string };
+    let { operation, ids, notesMode, decks, search, close, changed, showGroup }: {
+        operation: Operation; ids: bigint[]; notesMode: boolean; decks: Deck[]; search: string;
+        close: () => void; changed: (message: string) => void; showGroup: (ids: bigint[]) => void;
+    } = $props();
+
+    const titles: Record<Operation, () => string> = {
+        deck: browsingChangeDeck, suspend: actionsSuspendCard, unsuspend: () => "Unsuspend",
+        flag: actionsSetFlag, "add-tags": () => "Add Tags", "remove-tags": () => "Remove Tags",
+        replace: browsingFindAndReplace, due: actionsSetDueDate, reposition: actionsReposition,
+        reset: actionsForgetCard, delete: browsingDeleteNotes, duplicates: browsingFindDuplicates,
+        empty: actionsEmptyCards, database: () => "Check Database", media: mediaCheckCheckMediaAction,
+    };
+    let dialog: HTMLDialogElement;
+    let busy = $state(false);
+    let pendingSave = $state(false);
+    let error = $state("");
+    let report = $state<string[]>();
+    let emptyNotes = $state<EmptyCardsReport_NoteWithEmptyCards[]>();
+    let duplicates = $state<[string, bigint[]][]>();
+    let keepNotes = $state(true);
+    const isTool = $derived(["duplicates", "empty", "database", "media"].includes(operation));
+    const deleteIds = $derived(emptyNotes?.flatMap(({ cardIds, willDeleteNote }) =>
+        keepNotes && willDeleteNote ? cardIds.slice(1) : cardIds) ?? []);
+
+    onMount(() => {
+        dialog.showModal();
+        if (operation === "empty") void submit(new FormData());
+    });
+
+    async function run(task: () => Promise<void>) {
+        if (busy) return;
+        busy = true;
+        error = "";
+        try { await task(); }
+        catch (reason) {
+            if (reason instanceof RpcSaveError) pendingSave = true;
+            error = reason instanceof Error ? reason.message : String(reason);
+        }
+        finally { busy = false; }
+    }
+
+    function submit(form: FormData) {
+        if (pendingSave) return retrySave();
+        return run(async () => {
+            switch (operation) {
+                case "database": {
+                    const { problems } = await checkDatabase({}, localErrors);
+                    report = [databaseCheckRebuilt(), ...problems];
+                    changed("");
+                    break;
+                }
+                case "media":
+                    report = [(await checkMedia({}, localErrors)).report];
+                    changed("");
+                    break;
+                case "empty":
+                    emptyNotes = (await getEmptyCards({}, localErrors)).notes;
+                    break;
+                case "duplicates":
+                    duplicates = await findDuplicates(String(form.get("field")).trim(), String(form.get("scope")));
+                    break;
+                default:
+                    await applyAction(operation, ids, notesMode, form);
+                    changed(`${titles[operation]()} completed.`);
+                    close();
+            }
+        });
+    }
+
+    function retrySave() {
+        return run(async () => {
+            await saveCollection();
+            pendingSave = false;
+            changed("Changes saved.");
+            close();
+        });
+    }
+
+    function deleteEmpty() {
+        return run(async () => {
+            const { count } = await removeCards({ cardIds: deleteIds }, localErrors);
+            changed(`${count} empty cards deleted.`);
+            close();
+        });
+    }
+</script>
+
+<dialog bind:this={dialog} aria-labelledby="browser-dialog-title" oncancel={(event) => { event.preventDefault(); if (!busy && !pendingSave) close(); }}>
+    <h2 id="browser-dialog-title">{titles[operation]()}</h2>
+    {#if !isTool}<p>Apply to {ids.length} selected {notesMode ? "notes" : "cards"}.</p>{/if}
+    {#if (operation === "database" || operation === "media") && !report}
+        <p>This check may repair the collection. Anki clears undo history when you run it.</p>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if busy}<p role="status">Working…</p>{/if}
+    {#if report}
+        <div class="report" role="status">{#each report as line}<p>{line}</p>{/each}</div>
+    {:else if emptyNotes}
+        {#if emptyNotes.length}
+            <p>Found empty cards on {emptyNotes.length} notes.</p>
+            <label class="check"><input type="checkbox" bind:checked={keepNotes} disabled={busy || pendingSave}> Keep at least one card per note</label>
+            {#if !keepNotes}<p>Notes with no cards left will also be deleted.</p>{/if}
+        {:else}
+            <p role="status">No empty cards found.</p>
+        {/if}
+    {/if}
+
+    <form onsubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
+        <fieldset disabled={busy || pendingSave}>
+            {#if operation === "deck"}
+                <label>{browsingMoveCardsToDeck()}
+                    <select name="deck" required>{#each decks as deck}<option value={String(deck.id)}>{deck.name}</option>{/each}</select>
+                </label>
+            {:else if operation === "flag"}
+                <label>Flag<select name="flag">{#each flags as flag, index}<option value={index}>{flag()}</option>{/each}</select></label>
+            {:else if operation === "add-tags" || operation === "remove-tags"}
+                <label>Tags <input name="tags" placeholder="tag-one tag-two" required></label>
+                <small>Separate tags with spaces.</small>
+            {:else if operation === "replace"}
+                <label>Find <input name="find" required></label>
+                <label>Replace with <input name="replacement"></label>
+                <label>Field name <input name="field" placeholder="All fields"></label>
+                <label class="check"><input type="checkbox" name="regex"> Regular expression</label>
+                <label class="check"><input type="checkbox" name="case"> Match case</label>
+            {:else if operation === "due"}
+                <label>Days from today <input name="days" required placeholder="0 or 3-7"></label>
+                <small>Use a number or range of days. Append ! to reset the interval.</small>
+            {:else if operation === "reposition"}
+                <label>Start position <input type="number" name="start" min="0" max="4294967295" value="0" required></label>
+                <label>Step <input type="number" name="step" min="1" max="4294967295" value="1" required></label>
+                <label class="check"><input type="checkbox" name="randomize"> {browsingRandomizeOrder()}</label>
+                <label class="check"><input type="checkbox" name="shift"> {browsingShiftPositionOfExistingCards()}</label>
+            {:else if operation === "reset"}
+                <p>Return these cards to the new queue.</p>
+                <label class="check"><input type="checkbox" name="restore" checked> Restore original position where possible</label>
+                <label class="check"><input type="checkbox" name="counts" checked> Reset repetition and lapse counts</label>
+            {:else if operation === "delete"}
+                <p>This deletes the selected notes and all of their cards.</p>
+            {:else if operation === "duplicates"}
+                <label>Field name <input name="field" value="Front" required></label>
+                <label>Optional filter <input name="scope" value={search}></label>
+            {/if}
+        </fieldset>
+        {#if duplicates}
+            {#if duplicates.length}
+                <ul class="report">
+                    {#each duplicates as [text, group]}
+                        <li><button type="button" onclick={() => showGroup(group)}>{text} · {group.length} notes</button></li>
+                    {/each}
+                </ul>
+            {:else}
+                <p role="status">No duplicates found.</p>
+            {/if}
+        {/if}
+        <div class="buttons">
+            <button type="button" onclick={close} disabled={busy || pendingSave}>{isTool ? actionsClose() : actionsCancel()}</button>
+            {#if pendingSave}
+                <button class="accent" type="submit" disabled={busy}>Retry save</button>
+            {:else if operation === "duplicates"}
+                <button class="accent" type="submit" disabled={busy}>{actionsSearch()}</button>
+            {:else if (operation === "database" || operation === "media") && !report}
+                <button class="accent" type="submit" disabled={busy}>Run check</button>
+            {:else if !isTool}
+                <button class="accent" type="submit" disabled={busy}>{operation === "delete" ? actionsDelete() : "Apply"}</button>
+            {:else if deleteIds.length}
+                <button class="accent" type="button" onclick={deleteEmpty} disabled={busy}>{actionsDelete()} {deleteIds.length} cards</button>
+            {/if}
+        </div>
+    </form>
+</dialog>
+
+<style>
+    dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px;
+        width: min(440px, calc(100% - 24px)); padding: 22px; }
+    dialog::backdrop { background: #10182899; }
+    h2 { font-size: 1.25rem; margin: 0 0 10px; }
+    p { margin: 0 0 10px; overflow-wrap: anywhere; }
+    fieldset { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; }
+    label { display: grid; gap: 3px; font-weight: 600; }
+    .check { display: flex; align-items: baseline; gap: 6px; font-weight: 400; }
+    input:not([type="checkbox"]), select { width: 100%; }
+    input:not([type="checkbox"]), select, button { color: var(--ink); background: var(--control);
+        border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; }
+    button:hover { background: var(--blue-soft); }
+    .accent { background: #2d55d9; color: white; }
+    .accent:hover { background: #2046b8; }
+    .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .report { white-space: pre-wrap; max-height: 300px; overflow: auto; }
+    small { color: var(--muted); }
+</style>
