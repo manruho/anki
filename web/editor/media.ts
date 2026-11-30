@@ -2,6 +2,7 @@ import { addMediaFile, previewMediaFiles } from "../../.build/generated/backend"
 import { createMediaBlobResolver, mediaExtension, mediaType } from "../media";
 import { checkStorageSpace } from "../storage-quota";
 import { button, collectionWrite, element, readOnly } from "./ui";
+import { uiText } from "../ui-i18n";
 
 function isFieldMedia(type: string | undefined): boolean {
     return /^(image|audio|video)\//.test(type ?? "");
@@ -12,8 +13,8 @@ function normalizeAttachment(file: File): File {
     const known = mediaType(file.name);
     const extension = mediaExtension(declared);
     const name = isFieldMedia(known) ? file.name
-        : isFieldMedia(declared) && extension ? `${file.name || "attachment"}.${extension}` : undefined;
-    if (!name) throw new Error("Choose a supported image, audio, or video file.");
+        : isFieldMedia(declared) && extension ? `${file.name || uiText("attachment", "添付ファイル")}.${extension}` : undefined;
+    if (!name) throw new Error(uiText("Choose a supported image, audio, or video file.", "対応する画像、音声、または動画ファイルを選択してください。"));
     return new File([file], name, { type: mediaType(name) ?? declared });
 }
 
@@ -40,7 +41,7 @@ export function createMediaDraft(message: HTMLElement) {
         });
         input.setRangeText(tokens.join(""), offset ?? input.selectionStart, offset ?? input.selectionEnd, "end");
         input.dispatchEvent(new Event("input", { bubbles: true }));
-        message.textContent = `Attached ${files.map((file) => file.name).join(", ")}. Save to add it to the collection.`;
+        message.textContent = uiText(`Attached ${files.map((file) => file.name).join(", ")}. Save to add it to the collection.`, `${files.map((file) => file.name).join(", ")} を添付しました。保存するとコレクションに追加されます。`);
     }
 
     function previewField(value: string) {
@@ -128,12 +129,12 @@ export function bindAttachments(
         if (canEdit()) attach(Array.from(picker.files ?? []));
         picker.value = "";
     };
-    const pick = collectionWrite(button("Attach media", () => { if (canEdit()) picker.click(); }));
-    pick.setAttribute("aria-label", `Attach media to ${fieldName}`);
+    const pick = collectionWrite(button(uiText("Attach media", "メディアを添付"), () => { if (canEdit()) picker.click(); }));
+    pick.setAttribute("aria-label", uiText(`Attach media to ${fieldName}`, `${fieldName} にメディアを添付`));
     toolbar.append(pick);
 
     input.addEventListener("dragover", (event) => {
-        if (!event.dataTransfer?.types.includes("Files")) return;
+        if (!event.dataTransfer?.types.includes(uiText("Files", "ファイル"))) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = canEdit() ? "copy" : "none";
     });

@@ -6,6 +6,7 @@ import {
 import { Deck_Filtered_SearchTerm, type Deck, type DeckTreeNode } from "../.build/generated/anki/decks_pb";
 import { CustomStudyRequest_Cram, type CustomStudyRequest } from "../.build/generated/anki/scheduler_pb";
 import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
+import { uiText } from "./ui-i18n";
 
 interface DeckHomeOptions extends StudyActions {
     select: (id: bigint) => Promise<void>;
@@ -77,48 +78,48 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
     function create(): void {
         const name = input("text");
         name.required = true;
-        name.placeholder = "Languages::Spanish";
-        edit("Create deck", "Create", [
-            field("Deck name", name),
-            element("p", "Use :: between names to create a subdeck."),
+        name.placeholder = uiText("Languages::Spanish", "言語::スペイン語");
+        edit(uiText("Create deck", "デッキを作成"), uiText("Create", "作成"), [
+            field(uiText("Deck name", "デッキ名"), name),
+            element("p", uiText("Use :: between names to create a subdeck.", "名前の間に :: を入れるとサブデッキを作成できます。")),
         ], () => finish(async () => {
             const deck = await newDeck({}, readOnly);
             deck.name = name.value.trim();
-            if (!deck.name) throw new Error("Enter a deck name.");
+            if (!deck.name) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
             return addDeck(deck, readOnly);
-        }, "Deck created"));
+        }, uiText("Deck created", "デッキを作成しました")));
     }
 
     function rename(deck: Deck): void {
         const name = input("text", deck.name);
         name.required = true;
-        edit("Rename deck", "Rename", [field("Deck name", name)], () => finish(async () => {
+        edit(uiText("Rename deck", "デッキ名を変更"), uiText("Rename", "名前を変更"), [field(uiText("Deck name", "デッキ名"), name)], () => finish(async () => {
             const newName = name.value.trim();
-            if (!newName) throw new Error("Enter a deck name.");
+            if (!newName) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
             return renameDeck({ deckId: deck.id, newName }, readOnly);
-        }, "Deck renamed"));
+        }, uiText("Deck renamed", "デッキ名を変更しました")));
     }
 
     function move(deck: Deck): void {
         const current = nodes.get(deck.id);
-        const options = [["0", "Top level"]];
+        const options = [["0", uiText("Top level", "最上位")]];
         for (const { node, path } of nodes.values()) {
             if (node.filtered || node.deckId === deck.id || path.startsWith(`${deck.name}::`)) continue;
             options.push([String(node.deckId), path]);
         }
         const parent = selectInput(options, String(current?.parent ?? 0n));
-        edit("Move deck", "Move", [field("Parent deck", parent)], () => finish(
+        edit(uiText("Move deck", "デッキを移動"), uiText("Move", "移動"), [field(uiText("Parent deck", "親デッキ"), parent)], () => finish(
             () => reparentDecks({ deckIds: [deck.id], newParent: BigInt(parent.value) }, readOnly),
-            "Deck moved",
+            uiText("Deck moved", "デッキを移動しました"),
         ));
     }
 
     function remove(deck: Deck): void {
-        edit("Delete deck", "Delete deck", [
+        edit(uiText("Delete deck", "デッキを削除"), uiText("Delete deck", "デッキを削除"), [
             element("p", deck.kind.case === "filtered"
-                ? `Delete “${deck.name}” and return its cards to their original decks?`
-                : `Delete “${deck.name}”, its subdecks, and their cards?`),
-        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), "Deck deleted", "home"));
+                ? uiText(`Delete “${deck.name}” and return its cards to their original decks?`, `「${deck.name}」を削除し、カードを元のデッキへ戻しますか？`)
+                : uiText(`Delete “${deck.name}”, its subdecks, and their cards?`, `「${deck.name}」とそのサブデッキ、含まれるカードを削除しますか？`)),
+        ], () => finish(() => removeDecks({ dids: [deck.id] }, readOnly), uiText("Deck deleted", "デッキを削除しました"), "home"));
     }
 
     async function filtered(id = 0n): Promise<void> {
@@ -135,33 +136,33 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         const filters = [0, 1].map((idx) => {
             const existing = config.searchTerms[idx];
             const group = element("fieldset");
-            group.append(element("legend", idx === 0 ? "Search" : "Second search"));
+            group.append(element("legend", uiText(idx === 0 ? "Search" : "Second search", idx === 0 ? "検索" : "2 つ目の検索")));
             const search = input("text", existing?.search);
             const limit = numberInput(existing?.limit ?? 100);
             const order = selectInput(orders.map((label, index) => [String(index), label]), String(existing?.order ?? 0));
-            group.append(field("Search query", search), field("Card limit", limit), field("Order", order));
+            group.append(field(uiText("Search query", "検索クエリ"), search), field(uiText("Card limit", "カード上限"), limit), field(uiText("Order", "順序"), order));
             return { group, search, limit, order };
         });
         const second = input("checkbox");
         second.checked = id !== 0n && config.searchTerms.length > 1;
         const preview = element("fieldset");
-        preview.append(element("legend", "Preview delays (seconds)"));
+        preview.append(element("legend", uiText("Preview delays (seconds)", "プレビュー間隔（秒）")));
         const again = numberInput(config.previewAgainSecs, 0);
         const hard = numberInput(config.previewHardSecs, 0);
         const good = numberInput(config.previewGoodSecs, 0);
-        preview.append(field("Again", again), field("Hard", hard), field("Good", good));
+        preview.append(field(uiText("Again", "もう一度"), again), field(uiText("Hard", "難しい"), hard), field(uiText("Good", "良い"), good));
         const updateFields = () => {
             filters[1].group.hidden = filters[1].group.disabled = !second.checked;
             preview.hidden = preview.disabled = reschedule.checked;
         };
         second.onchange = reschedule.onchange = updateFields;
         updateFields();
-        edit(id ? "Edit filtered deck" : "Create filtered deck", "Build deck", [
-            field("Deck name", name), filters[0].group, field("Enable second search", second), filters[1].group,
-            field("Reschedule cards based on answers", reschedule), preview, field("Allow an empty filtered deck", allowEmpty),
+        edit(uiText(id ? "Edit filtered deck" : "Create filtered deck", id ? "フィルターデッキを編集" : "フィルターデッキを作成"), uiText("Build deck", "デッキを構築"), [
+            field(uiText("Deck name", "デッキ名"), name), filters[0].group, field(uiText("Enable second search", "2 つ目の検索を有効化"), second), filters[1].group,
+            field(uiText("Reschedule cards based on answers", "回答に応じてカードを再スケジュール"), reschedule), preview, field(uiText("Allow an empty filtered deck", "空のフィルターデッキを許可"), allowEmpty),
         ], () => finish(() => {
             const deckName = name.value.trim();
-            if (!deckName) throw new Error("Enter a deck name.");
+            if (!deckName) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
             const searchTerms = filters.slice(0, second.checked ? 2 : 1).map(({ search, limit, order }) =>
                 new Deck_Filtered_SearchTerm({ search: search.value, limit: limit.valueAsNumber, order: Number(order.value) }));
             return addOrUpdateFilteredDeck({
@@ -169,28 +170,28 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
                 config: { ...config, reschedule: reschedule.checked, searchTerms,
                     previewAgainSecs: again.valueAsNumber, previewHardSecs: hard.valueAsNumber, previewGoodSecs: good.valueAsNumber },
             }, readOnly);
-        }, "Filtered deck built", "overview"));
+        }, uiText("Filtered deck built", "フィルターデッキを構築しました"), "overview"));
     }
 
     async function custom(deck: Deck): Promise<void> {
         const defaults = await customStudyDefaults({ deckId: deck.id }, readOnly);
         const modes = [
-            ["newLimitDelta", "Increase today’s new card limit"],
-            ["reviewLimitDelta", "Increase today’s review limit"],
-            ["forgotDays", "Review forgotten cards"],
-            ["reviewAheadDays", "Review ahead"],
-            ["previewDays", "Preview new cards"],
-            ["cram", "Study cards by state or tag"],
+            ["newLimitDelta", uiText("Increase today’s new card limit", "今日の新規カード上限を増やす")],
+            ["reviewLimitDelta", uiText("Increase today’s review limit", "今日の復習上限を増やす")],
+            ["forgotDays", uiText("Review forgotten cards", "忘れたカードを復習")],
+            ["reviewAheadDays", uiText("Review ahead", "先取り復習")],
+            ["previewDays", uiText("Preview new cards", "新規カードをプレビュー")],
+            ["cram", uiText("Study cards by state or tag", "状態またはタグでカードを学習")],
         ] as const;
         const mode = selectInput(modes);
         const amount = numberInput(1);
-        const amountField = field("Additional cards", amount);
+        const amountField = field(uiText("Additional cards", "追加カード"), amount);
         const availability = element("p");
         const cram = element("fieldset");
-        const kind = selectInput([["0", "Due cards"], ["1", "New cards"], ["2", "Review cards"], ["3", "All cards (no rescheduling)"]]);
-        cram.append(element("legend", "Card selection"), field("Card state", kind));
+        const kind = selectInput([["0", uiText("Due cards", "期限のカード")], ["1", uiText("New cards", "新規カード")], ["2", uiText("Review cards", "復習カード")], ["3", uiText("All cards (no rescheduling)", "すべてのカード（再スケジュールなし）")]]);
+        cram.append(element("legend", uiText("Card selection", "カード選択")), field(uiText("Card state", "カード状態"), kind));
         const tags = defaults.tags.map((tag) => {
-            const choice = selectInput([["", "Ignore"], ["include", "Include"], ["exclude", "Exclude"]],
+            const choice = selectInput([["", uiText("Ignore", "無視")], ["include", uiText("Include", "含める")], ["exclude", uiText("Exclude", "除外")]],
                 tag.include ? "include" : tag.exclude ? "exclude" : "");
             cram.append(field(tag.name, choice));
             return { name: tag.name, choice };
@@ -199,18 +200,18 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             const isNew = mode.value === "newLimitDelta";
             const isReview = mode.value === "reviewLimitDelta";
             const isCram = mode.value === "cram";
-            amountField.firstElementChild!.textContent = isNew || isReview ? "Additional cards" : isCram ? "Card limit" : "Days";
+            amountField.firstElementChild!.textContent = isNew || isReview ? uiText("Additional cards", "追加カード") : isCram ? uiText("Card limit", "カード上限") : uiText("Days", "日数");
             amount.value = String(isNew ? Math.max(defaults.extendNew, 1) : isReview ? Math.max(defaults.extendReview, 1)
                 : isCram ? 100 : 1);
             cram.hidden = cram.disabled = !isCram;
             availability.hidden = !(isNew || isReview);
             availability.textContent = isNew
-                ? `${defaults.availableNew} available in this deck, ${defaults.availableNewInChildren} in subdecks.`
-                : `${defaults.availableReview} available in this deck, ${defaults.availableReviewInChildren} in subdecks.`;
+                ? uiText(`${defaults.availableNew} available in this deck, ${defaults.availableNewInChildren} in subdecks.`, `このデッキに ${defaults.availableNew} 件、サブデッキに ${defaults.availableNewInChildren} 件利用できます。`)
+                : uiText(`${defaults.availableReview} available in this deck, ${defaults.availableReviewInChildren} in subdecks.`, `このデッキに ${defaults.availableReview} 件、サブデッキに ${defaults.availableReviewInChildren} 件利用できます。`);
         };
         mode.onchange = updateFields;
         updateFields();
-        edit("Custom study", "Start custom study", [field("Study mode", mode), availability, amountField, cram], () => {
+        edit(uiText("Custom study", "カスタム学習"), uiText("Start custom study", "カスタム学習を開始"), [field(uiText("Study mode", "学習モード"), mode), availability, amountField, cram], () => {
             const choice = mode.value as typeof modes[number][0];
             const val = amount.valueAsNumber;
             const req: CustomStudyRequest["value"] = choice === "cram"
@@ -220,28 +221,28 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
                     tagsToExclude: tags.filter(({ choice }) => choice.value === "exclude").map(({ name }) => name),
                 }) }
                 : { case: choice, value: val };
-            return finish(() => customStudy({ deckId: deck.id, value: req }, readOnly), "Custom study ready", "overview");
+            return finish(() => customStudy({ deckId: deck.id, value: req }, readOnly), uiText("Custom study ready", "カスタム学習の準備ができました"), "overview");
         });
     }
 
     function overviewActions(deck: Deck): HTMLElement[] {
         const items = [
-            action("Rename deck", () => { if (!blocked()) rename(deck); }),
-            action("Move deck", () => { if (!blocked()) move(deck); }),
-            action("Delete deck", () => { if (!blocked()) remove(deck); }),
+            action(uiText("Rename deck", "デッキ名を変更"), () => { if (!blocked()) rename(deck); }),
+            action(uiText("Move deck", "デッキを移動"), () => { if (!blocked()) move(deck); }),
+            action(uiText("Delete deck", "デッキを削除"), () => { if (!blocked()) remove(deck); }),
         ];
         if (deck.kind.case === "filtered") {
             items.push(
-                action("Edit filter", () => void run(() => filtered(deck.id))),
-                action("Rebuild", () => void run(() => commit(
-                    () => rebuildFilteredDeck({ did: deck.id }, readOnly), async () => changed("Filtered deck rebuilt", "overview"),
+                action(uiText("Edit filter", "フィルターを編集"), () => void run(() => filtered(deck.id))),
+                action(uiText("Rebuild", "再構築"), () => void run(() => commit(
+                    () => rebuildFilteredDeck({ did: deck.id }, readOnly), async () => changed(uiText("Filtered deck rebuilt", "フィルターデッキを再構築しました"), "overview"),
                 ))),
-                action("Empty", () => void run(() => commit(
-                    () => emptyFilteredDeck({ did: deck.id }, readOnly), async () => changed("Filtered deck emptied", "overview"),
+                action(uiText("Empty", "空にする"), () => void run(() => commit(
+                    () => emptyFilteredDeck({ did: deck.id }, readOnly), async () => changed(uiText("Filtered deck emptied", "フィルターデッキを空にしました"), "overview"),
                 ))),
             );
         } else {
-            items.push(action("Custom study", () => void run(() => custom(deck))));
+            items.push(action(uiText("Custom study", "カスタム学習"), () => void run(() => custom(deck))));
         }
         return items;
     }
@@ -265,18 +266,18 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
                 },
             )), "deck-collapse");
             collapse.dataset.collapse = String(node.deckId);
-            collapse.setAttribute("aria-label", `${node.collapsed ? "Expand" : "Collapse"} ${node.name}`);
+            collapse.setAttribute("aria-label", uiText(`${node.collapsed ? "Expand" : "Collapse"} ${node.name}`, `${node.name} を${node.collapsed ? "展開" : "折りたたむ"}`));
             collapse.setAttribute("aria-expanded", String(!node.collapsed));
             parent.append(collapse);
         }
         parent.append(name);
         if (node.filtered) {
             const icon = element("span", "◈");
-            icon.title = "Filtered deck";
+            icon.title = uiText("Filtered deck", "フィルターデッキ");
             parent.append(icon);
         }
         row.append(parent);
-        for (const [label, count] of [["New", node.newCount], ["Learning", node.learnCount], ["Due", node.reviewCount]] as const) {
+        for (const [label, count] of [[uiText("New", "新規"), node.newCount], [uiText("Learning", "学習中"), node.learnCount], [uiText("Due", "復習"), node.reviewCount]] as const) {
             const cell = element("span", String(count));
             cell.className = `deck-number ${label.toLowerCase()}`;
             cell.setAttribute("aria-label", `${count} ${label}`);

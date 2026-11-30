@@ -1,3 +1,5 @@
+import { uiText } from "../ui-i18n";
+
 export const readOnly = { persist: false };
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
@@ -74,8 +76,8 @@ export function watchCollection(
     additionalWrites: HTMLButtonElement[] = [],
 ) {
     let stale = false;
-    const reload = button("Reload form", () => {
-        if (!confirm("Discard your unsaved changes and reload the form?")) return;
+    const reload = button(uiText("Reload form", "フォームを再読み込み"), () => {
+        if (!confirm(uiText("Discard your unsaved changes and reload the form?", "保存されていない変更を破棄してフォームを再読み込みしますか？"))) return;
         reload.disabled = true;
         void refreshForm().catch((err) => showError(error, err)).finally(() => { reload.disabled = false; });
     });
@@ -109,7 +111,7 @@ export function watchCollection(
                 stale = true;
                 controls.disabled = false;
                 applyReadOnly();
-                showError(error, "The collection changed while this form had unsaved edits. Reload the form before saving.");
+                showError(error, uiText("The collection changed while this form had unsaved edits. Reload the form before saving.", "フォームに未保存の変更がある間にコレクションが変更されました。保存前にフォームを再読み込みしてください。"));
                 reload.hidden = false;
             } else {
                 try {

@@ -10,6 +10,7 @@ import type { CollectionStorageIdentity } from "./post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
 import { activeProfileId, selectedLocale } from "./browser-settings";
+import { uiText } from "./ui-i18n";
 
 export type StudyRoute = { page: "study" } | { page: "deck-home" }
     | { page: "overview" | "review" | "congrats"; deckId: bigint };
@@ -124,10 +125,10 @@ function showScreenError(error: unknown): void {
 
 function showStaleDeckOptions(route: Route): void {
     screenError.replaceChildren(
-        document.createTextNode("The collection changed while Deck options was open. Reload before saving. "),
+        document.createTextNode(uiText("The collection changed while Deck options was open. Reload before saving. ", "デッキオプションを開いている間にコレクションが変更されました。保存前に再読み込みしてください。")),
         Object.assign(document.createElement("button"), {
             type: "button",
-            textContent: "Reload",
+            textContent: uiText("Reload", "再読み込み"),
             onclick: () => void renderRoute(route, false),
         }),
     );
@@ -142,24 +143,26 @@ function showDialog(title: string, body: string): void {
 
 async function showCardMatches(search: string): Promise<void> {
     const request = ++dialogRequest;
-    showDialog("Matching cards", "Searching…");
+    showDialog(uiText("Matching cards", "一致するカード"), uiText("Searching…", "検索しています…"));
     try {
         const { ids } = await searchCards({ search }, readOnly);
         if (!dialog.open || request !== dialogRequest) return;
-        dialogBody.textContent = ids.length ? `${ids.length} matching cards. Open card info:` : "No cards match this search.";
+        dialogBody.textContent = ids.length
+            ? uiText(`${ids.length} matching cards. Open card info:`, `${ids.length} 件のカードが一致しました。カード情報を開く:`)
+            : uiText("No cards match this search.", "この検索に一致するカードはありません。");
         if (ids.length) {
             const list = document.createElement("ul");
             for (const id of ids.slice(0, 20)) {
                 const link = document.createElement("a");
                 link.href = routeHref({ page: "card-info", id });
-                link.textContent = `Card ${id}`;
+                link.textContent = uiText(`Card ${id}`, `カード ${id}`);
                 link.onclick = () => dialog.close();
                 const item = document.createElement("li");
                 item.append(link);
                 list.append(item);
             }
             dialogBody.append(list);
-            if (ids.length > 20) dialogBody.append("Showing the first 20 matches.");
+            if (ids.length > 20) dialogBody.append(uiText("Showing the first 20 matches.", "最初の 20 件を表示しています。"));
         }
     } catch (error) {
         if (dialog.open && request === dialogRequest) dialogBody.textContent = message(error);
@@ -210,28 +213,28 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     workspace.hidden = collectionPage;
     onVisible?.();
     if (collectionPage) return;
-    screenTitle.textContent = route?.page === "stats" ? "Statistics"
+    screenTitle.textContent = route?.page === "stats" ? uiText("Statistics", "統計")
         : route?.page === "browse" ? browseLink.textContent
-        : route?.page === "card-info" ? "Card info"
-        : route?.page === "image-occlusion" ? "Image Occlusion"
-        : route?.page === "deck-options" ? "Deck options"
-        : route?.page === "preferences" ? "Preferences"
-        : route?.page === "profiles" ? "Profiles"
-        : "Page not found";
+        : route?.page === "card-info" ? uiText("Card info", "カード情報")
+        : route?.page === "image-occlusion" ? uiText("Image Occlusion", "画像おおい隠し")
+        : route?.page === "deck-options" ? uiText("Deck options", "デッキオプション")
+        : route?.page === "preferences" ? uiText("Preferences", "設定")
+        : route?.page === "profiles" ? uiText("Profiles", "プロファイル")
+        : uiText("Page not found", "ページが見つかりません");
     if (moveFocus) screenTitle.focus();
     if (!route) {
-        showScreenError("Select a page from the navigation to continue.");
+        showScreenError(uiText("Select a page from the navigation to continue.", "ナビゲーションからページを選択してください。"));
         return;
     }
     workspace.setAttribute("aria-busy", "true");
-    screenStatus.textContent = "Loading…";
+    screenStatus.textContent = uiText("Loading…", "読み込み中…");
     try {
         if (route.page === "profiles") {
             const [{ default: component }, translated] = await Promise.all([
                 import("./Profiles.svelte"), collection.then(() => true, () => false),
             ]);
             if (request !== navigation) return;
-            screenTitle.textContent = translated ? profilesProfiles() : "Profiles";
+            screenTitle.textContent = translated ? profilesProfiles() : uiText("Profiles", "プロファイル");
             screen = mount(component, { target: screenContent, props: { activeId: activeProfileId, translated } });
             return;
         }
@@ -306,7 +309,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     } finally {
         if (request === navigation) {
             workspace.removeAttribute("aria-busy");
-            screenStatus.textContent = saved && screenError.hidden ? "Deck options saved." : "";
+            screenStatus.textContent = saved && screenError.hidden ? uiText("Deck options saved.", "デッキオプションを保存しました。") : "";
         }
     }
 }
@@ -359,7 +362,7 @@ export function startShell({ canLeave, onRoute }: {
     window.bridgeCommand = (command) => {
         const prefix = "browserSearch: ";
         if (command.startsWith(prefix)) void showCardMatches(command.slice(prefix.length));
-        else showDialog("Action unavailable", "This desktop action is not available in the web app.");
+        else showDialog(uiText("Action unavailable", "操作を利用できません"), uiText("This desktop action is not available in the web app.", "このデスクトップ操作は Web アプリでは利用できません。"));
     };
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);

@@ -87,6 +87,18 @@ for (const [locale, script] of [
     });
 }
 
+test("localizes custom study shell controls in Japanese", async ({ browser }) => {
+    const context = await browser.newContext({ locale: "ja-JP" });
+    const page = await context.newPage();
+    await page.goto("./");
+    await expect(page.locator("#new-deck")).toHaveText("デッキを作成");
+    await expect(page.locator("#new-filtered")).toHaveText("フィルターデッキを作成");
+    await expect(page.locator("#import")).toContainText(".apkg をインポート");
+    await expect(page.locator("#deck-title")).toHaveText("コレクション");
+    await expect(page.locator("#phase")).toHaveText("デッキホーム");
+    await context.close();
+});
+
 test("localizes the add-profile heading and the deletion confirmation", async ({ page }) => {
     await page.goto("./#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Temporary");

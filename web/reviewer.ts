@@ -11,6 +11,7 @@ import { renderCardContent, type Playback } from "./card-content";
 import { createReviewerAudio } from "./reviewer-audio";
 import { routeHref } from "./shell";
 import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
+import { uiText } from "./ui-i18n";
 
 interface ReviewerOptions extends StudyActions {
     finished: (info: CongratsInfoResponse) => void;
@@ -23,12 +24,15 @@ interface ReviewerOptions extends StudyActions {
     onKeydown: (event: KeyboardEvent) => void;
 }
 
-const flags = ["No flag", "Red", "Orange", "Green", "Blue", "Pink", "Turquoise", "Purple"];
+const flagNames = () => [
+    uiText("No flag", "フラグなし"), uiText("Red", "赤"), uiText("Orange", "橙"), uiText("Green", "緑"),
+    uiText("Blue", "青"), uiText("Pink", "ピンク"), uiText("Turquoise", "ターコイズ"), uiText("Purple", "紫"),
+];
 const reviews = [
-    { name: "Again", state: "again", rating: CardAnswer_Rating.AGAIN },
-    { name: "Hard", state: "hard", rating: CardAnswer_Rating.HARD },
-    { name: "Good", state: "good", rating: CardAnswer_Rating.GOOD },
-    { name: "Easy", state: "easy", rating: CardAnswer_Rating.EASY },
+    { name: () => uiText("Again", "もう一度"), state: "again", rating: CardAnswer_Rating.AGAIN },
+    { name: () => uiText("Hard", "難しい"), state: "hard", rating: CardAnswer_Rating.HARD },
+    { name: () => uiText("Good", "良い"), state: "good", rating: CardAnswer_Rating.GOOD },
+    { name: () => uiText("Easy", "簡単"), state: "easy", rating: CardAnswer_Rating.EASY },
 ] as const;
 
 interface ActiveCard {
@@ -147,7 +151,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
     async function next(): Promise<void> {
         clear();
         reviewer.hidden = false;
-        tools.append(action("Back to overview", back));
+        tools.append(action(uiText("Back to overview", "概要へ戻る"), back));
         shortcutHelp.textContent = "";
         const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
         counts(queued.newCount, queued.learningCount, queued.reviewCount);
@@ -192,14 +196,15 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
         typedLabel.hidden = true;
         ratings.replaceChildren();
         for (const [index, { name, state, rating }] of reviews.entries()) {
-            const button = action(name, () => void run(() => commit(() => answerCard({
+            const label = name();
+            const button = action(label, () => void run(() => commit(() => answerCard({
                 cardId: card.id,
                 currentState: states.current,
                 newState: states[state],
                 rating,
                 answeredAtMillis: BigInt(Date.now()),
                 millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - startedAt)),
-            }, readOnly), async () => changed(`Answer saved · ${name}`), button)), "rating");
+            }, readOnly), async () => changed(uiText(`Answer saved · ${label}`, `回答を保存しました · ${label}`)), button)), "rating");
             const shortcut = String(index + 1);
             button.setAttribute("aria-keyshortcuts", shortcut);
             const keyHint = element("kbd", shortcut);
@@ -219,7 +224,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
             cardIds: scope === "card" ? [id] : [],
             noteIds: scope === "note" ? [noteId] : [],
             mode: actionName === "Bury" ? BuryOrSuspendCardsRequest_Mode.BURY_USER : BuryOrSuspendCardsRequest_Mode.SUSPEND,
-        }, readOnly), async () => changed(`${scope === "card" ? "Card" : "Note"} ${actionName === "Bury" ? "buried" : "suspended"}`), button));
+        }, readOnly), async () => changed(uiText(`${scope === "card" ? "Card" : "Note"} ${actionName === "Bury" ? "buried" : "suspended"}`, `${scope === "card" ? "カード" : "ノート"}を${actionName === "Bury" ? "延期" : "休止"}しました`)), button));
     }
 
     function flag(index: number): void {
@@ -228,40 +233,42 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
         void run(() => commit(() => setFlag({ cardIds: [card.id], flag: index }, readOnly), async () => {
             card.flags = (card.flags & ~7) | index;
             flagMenu.value = String(index);
-            byId("notice").textContent = index ? `${flags[index]} flag set` : "Flag cleared";
+            byId("notice").textContent = index ? uiText(`${flagNames()[index]} flag set`, `${flagNames()[index]}フラグを設定しました`) : uiText("Flag cleared", "フラグを解除しました");
             await updateUndo();
         }));
     }
 
     function showTools(flagIndex: number): void {
-        replayButton = action("Replay audio", replay);
+        replayButton = action(uiText("Replay audio", "音声を再生"), replay);
         replayButton.setAttribute("aria-keyshortcuts", "R");
         replayButton.hidden = true;
         flagMenu = element("select");
-        for (const [i, label] of flags.entries()) {
+        for (const [i, label] of flagNames().entries()) {
             const option = element("option", label);
             option.value = String(i);
             flagMenu.append(option);
         }
         flagMenu.value = String(flagIndex);
         flagMenu.onchange = () => flag(Number(flagMenu.value));
-        const flagLabel = element("label", "Flag");
+        const flagLabel = element("label", uiText("Flag", "フラグ"));
         flagLabel.className = "flag-control";
         flagLabel.append(flagMenu);
         const more = element("details");
         more.className = "review-menu";
-        more.append(element("summary", "Bury or suspend"));
+        more.append(element("summary", uiText("Bury or suspend", "延期または休止")));
         const menu = element("div");
         for (const operation of ["Bury", "Suspend"] as const) {
             for (const scope of ["card", "note"] as const) {
-                const button = action(`${operation} ${scope}`, () => mark(operation, scope, button));
+                const button = action(uiText(`${operation} ${scope}`, `${operation === "Bury" ? "延期" : "休止"} · ${scope === "card" ? "カード" : "ノート"}`), () => mark(operation, scope, button));
                 menu.append(button);
             }
         }
         more.append(menu);
         tools.append(replayButton, flagLabel, more);
-        shortcutHelp.textContent = "Space / Enter: reveal or rate Good · 1–4: rate · Z: undo · R: replay"
-            + " · − / =: bury card / note · @ / !: suspend card / note · Ctrl+1–7: flag";
+        shortcutHelp.textContent = uiText("Space / Enter: reveal or rate Good · 1–4: rate · Z: undo · R: replay"
+            + " · − / =: bury card / note · @ / !: suspend card / note · Ctrl+1–7: flag",
+            "Space / Enter: 答えの表示または「良い」 · 1–4: 評価 · Z: 取り消し · R: 音声再生"
+            + " · − / =: カード／ノートを延期 · @ / !: カード／ノートを休止 · Ctrl+1–7: フラグ");
     }
 
     function shortcuts(event: KeyboardEvent): void {

@@ -2,6 +2,7 @@ import { getDeckNames } from "../.build/generated/backend";
 import type { CollectionStorageIdentity } from "./post";
 import { collectionSentinelKey } from "./profile-storage";
 import { readOnly } from "./study-ui";
+import { uiText } from "./ui-i18n";
 
 export interface SwStatus {
     version: string;
@@ -164,19 +165,19 @@ export function initPwa(options: {
         const online = navigator.onLine;
         connectionStatus.dataset.state = !online ? "offline" : swReady ? "ready" : "local";
         connectionLabel.textContent = !online
-            ? "Offline mode"
+            ? uiText("Offline mode", "オフラインモード")
             : swReady
-                ? "Offline ready"
-                : "Local collection";
+                ? uiText("Offline ready", "オフライン準備完了")
+                : uiText("Local collection", "ローカルコレクション");
     }
 
     window.addEventListener("online", () => {
         updateConnectionIndicator();
-        announce("Back online.");
+        announce(uiText("Back online.", "オンラインに戻りました。"));
     });
     window.addEventListener("offline", () => {
         updateConnectionIndicator();
-        announce("You are offline. Cached decks and reviews still work locally.");
+        announce(uiText("You are offline. Cached decks and reviews still work locally.", "オフラインです。キャッシュ済みのデッキと復習はローカルで利用できます。"));
     });
     updateConnectionIndicator();
 
@@ -192,7 +193,7 @@ export function initPwa(options: {
     window.addEventListener("appinstalled", () => {
         deferredPrompt = null;
         if (installButton) installButton.hidden = true;
-        announce("Anki Study Room installed.");
+        announce(uiText("Anki Study Room installed.", "Anki Study Room をインストールしました。"));
     });
 
     installButton?.addEventListener("click", async () => {
@@ -203,7 +204,7 @@ export function initPwa(options: {
             const choice = await deferredPrompt.userChoice;
             if (choice.outcome === "accepted") {
                 installButton.hidden = true;
-                announce("Installing Anki Study Room…");
+                announce(uiText("Installing Anki Study Room…", "Anki Study Room をインストールしています…"));
             }
         } finally {
             deferredPrompt = null;
@@ -231,42 +232,42 @@ export function initPwa(options: {
 
     function showUpdateBanner(): void {
         if (!updateBanner) return;
-        if (updateMessage) updateMessage.textContent = "A new version of Anki Study Room is ready.";
+        if (updateMessage) updateMessage.textContent = uiText("A new version of Anki Study Room is ready.", "Anki Study Room の新しいバージョンがあります。");
         updateBanner.hidden = false;
-        announce("A new version of Anki Study Room is ready.");
+        announce(uiText("A new version of Anki Study Room is ready.", "Anki Study Room の新しいバージョンがあります。"));
     }
 
     async function refreshSwUi(): Promise<SwStatus | null> {
         const status = await getSwStatus();
         if (swVersionEl) {
             if (!("serviceWorker" in navigator)) {
-                swVersionEl.textContent = "Unavailable";
+                swVersionEl.textContent = uiText("Unavailable", "利用できません");
             } else if (status) {
-                const suffix = status.rolledBackFrom ? ` (rolled back from ${status.rolledBackFrom})` : "";
+                const suffix = status.rolledBackFrom ? uiText(` (rolled back from ${status.rolledBackFrom})`, `（${status.rolledBackFrom} からロールバック）`) : "";
                 swVersionEl.textContent = `v${status.activeVersion}${suffix}`;
             } else {
-                swVersionEl.textContent = "Installing…";
+                swVersionEl.textContent = uiText("Installing…", "インストール中…");
             }
         }
         if (swCacheStatusEl) {
             if (!("serviceWorker" in navigator)) {
-                swCacheStatusEl.textContent = "Service workers are not supported in this browser.";
+                swCacheStatusEl.textContent = uiText("Service workers are not supported in this browser.", "このブラウザーはサービスワーカーに対応していません。");
             } else if (status) {
-                swCacheStatusEl.textContent = `${status.assetCount} app files cached for offline launch.`;
+                swCacheStatusEl.textContent = uiText(`${status.assetCount} app files cached for offline launch.`, `オフライン起動用に ${status.assetCount} 個のアプリファイルをキャッシュしました。`);
             } else {
-                swCacheStatusEl.textContent = "Preparing offline cache…";
+                swCacheStatusEl.textContent = uiText("Preparing offline cache…", "オフラインキャッシュを準備しています…");
             }
         }
         if (reapplyButton) {
             reapplyButton.hidden = !status?.rolledBackFrom;
             if (status?.rolledBackFrom) {
-                reapplyButton.textContent = `Update to v${status.rolledBackFrom}`;
+                reapplyButton.textContent = uiText(`Update to v${status.rolledBackFrom}`, `v${status.rolledBackFrom} へ更新`);
             }
         }
         if (rollbackButton) {
             rollbackButton.hidden = !status?.previousVersion;
             if (status?.previousVersion) {
-                rollbackButton.textContent = `Roll back to v${status.previousVersion}`;
+                rollbackButton.textContent = uiText(`Roll back to v${status.previousVersion}`, `v${status.previousVersion} へロールバック`);
             }
         }
         return status;
@@ -274,9 +275,9 @@ export function initPwa(options: {
 
     async function refreshStorageUi(): Promise<void> {
         if (!navigator.storage) {
-            if (persistStatusEl) persistStatusEl.textContent = "Browser Storage API unavailable.";
+            if (persistStatusEl) persistStatusEl.textContent = uiText("Browser Storage API unavailable.", "ブラウザーストレージ API を利用できません。");
             if (requestPersistButton) requestPersistButton.hidden = true;
-            if (quotaSummaryEl) quotaSummaryEl.textContent = "Storage quota estimate unavailable.";
+            if (quotaSummaryEl) quotaSummaryEl.textContent = uiText("Storage quota estimate unavailable.", "ストレージ容量の推定を利用できません。");
             return;
         }
 
@@ -286,14 +287,14 @@ export function initPwa(options: {
                 : false;
             if (persistStatusEl) {
                 persistStatusEl.textContent = persisted
-                    ? "Protected from automatic eviction."
-                    : "Best-effort storage (browser may clear data when disk space is low).";
+                    ? uiText("Protected from automatic eviction.", "自動削除から保護されています。")
+                    : uiText("Best-effort storage (browser may clear data when disk space is low).", "ベストエフォートストレージです（ディスク容量が少ないとブラウザーがデータを削除する場合があります）。");
             }
             if (requestPersistButton) {
                 requestPersistButton.hidden = persisted || typeof navigator.storage.persist !== "function";
             }
         } catch {
-            if (persistStatusEl) persistStatusEl.textContent = "Could not check persistence status.";
+            if (persistStatusEl) persistStatusEl.textContent = uiText("Could not check persistence status.", "永続化状態を確認できませんでした。");
         }
 
         try {
@@ -303,8 +304,8 @@ export function initPwa(options: {
                 const percent = Math.round(ratio * 100);
                 if (quotaSummaryEl) {
                     quotaSummaryEl.textContent = quota > 0
-                        ? `${formatBytes(usage)} used of ${formatBytes(quota)} (${percent}%)`
-                        : `${formatBytes(usage)} used`;
+                        ? uiText(`${formatBytes(usage)} used of ${formatBytes(quota)} (${percent}%)`, `${formatBytes(quota)} 中 ${formatBytes(usage)} を使用（${percent}%）`)
+                        : uiText(`${formatBytes(usage)} used`, `${formatBytes(usage)} を使用`);
                 }
                 if (quotaBarEl) {
                     quotaBarEl.setAttribute("aria-valuenow", String(percent));
@@ -314,12 +315,12 @@ export function initPwa(options: {
                     quotaBarFillEl.dataset.level = ratio >= LOW_SPACE_RATIO ? "high" : "normal";
                 }
                 if (ratio >= LOW_SPACE_RATIO && storageWarning && storageWarningText) {
-                    storageWarningText.textContent = `Browser storage is ${percent}% full (${formatBytes(usage)} of ${formatBytes(quota)}). Free space or keep an .apkg backup to avoid data loss.`;
+                    storageWarningText.textContent = uiText(`Browser storage is ${percent}% full (${formatBytes(usage)} of ${formatBytes(quota)}). Free space or keep an .apkg backup to avoid data loss.`, `ブラウザーストレージが ${percent}% 使用されています（${formatBytes(quota)} 中 ${formatBytes(usage)}）。データ損失を防ぐため、空き容量を確保するか .apkg バックアップを保管してください。`);
                     storageWarning.hidden = false;
                 }
             }
         } catch {
-            if (quotaSummaryEl) quotaSummaryEl.textContent = "Could not estimate browser storage.";
+            if (quotaSummaryEl) quotaSummaryEl.textContent = uiText("Could not estimate browser storage.", "ブラウザーストレージを推定できませんでした。");
         }
     }
 
@@ -330,12 +331,12 @@ export function initPwa(options: {
             const granted = await navigator.storage.persist();
             await refreshStorageUi();
             const message = granted
-                ? "Persistent storage enabled. Your browser will not automatically evict your collection."
-                : "Browser kept best-effort storage. Installing the app or keeping an .apkg backup helps protect your decks.";
+                ? uiText("Persistent storage enabled. Your browser will not automatically evict your collection.", "永続ストレージが有効です。ブラウザーはコレクションを自動削除しません。")
+                : uiText("Browser kept best-effort storage. Installing the app or keeping an .apkg backup helps protect your decks.", "ブラウザーはベストエフォートストレージのままです。アプリをインストールするか .apkg バックアップを保管するとデッキを保護しやすくなります。");
             if (storageFeedbackEl) storageFeedbackEl.textContent = message;
             announce(message);
         } catch {
-            if (storageFeedbackEl) storageFeedbackEl.textContent = "Could not request persistent storage.";
+            if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("Could not request persistent storage.", "永続ストレージを要求できませんでした。");
         }
     }
 
@@ -355,13 +356,13 @@ export function initPwa(options: {
     storageWarningOpen?.addEventListener("click", () => openStorageDialog());
     for (const button of trashButtons) {
         button?.addEventListener("click", async () => {
-            if (!options.emptyMediaTrash || !confirm("Permanently delete all files in the media trash? This cannot be undone.")) return;
+            if (!options.emptyMediaTrash || !confirm(uiText("Permanently delete all files in the media trash? This cannot be undone.", "メディアのゴミ箱内のすべてのファイルを完全に削除しますか？この操作は元に戻せません。"))) return;
             openStorageDialog();
             for (const control of trashButtons) if (control) control.disabled = true;
             try {
                 await options.emptyMediaTrash();
                 await refreshStorageUi();
-                if (storageFeedbackEl) storageFeedbackEl.textContent = "Media trash emptied.";
+                if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("Media trash emptied.", "メディアのゴミ箱を空にしました。");
             } catch (error) {
                 if (storageFeedbackEl) storageFeedbackEl.textContent = error instanceof Error ? error.message : String(error);
             } finally {
@@ -390,16 +391,16 @@ export function initPwa(options: {
     function blockUpdateDuringSave(): boolean {
         if (canReload()) return false;
         if (updateBanner) updateBanner.hidden = false;
-        if (updateMessage) updateMessage.textContent = "Wait for the current import or save to finish, then try updating again.";
+        if (updateMessage) updateMessage.textContent = uiText("Wait for the current import or save to finish, then try updating again.", "現在のインポートまたは保存が完了してから、もう一度更新してください。");
         if (updateNowButton) updateNowButton.disabled = false;
         return true;
     }
 
     async function applyRolledBackUpdate(): Promise<void> {
         if (!canReload()) {
-            announce("Wait for the current import or save to finish before updating.");
+            announce(uiText("Wait for the current import or save to finish before updating.", "現在のインポートまたは保存が完了してから更新してください。"));
             if (storageFeedbackEl) {
-                storageFeedbackEl.textContent = "Wait for the current import or save to finish before updating.";
+                storageFeedbackEl.textContent = uiText("Wait for the current import or save to finish before updating.", "現在のインポートまたは保存が完了してから更新してください。");
             }
             return;
         }
@@ -412,15 +413,15 @@ export function initPwa(options: {
             pendingRolledBackVersion = null;
             if (blockUpdateDuringSave()) {
                 void refreshSwUi();
-                if (storageFeedbackEl) storageFeedbackEl.textContent = "Wait for the current import or save to finish, then close this dialog and select Update now.";
+                if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("Wait for the current import or save to finish, then close this dialog and select Update now.", "現在のインポートまたは保存が完了してから、このダイアログを閉じて「今すぐ更新」を選択してください。");
                 return;
             }
-            announce(`Updated to version ${result.activeVersion}. Reloading…`);
+            announce(uiText(`Updated to version ${result.activeVersion}. Reloading…`, `バージョン ${result.activeVersion} に更新しました。再読み込みしています…`));
             window.location.reload();
         } else {
             if (reapplyButton) reapplyButton.disabled = false;
             if (updateNowButton) updateNowButton.disabled = false;
-            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? "Could not re-apply update.";
+            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? uiText("Could not re-apply update.", "更新を再適用できませんでした。");
         }
     }
 
@@ -447,23 +448,23 @@ export function initPwa(options: {
     checkUpdateButton?.addEventListener("click", async () => {
         if (!swRegistration) return;
         checkUpdateButton.disabled = true;
-        if (storageFeedbackEl) storageFeedbackEl.textContent = "Checking for updates…";
+        if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("Checking for updates…", "更新を確認しています…");
         try {
             await swRegistration.update();
             if (swRegistration.waiting) {
                 pendingRolledBackVersion = null;
                 showUpdateBanner();
-                if (storageFeedbackEl) storageFeedbackEl.textContent = "A new version is ready to install.";
+                if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("A new version is ready to install.", "新しいバージョンをインストールできます。");
             } else {
                 const status = await refreshSwUi();
                 if (status?.rolledBackFrom) {
                     pendingRolledBackVersion = status.rolledBackFrom;
                     showUpdateBanner();
                     if (storageFeedbackEl) {
-                        storageFeedbackEl.textContent = `Version v${status.rolledBackFrom} is cached and ready to re-apply.`;
+                        storageFeedbackEl.textContent = uiText(`Version v${status.rolledBackFrom} is cached and ready to re-apply.`, `バージョン v${status.rolledBackFrom} はキャッシュ済みで、再適用できます。`);
                     }
                 } else {
-                    if (storageFeedbackEl) storageFeedbackEl.textContent = "You are on the latest cached version.";
+                    if (storageFeedbackEl) storageFeedbackEl.textContent = uiText("You are on the latest cached version.", "キャッシュ済みの最新バージョンを利用しています。");
                 }
             }
         } catch {
@@ -472,10 +473,10 @@ export function initPwa(options: {
                 pendingRolledBackVersion = status.rolledBackFrom;
                 showUpdateBanner();
                 if (storageFeedbackEl) {
-                    storageFeedbackEl.textContent = `Offline, but version v${status.rolledBackFrom} is cached and ready to re-apply.`;
+                    storageFeedbackEl.textContent = uiText(`Offline, but version v${status.rolledBackFrom} is cached and ready to re-apply.`, `オフラインですが、バージョン v${status.rolledBackFrom} はキャッシュ済みで再適用できます。`);
                 }
             } else if (storageFeedbackEl) {
-                storageFeedbackEl.textContent = "Could not check for updates right now (offline or unreachable).";
+                storageFeedbackEl.textContent = uiText("Could not check for updates right now (offline or unreachable).", "現在更新を確認できません（オフラインまたは接続できません）。");
             }
         } finally {
             checkUpdateButton.disabled = false;
@@ -487,7 +488,7 @@ export function initPwa(options: {
     rollbackButton?.addEventListener("click", async () => {
         if (!canReload()) {
             if (storageFeedbackEl) {
-                storageFeedbackEl.textContent = "Wait for the current import or save to finish before rolling back.";
+                storageFeedbackEl.textContent = uiText("Wait for the current import or save to finish before rolling back.", "現在のインポートまたは保存が完了してからロールバックしてください。");
             }
             return;
         }
@@ -496,24 +497,24 @@ export function initPwa(options: {
         rollbackButton.disabled = true;
         const result = await sendSwMessage<{ ok: boolean; activeVersion?: string; reason?: string }>(worker, { type: "ROLLBACK" });
         if (result?.ok) {
-            announce(`Rolled back to version ${result.activeVersion}. Reloading…`);
+            announce(uiText(`Rolled back to version ${result.activeVersion}. Reloading…`, `バージョン ${result.activeVersion} にロールバックしました。再読み込みしています…`));
             window.location.reload();
         } else {
             rollbackButton.disabled = false;
-            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? "Rollback unavailable.";
+            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? uiText("Rollback unavailable.", "ロールバックできません。");
         }
     });
 
     resetCacheButton?.addEventListener("click", async () => {
         if (!canReload()) {
             if (storageFeedbackEl) {
-                storageFeedbackEl.textContent = "Wait for the current import or save to finish before resetting the cache.";
+                storageFeedbackEl.textContent = uiText("Wait for the current import or save to finish before resetting the cache.", "現在のインポートまたは保存が完了してからキャッシュをリセットしてください。");
             }
             return;
         }
         if (!navigator.onLine) {
             if (storageFeedbackEl) {
-                storageFeedbackEl.textContent = "Reconnect to the internet before resetting the app cache so the app can reload.";
+                storageFeedbackEl.textContent = uiText("Reconnect to the internet before resetting the app cache so the app can reload.", "アプリを再読み込みできるよう、アプリキャッシュをリセットする前にインターネットへ再接続してください。");
             }
             return;
         }
@@ -537,7 +538,7 @@ export function initPwa(options: {
         if (swRegistration) {
             await swRegistration.unregister();
         }
-        announce("App cache cleared. Your decks are kept in browser storage. Reloading…");
+        announce(uiText("App cache cleared. Your decks are kept in browser storage. Reloading…", "アプリキャッシュを削除しました。デッキはブラウザーストレージに保持されています。再読み込みしています…"));
         window.location.reload();
     });
 
@@ -609,7 +610,7 @@ export function initPwa(options: {
             if (evicted) {
                 if (previous?.id === undefined) writeSentinel(collectionKey, null);
                 if (evictionBanner) evictionBanner.hidden = false;
-                announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
+                announce(uiText("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.", "ブラウザーがローカルコレクションのストレージを削除しました。バックアップを再インポートするか永続ストレージを有効にしてください。"));
                 void refreshStorageUi();
             } else {
                 acknowledgeCollection();
@@ -618,7 +619,7 @@ export function initPwa(options: {
         acknowledgeCollection,
         notifyQuotaError(): void {
             if (storageWarning && storageWarningText) {
-                storageWarningText.textContent = "Browser storage is full or blocked. Empty media trash or free up space, then retry saving.";
+                storageWarningText.textContent = uiText("Browser storage is full or blocked. Empty media trash or free up space, then retry saving.", "ブラウザーストレージがいっぱいかブロックされています。メディアのゴミ箱を空にするか空き容量を確保して、保存を再試行してください。");
                 storageWarning.hidden = false;
             }
             void refreshStorageUi();
@@ -627,7 +628,7 @@ export function initPwa(options: {
             void (async () => {
                 const status = await refreshSwUi();
                 if (status?.previousVersion && storageWarning && storageWarningText) {
-                    storageWarningText.textContent = `App version v${status.activeVersion} could not open your collection. Open Offline & storage to roll back to v${status.previousVersion}.`;
+                    storageWarningText.textContent = uiText(`App version v${status.activeVersion} could not open your collection. Open Offline & storage to roll back to v${status.previousVersion}.`, `アプリバージョン v${status.activeVersion} ではコレクションを開けませんでした。オフラインとストレージを開き、v${status.previousVersion} へロールバックしてください。`);
                     storageWarning.hidden = false;
                 }
             })();

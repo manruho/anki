@@ -8,14 +8,15 @@ import { UInt32 } from "../../.build/generated/anki/generic_pb";
 import type { Note } from "../../.build/generated/anki/notes_pb";
 import { saveCollection } from "../../.build/generated/post";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "../editor/ui";
+import { uiText } from "../ui-i18n";
 
 const stock = [
-    [StockNotetype_Kind.BASIC, "Basic"],
-    [StockNotetype_Kind.BASIC_AND_REVERSED, "Basic (and reversed card)"],
-    [StockNotetype_Kind.BASIC_OPTIONAL_REVERSED, "Basic (optional reversed card)"],
-    [StockNotetype_Kind.BASIC_TYPING, "Basic (type in the answer)"],
-    [StockNotetype_Kind.CLOZE, "Cloze"],
-    [StockNotetype_Kind.IMAGE_OCCLUSION, "Image Occlusion"],
+    [StockNotetype_Kind.BASIC, uiText("Basic", "基本")],
+    [StockNotetype_Kind.BASIC_AND_REVERSED, uiText("Basic (and reversed card)", "基本（裏面カード付き）")],
+    [StockNotetype_Kind.BASIC_OPTIONAL_REVERSED, uiText("Basic (optional reversed card)", "基本（裏面カード任意）")],
+    [StockNotetype_Kind.BASIC_TYPING, uiText("Basic (type in the answer)", "基本（答えを入力）")],
+    [StockNotetype_Kind.CLOZE, uiText("Cloze", "穴埋め")],
+    [StockNotetype_Kind.IMAGE_OCCLUSION, uiText("Image Occlusion", "画像おおい隠し")],
 ] as const;
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
@@ -28,15 +29,15 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const message = status();
     const stockChoice = select(stock.map(([value, name]) => ({ value: String(value), name })));
     const stockName = element("input");
-    stockName.placeholder = "e.g. Vocabulary";
+    stockName.placeholder = uiText("e.g. Vocabulary", "例: 単語");
     const create = element("form");
-    const createButton = collectionWrite(element("button", "Add from stock"));
+    const createButton = collectionWrite(element("button", uiText("Add from stock", "標準から追加")));
     stockName.required = true;
-    create.append(row(label("Stock note type", stockChoice), label("New note type name", stockName), createButton));
-    const retry = button("Retry saving", () => void run(persist));
+    create.append(row(label(uiText("Stock note type", "標準ノートタイプ"), stockChoice), label(uiText("New note type name", "新しいノートタイプ名"), stockName), createButton));
+    const retry = button(uiText("Retry saving", "保存を再試行"), () => void run(persist));
     retry.hidden = true;
-    controls.append(create, row(label("Manage note type", existing)), details);
-    container.append(element("h1", "Note types"), error, message, retry, controls);
+    controls.append(create, row(label(uiText("Manage note type", "ノートタイプを管理"), existing)), details);
+    container.append(element("h1", uiText("Note types", "ノートタイプ")), error, message, retry, controls);
 
     let draft: Notetype | undefined;
     let original: Notetype | undefined;
@@ -83,7 +84,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
     async function reload(id?: bigint) {
         const { entries } = await getNotetypeNamesAndCounts({}, readOnly);
-        existing.replaceChildren(...entries.map(({ name, id, useCount }) => new Option(`${name} · ${useCount} notes`, String(id))));
+        existing.replaceChildren(...entries.map(({ name, id, useCount }) => new Option(uiText(`${name} · ${useCount} notes`, `${name} · ${useCount} 件のノート`), String(id))));
         if (id !== undefined && entries.some((entry) => entry.id === id)) existing.value = String(id);
         if (!existing.value) {
             draft = original = undefined;
@@ -100,7 +101,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         sample = note;
         render(0);
     }
-    const canLeave = () => !draft || draft.equals(original) || confirm("Discard your unsaved note type changes?");
+    const canLeave = () => !draft || draft.equals(original) || confirm(uiText("Discard your unsaved note type changes?", "保存されていないノートタイプの変更を破棄しますか？"));
     existing.onchange = () => {
         const value = existing.value;
         if (watcher.isStale()) {
@@ -121,7 +122,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         if (!canLeave()) return;
         void run(async () => {
             const name = stockName.value.trim();
-            if (!name) throw new Error("Enter a name for the new note type.");
+            if (!name) throw new Error(uiText("Enter a name for the new note type.", "新しいノートタイプ名を入力してください。"));
             const { json } = await getStockNotetypeLegacy({ kind: Number(stockChoice.value) }, readOnly);
             const model = JSON.parse(new TextDecoder().decode(json));
             model.id = 0;
@@ -130,7 +131,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             pending = async () => {
                 stockName.value = "";
                 await reload(id);
-                message.textContent = "Note type added.";
+                message.textContent = uiText("Note type added.", "ノートタイプを追加しました。");
             };
             await persist();
         });
@@ -145,34 +146,34 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         name.oninput = () => type.name = name.value;
         const cloneName = element("input");
         cloneName.dataset.cloneName = "";
-        cloneName.placeholder = `${type.name} copy`;
-        const clone = collectionWrite(button("Clone", () => void run(async () => {
+        cloneName.placeholder = uiText(`${type.name} copy`, `${type.name} のコピー`);
+        const clone = collectionWrite(button(uiText("Clone", "複製"), () => void run(async () => {
             const copy = type.clone();
             copy.id = 0n;
-            copy.name = cloneName.value.trim() || `${type.name} copy`;
+            copy.name = cloneName.value.trim() || uiText(`${type.name} copy`, `${type.name} のコピー`);
             if (copy.config) copy.config.originalId = undefined;
             const { id } = await addNotetype(copy, readOnly);
             pending = async () => {
                 await reload(id);
-                message.textContent = "Note type cloned.";
+                message.textContent = uiText("Note type cloned.", "ノートタイプを複製しました。");
             };
             await persist();
         })));
-        const remove = collectionWrite(button("Delete note type", () => {
-            if (!confirm(`Delete “${original!.name}” and all notes and cards that use it?`)) return;
+        const remove = collectionWrite(button(uiText("Delete note type", "ノートタイプを削除"), () => {
+            if (!confirm(uiText(`Delete “${original!.name}” and all notes and cards that use it?`, `「${original!.name}」とそれを使用するすべてのノート・カードを削除しますか？`))) return;
             void run(async () => {
                 await removeNotetype({ ntid: type.id }, readOnly);
                 pending = async () => {
                     await reload();
-                    message.textContent = "Note type deleted.";
+                    message.textContent = uiText("Note type deleted.", "ノートタイプを削除しました。");
                 };
                 await persist();
             });
         }));
-        form.append(label("Note type name", name));
+        form.append(label(uiText("Note type name", "ノートタイプ名"), name));
 
         const fields = element("section");
-        fields.append(element("h2", "Fields"));
+        fields.append(element("h2", uiText("Fields", "フィールド")));
         type.fields.forEach((field, index) => {
             const fieldName = element("input");
             fieldName.value = field.name;
@@ -188,21 +189,21 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             fieldName.dataset.fieldIndex = String(index);
             const up = button("↑", () => move(-1));
             up.disabled = index === 0;
-            up.setAttribute("aria-label", `Move field ${index + 1} up`);
+            up.setAttribute("aria-label", uiText(`Move field ${index + 1} up`, `フィールド ${index + 1} を上へ移動`));
             const down = button("↓", () => move(1));
             down.disabled = index === type.fields.length - 1;
-            down.setAttribute("aria-label", `Move field ${index + 1} down`);
-            const drop = button("Delete", () => {
+            down.setAttribute("aria-label", uiText(`Move field ${index + 1} down`, `フィールド ${index + 1} を下へ移動`));
+            const drop = button(uiText("Delete", "削除"), () => {
                 if (watcher.isStale()) return;
-                if (field.ord && !confirm(`Delete field “${field.name}” and its contents when you save?`)) return;
+                if (field.ord && !confirm(uiText(`Delete field “${field.name}” and its contents when you save?`, `保存時にフィールド「${field.name}」とその内容を削除しますか？`))) return;
                 type.fields.splice(index, 1);
                 render(templateIndex);
             });
             drop.disabled = type.fields.length === 1 || !!field.config?.preventDeletion;
-            drop.setAttribute("aria-label", `Delete field ${index + 1}`);
-            fields.append(row(label(`Field ${index + 1}`, fieldName), up, down, drop));
+            drop.setAttribute("aria-label", uiText(`Delete field ${index + 1}`, `フィールド ${index + 1} を削除`));
+            fields.append(row(label(uiText(`Field ${index + 1}`, `フィールド ${index + 1}`), fieldName), up, down, drop));
         });
-        fields.append(button("Add field", () => {
+        fields.append(button(uiText("Add field", "フィールドを追加"), () => {
             if (watcher.isStale()) return;
             type.fields.push(new Notetype_Field({ config: {} }));
             render(templateIndex);
@@ -210,31 +211,31 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         }));
 
         const templates = element("section");
-        const picker = select(type.templates.map(({ name }, index) => ({ name: name || `Card ${index + 1}`, value: String(index) })), String(templateIndex));
+        const picker = select(type.templates.map(({ name }, index) => ({ name: name || uiText(`Card ${index + 1}`, `カード ${index + 1}`), value: String(index) })), String(templateIndex));
         picker.onchange = () => render(Number(picker.value));
-        const add = button("Add template", () => {
+        const add = button(uiText("Add template", "テンプレートを追加"), () => {
             if (watcher.isStale()) return;
-            type.templates.push(new Notetype_Template({ name: `Card ${type.templates.length + 1}`, config: {} }));
+            type.templates.push(new Notetype_Template({ name: uiText(`Card ${type.templates.length + 1}`, `カード ${type.templates.length + 1}`), config: {} }));
             render(type.templates.length - 1);
         });
         add.disabled = type.config?.kind === Notetype_Config_Kind.CLOZE;
         const template = type.templates[templateIndex];
-        const drop = button("Delete template", () => {
+        const drop = button(uiText("Delete template", "テンプレートを削除"), () => {
             if (watcher.isStale()) return;
-            if (template.ord && !confirm(`Delete template “${template.name}” and its cards when you save?`)) return;
+            if (template.ord && !confirm(uiText(`Delete template “${template.name}” and its cards when you save?`, `保存時にテンプレート「${template.name}」とそのカードを削除しますか？`))) return;
             type.templates.splice(templateIndex, 1);
             render(Math.min(templateIndex, type.templates.length - 1));
         });
         drop.disabled = type.templates.length === 1;
-        templates.append(element("h2", "Card templates"), row(label("Template", picker), add, drop));
+        templates.append(element("h2", uiText("Card templates", "カードテンプレート")), row(label(uiText("Template", "テンプレート"), picker), add, drop));
         const templateName = element("input");
         templateName.required = true;
         templateName.value = template.name;
         templateName.oninput = () => {
             template.name = templateName.value;
-            picker.options[templateIndex].textContent = templateName.value || `Card ${templateIndex + 1}`;
+            picker.options[templateIndex].textContent = templateName.value || uiText(`Card ${templateIndex + 1}`, `カード ${templateIndex + 1}`);
         };
-        templates.append(label("Template name", templateName));
+        templates.append(label(uiText("Template name", "テンプレート名"), templateName));
 
         const css = type.config!;
         const config = template.config!;
@@ -250,29 +251,29 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             };
             return label(text, input);
         }
-        templates.append(source("Front template", config.qFormat, (value) => config.qFormat = value),
-            source("Back template", config.aFormat, (value) => config.aFormat = value),
-            source("Card CSS", css.css, (value) => css.css = value));
+        templates.append(source(uiText("Front template", "表面テンプレート"), config.qFormat, (value) => config.qFormat = value),
+            source(uiText("Back template", "裏面テンプレート"), config.aFormat, (value) => config.aFormat = value),
+            source(uiText("Card CSS", "カード CSS"), css.css, (value) => css.css = value));
 
         const preview = element("section");
         const frame = element("iframe");
-        frame.title = "Card preview";
+        frame.title = uiText("Card preview", "カードプレビュー");
         frame.setAttribute("sandbox", "");
         frame.referrerPolicy = "no-referrer";
-        const sides = select([{ value: "front", name: "Front" }, { value: "back", name: "Back" }]);
+        const sides = select([{ value: "front", name: uiText("Front", "表面") }, { value: "back", name: uiText("Back", "裏面") }]);
         sides.onchange = () => updatePreview();
         const noteId = element("input");
         noteId.inputMode = "numeric";
-        noteId.placeholder = "Sample content";
+        noteId.placeholder = uiText("Sample content", "サンプル内容");
         noteId.value = previewNoteId;
         noteId.oninput = () => {
             previewNoteId = noteId.value.trim();
             updatePreview();
         };
         const previewStatus = status();
-        preview.append(element("h2", "Live preview"), label("Preview side", sides),
-            label("Preview note ID", noteId),
-            element("p", "Leave the note ID blank for sample content. Save field changes to preview them."), previewStatus, frame);
+        preview.append(element("h2", uiText("Live preview", "ライブプレビュー")), label(uiText("Preview side", "プレビュー面"), sides),
+            label(uiText("Preview note ID", "プレビューするノート ID"), noteId),
+            element("p", uiText("Leave the note ID blank for sample content. Save field changes to preview them.", "ノート ID を空にするとサンプル内容を表示します。フィールド変更は保存後にプレビューできます。")), previewStatus, frame);
         function updatePreview() {
             window.clearTimeout(previewTimer);
             const revision = ++previewRevision;
@@ -284,9 +285,9 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                     let previewTemplate = template;
                     const id = previewNoteId;
                     if (id) {
-                        if (!/^[1-9]\d*$/.test(id)) throw new Error("Enter a valid note ID.");
+                        if (!/^[1-9]\d*$/.test(id)) throw new Error(uiText("Enter a valid note ID.", "有効なノート ID を入力してください。"));
                         note = await getNote({ nid: BigInt(id) }, readOnly);
-                        if (note.notetypeId !== type.id) throw new Error("Choose a note that uses this note type.");
+                        if (note.notetypeId !== type.id) throw new Error(uiText("Choose a note that uses this note type.", "このノートタイプを使用するノートを選択してください。"));
                         if (type.config?.kind === Notetype_Config_Kind.CLOZE) {
                             const { numbers } = await clozeNumbersInNote(note, readOnly);
                             const firstCloze = numbers.sort((a, b) => a - b).find((number) => number > 0);
@@ -314,7 +315,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             }, 250);
         }
         frame.hidden = true;
-        const save = collectionWrite(element("button", "Save note type"));
+        const save = collectionWrite(element("button", uiText("Save note type", "ノートタイプを保存")));
         save.className = "primary";
         const templateLayout = row(templates, preview);
         templateLayout.classList.add("editing-template-layout");
@@ -323,18 +324,18 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             event.preventDefault();
             void run(async () => {
                 if (!type.name.trim() || type.fields.some(({ name }) => !name.trim()) || type.templates.some(({ name }) => !name.trim())) {
-                    throw new Error("Enter a name for the note type and every field and template.");
+                    throw new Error(uiText("Enter a name for the note type and every field and template.", "ノートタイプ、すべてのフィールド、テンプレートの名前を入力してください。"));
                 }
                 await updateNotetype(type, readOnly);
                 pending = async () => {
                     await reload(type.id);
                     if (templateIndex > 0) render(templateIndex);
-                    message.textContent = "Note type saved.";
+                    message.textContent = uiText("Note type saved.", "ノートタイプを保存しました。");
                 };
                 await persist();
             });
         };
-        details.replaceChildren(form, row(label("Clone name", cloneName), clone, remove));
+        details.replaceChildren(form, row(label(uiText("Clone name", "複製名"), cloneName), clone, remove));
         if (watcher.isStale()) watcher.applyReadOnly();
         updatePreview();
     }

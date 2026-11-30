@@ -36,6 +36,7 @@
         sanitizeNoteHtml,
     } from "./io-review";
     import { collectionChanges, collectionDidChange, routeHref } from "./shell";
+    import { uiText } from "./ui-i18n";
 
     interface Props {
         initialNoteId?: bigint;
@@ -195,7 +196,7 @@
                     selectedNoteId = "";
                     imageLoaded = false;
                     previewOpen = false;
-                    statusMessage = "The previously open note is no longer in the collection.";
+                    statusMessage = uiText("The previously open note is no longer in the collection.", "以前開いていたノートはコレクションにありません。");
                 }
             } else {
                 stale = false;
@@ -246,7 +247,7 @@
         imageLoaded = false;
         await releaseStagedImage();
         selectedNoteId = String(noteId);
-        imageName = `Note ${noteId}`;
+        imageName = uiText(`Note ${noteId}`, `ノート ${noteId}`);
         mode = { kind: "edit", noteId: Number(noteId) };
         editorKey += 1;
     }
@@ -257,7 +258,7 @@
         input.value = "";
         if (!file) return;
         if (!file.type.startsWith("image/") && !/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(file.name)) {
-            errorMessage = "Choose a PNG, JPEG, GIF, WebP, SVG, or AVIF image.";
+            errorMessage = uiText("Choose a PNG, JPEG, GIF, WebP, SVG, or AVIF image.", "PNG、JPEG、GIF、WebP、SVG、または AVIF 画像を選択してください。");
             return;
         }
         void startWithImage(file, file.name);
@@ -269,7 +270,7 @@
         const file = event.dataTransfer?.files?.[0];
         if (!file) return;
         if (!file.type.startsWith("image/") && !/\.(png|jpe?g|gif|webp|svg|avif)$/i.test(file.name)) {
-            errorMessage = "Drop an image file (PNG, JPEG, GIF, WebP, SVG, or AVIF).";
+            errorMessage = uiText("Drop an image file (PNG, JPEG, GIF, WebP, SVG, or AVIF).", "画像ファイル（PNG、JPEG、GIF、WebP、SVG、または AVIF）をドロップしてください。");
             return;
         }
         void startWithImage(file, file.name);
@@ -306,7 +307,7 @@
 
         ctx.fillStyle = "#0f172a";
         ctx.font = "bold 24px system-ui, sans-serif";
-        ctx.fillText("Plant Cell Structure", 32, 44);
+        ctx.fillText(uiText("Plant Cell Structure", "植物細胞の構造"), 32, 44);
 
         ctx.fillStyle = "#dcfce7";
         ctx.strokeStyle = "#15803d";
@@ -358,14 +359,14 @@
             ctx.fillText(text, x + 12, y + 22);
         };
 
-        drawLabel("Vacuole", 230, 228);
-        drawLabel("Nucleus", 454, 193);
-        drawLabel("Chloroplast", 448, 343);
-        drawLabel("Mitochondrion", 242, 388);
+        drawLabel(uiText("Vacuole", "液胞"), 230, 228);
+        drawLabel(uiText("Nucleus", "核"), 454, 193);
+        drawLabel(uiText("Chloroplast", "葉緑体"), 448, 343);
+        drawLabel(uiText("Mitochondrion", "ミトコンドリア"), 242, 388);
 
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
         if (!blob) {
-            errorMessage = "Could not create sample diagram.";
+            errorMessage = uiText("Could not create sample diagram.", "サンプル図を作成できませんでした。");
             return;
         }
         await startWithImage(blob, "plant-cell-diagram.png");
@@ -460,7 +461,7 @@
             previewOrdinal = 1;
             refreshPreview();
             if (previewCount === 0) {
-                errorMessage = "Draw at least one occlusion mask before previewing cards.";
+                errorMessage = uiText("Draw at least one occlusion mask before previewing cards.", "カードをプレビューする前に、少なくとも 1 つのおおい隠しマスクを描いてください。");
                 return;
             }
             previewOpen = true;
@@ -474,7 +475,7 @@
         clearMessages();
         const { clozes, noteCount } = exportShapesToClozeDeletions(occludeInactive);
         if (noteCount === 0) {
-            errorMessage = "Draw at least one rectangle, ellipse, or polygon mask before saving.";
+            errorMessage = uiText("Draw at least one rectangle, ellipse, or polygon mask before saving.", "保存する前に、少なくとも 1 つの長方形、楕円、または多角形マスクを描いてください。");
             return;
         }
 
@@ -494,7 +495,7 @@
                     tags,
                 });
                 savedCardCount = noteCount;
-                statusMessage = `Updated image occlusion note (${noteCount} card${noteCount === 1 ? "" : "s"}).`;
+                statusMessage = uiText(`Updated image occlusion note (${noteCount} card${noteCount === 1 ? "" : "s"}).`, `画像おおい隠しノートを更新しました（${noteCount} 枚のカード）。`);
             } else if ("imagePath" in mode) {
                 await addImageOcclusionNote({
                     notetypeId: BigInt(mode.notetypeId),
@@ -505,7 +506,7 @@
                     tags,
                 });
                 savedCardCount = noteCount;
-                statusMessage = `Added image occlusion note (${noteCount} card${noteCount === 1 ? "" : "s"}).`;
+                statusMessage = uiText(`Added image occlusion note (${noteCount} card${noteCount === 1 ? "" : "s"}).`, `画像おおい隠しノートを追加しました（${noteCount} 枚のカード）。`);
             }
             ignoringOwnChange = true;
             try {
@@ -562,7 +563,7 @@
 <div class="io-screen">
     <div class="io-controls">
         <div class="io-control-group">
-            <label class="io-field-label" for="io-deck-select">Deck</label>
+            <label class="io-field-label" for="io-deck-select">{uiText("Deck", "デッキ")}</label>
             <select
                 id="io-deck-select"
                 class="io-select"
@@ -584,7 +585,7 @@
                 onclick={() => fileInput?.click()}
                 disabled={busy}
             >
-                Choose image
+                {uiText("Choose image", "画像を選択")}
             </button>
             <input
                 bind:this={fileInput}
@@ -601,13 +602,13 @@
                 onclick={loadSampleDiagram}
                 disabled={busy}
             >
-                Sample diagram
+                {uiText("Sample diagram", "サンプル図")}
             </button>
         </div>
 
         {#if existingNoteIds.length > 0}
             <div class="io-control-group">
-                <label class="io-field-label" for="io-existing-select">Edit note</label>
+                <label class="io-field-label" for="io-existing-select">{uiText("Edit note", "ノートを編集")}</label>
                 <select
                     id="io-existing-select"
                     class="io-select"
@@ -617,16 +618,16 @@
                     }}
                     disabled={busy}
                 >
-                    <option value="">New image…</option>
+                    <option value="">{uiText("New image…", "新しい画像…")}</option>
                     {#each existingNoteIds as id}
-                        <option value={String(id)}>Note #{String(id)}</option>
+                        <option value={String(id)}>{uiText(`Note #${String(id)}`, `ノート #${String(id)}`)}</option>
                     {/each}
                 </select>
             </div>
         {/if}
 
         {#if mode}
-            <div class="io-control-group io-reveal-group" role="group" aria-label="Reveal mode">
+            <div class="io-control-group io-reveal-group" role="group" aria-label={uiText("Reveal mode", "表示モード")}>
                 <button
                     id="io-mode-hide-all"
                     type="button"
@@ -635,7 +636,7 @@
                     aria-pressed={occludeInactive}
                     onclick={() => setRevealMode(true)}
                 >
-                    Hide All, Guess One
+                    {uiText("Hide All, Guess One", "すべて隠して1つを推測")}
                 </button>
                 <button
                     id="io-mode-hide-one"
@@ -645,7 +646,7 @@
                     aria-pressed={!occludeInactive}
                     onclick={() => setRevealMode(false)}
                 >
-                    Hide One, Guess One
+                    {uiText("Hide One, Guess One", "1つ隠して1つを推測")}
                 </button>
             </div>
 
@@ -657,7 +658,7 @@
                     onclick={togglePreview}
                     disabled={busy || !imageLoaded || stale}
                 >
-                    {previewOpen ? "Close preview" : "Preview cards"}
+                    {previewOpen ? uiText("Close preview", "プレビューを閉じる") : uiText("Preview cards", "カードをプレビュー")}
                 </button>
                 <button
                     id="io-save-btn"
@@ -666,7 +667,7 @@
                     onclick={saveNote}
                     disabled={busy || !imageLoaded || stale}
                 >
-                    {mode.kind === "edit" ? "Update note" : "Add cards"}
+                    {mode.kind === "edit" ? uiText("Update note", "ノートを更新") : uiText("Add cards", "カードを追加")}
                 </button>
             </div>
         {/if}
@@ -674,9 +675,9 @@
 
     {#if stale}
         <div id="io-stale-banner" class="io-banner io-banner-error" role="alert">
-            <span>The collection changed while this image occlusion editor was open. Reload before saving.</span>
+            <span>{uiText("The collection changed while this image occlusion editor was open. Reload before saving.", "この画像おおい隠しエディターを開いている間にコレクションが変更されました。保存前に再読み込みしてください。")}</span>
             <button id="io-reload-btn" type="button" class="io-btn" onclick={() => void reloadFromCollection()} disabled={busy}>
-                {mode?.kind === "edit" ? "Reload note" : "Reload"}
+                {mode?.kind === "edit" ? uiText("Reload note", "ノートを再読み込み") : uiText("Reload", "再読み込み")}
             </button>
         </div>
     {/if}
@@ -689,13 +690,13 @@
         <div id="io-status" class="io-banner io-banner-success" role="status">
             <span>{statusMessage}</span>
             {#if savedCardCount > 0 && currentDeckId}
-                <a id="io-study-now" href={routeHref({ page: "review", deckId: BigInt(currentDeckId) })} class="io-study-link">Study now →</a>
+                <a id="io-study-now" href={routeHref({ page: "review", deckId: BigInt(currentDeckId) })} class="io-study-link">{uiText("Study now →", "今すぐ学習 →")}</a>
             {/if}
         </div>
     {/if}
 
     {#if previewOpen}
-        <section id="io-preview-panel" class="io-preview-panel" aria-label="Image occlusion card preview">
+        <section id="io-preview-panel" class="io-preview-panel" aria-label={uiText("Image occlusion card preview", "画像おおい隠しカードのプレビュー")}>
             <header class="io-preview-header">
                 <div class="io-preview-nav">
                     <button
@@ -704,16 +705,16 @@
                         disabled={previewOrdinal <= 1}
                         onclick={() => { previewOrdinal -= 1; previewSide = "question"; previewMasksHidden = false; refreshPreview(); }}
                     >
-                        Prev
+                        {uiText("Prev", "前へ")}
                     </button>
-                    <span id="io-preview-counter">Card {previewOrdinal} / {previewCount}</span>
+                    <span id="io-preview-counter">{uiText(`Card ${previewOrdinal} / ${previewCount}`, `カード ${previewOrdinal} / ${previewCount}`)}</span>
                     <button
                         type="button"
                         class="io-btn"
                         disabled={previewOrdinal >= previewCount}
                         onclick={() => { previewOrdinal += 1; previewSide = "question"; previewMasksHidden = false; refreshPreview(); }}
                     >
-                        Next
+                        {uiText("Next", "次へ")}
                     </button>
                 </div>
                 <div class="io-preview-side-toggle">
@@ -724,7 +725,7 @@
                         class:active={previewSide === "question"}
                         onclick={() => { previewSide = "question"; previewMasksHidden = false; refreshPreview(); }}
                     >
-                        Front
+                        {uiText("Front", "表面")}
                     </button>
                     <button
                         id="io-preview-back"
@@ -733,7 +734,7 @@
                         class:active={previewSide === "answer"}
                         onclick={() => { previewSide = "answer"; previewMasksHidden = false; refreshPreview(); }}
                     >
-                        Back
+                        {uiText("Back", "裏面")}
                     </button>
                     {#if previewSide === "answer" && previewHasInactiveMasks}
                         <button
@@ -742,7 +743,7 @@
                             class="io-btn"
                             onclick={() => { previewMasksHidden = !previewMasksHidden; refreshPreview(); }}
                         >
-                            {previewMasksHidden ? "Show masks" : "Toggle masks"}
+                            {previewMasksHidden ? uiText("Show masks", "マスクを表示") : uiText("Toggle masks", "マスクを切り替え")}
                         </button>
                     {/if}
                 </div>
@@ -756,7 +757,7 @@
                     class="io-preview-stage"
                     style:aspect-ratio={`${previewImageSize.width} / ${previewImageSize.height}`}
                 >
-                    <img src={previewImageSrc} alt="Occlusion preview" />
+                    <img src={previewImageSrc} alt={uiText("Occlusion preview", "おおい隠しプレビュー")} />
                     {@html previewSvgMarkup}
                 </div>
                 {#if previewSide === "answer" && previewBackExtra}
@@ -768,8 +769,8 @@
 
     {#if mode}
         <div class="io-editor-meta">
-            <span>Image: <strong>{imageName}</strong></span>
-            <span class="io-hint">Tools: Rectangle (R), Ellipse (E), Polygon (P), Text label (T), Select (S), Group (G)</span>
+            <span>{uiText("Image:", "画像:")} <strong>{imageName}</strong></span>
+            <span class="io-hint">{uiText("Tools: Rectangle (R), Ellipse (E), Polygon (P), Text label (T), Select (S), Group (G)", "ツール: 長方形 (R)、楕円 (E)、多角形 (P)、テキストラベル (T)、選択 (S)、グループ (G)")}</span>
         </div>
         <div class="io-editor-stage" data-loaded={imageLoaded ? "true" : "false"}>
             {#key editorKey}
@@ -785,19 +786,19 @@
             class="io-dropzone"
             class:dragging
             role="region"
-            aria-label="Image dropzone"
+            aria-label={uiText("Image dropzone", "画像ドロップゾーン")}
             ondragover={(e) => { e.preventDefault(); dragging = true; }}
             ondragleave={() => { dragging = false; }}
             ondrop={handleDrop}
         >
-            <h2>Create Image Occlusion cards</h2>
-            <p>Choose an image, drop one here, paste from clipboard (Ctrl+V), or load the sample diagram.</p>
+            <h2>{uiText("Create Image Occlusion cards", "画像おおい隠しカードを作成")}</h2>
+            <p>{uiText("Choose an image, drop one here, paste from clipboard (Ctrl+V), or load the sample diagram.", "画像を選択するか、ここにドロップするか、クリップボードから貼り付け（Ctrl+V）するか、サンプル図を読み込んでください。")}</p>
             <div class="io-dropzone-actions">
                 <button type="button" class="io-btn io-btn-primary" onclick={() => fileInput?.click()}>
                     Choose image
                 </button>
                 <button type="button" class="io-btn" onclick={loadSampleDiagram}>
-                    Try sample diagram
+                    {uiText("Try sample diagram", "サンプル図を試す")}
                 </button>
             </div>
         </div>
