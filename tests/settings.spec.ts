@@ -59,6 +59,17 @@ test("loads the selected Fluent locale across reloads and applies RTL", async ({
     await expect(page.locator("#screen-title")).toHaveText("Preferences");
 });
 
+for (const locale of ["ug", "ur", "yi"]) {
+    test(`sets RTL for the selected ${locale} locale`, async ({ page }) => {
+        await page.goto("./#preferences");
+        const language = page.locator("#screen-content form").first();
+        await language.getByRole("combobox").selectOption(locale);
+        await language.getByRole("button").click();
+        await expect(page.locator("html")).toHaveAttribute("lang", locale);
+        await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    });
+}
+
 for (const [locale, script] of [
     ["hi-IN", /\p{Script=Devanagari}/u],
     ["tzm-MA", /\p{Script=Tifinagh}/u],

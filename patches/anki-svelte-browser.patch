@@ -201,3 +201,16 @@ diff --git a/rslib/i18n/src/lib.rs b/rslib/i18n/src/lib.rs
          other => other,
      }
  }
+diff --git a/ts/lib/tslib/i18n/utils.ts b/ts/lib/tslib/i18n/utils.ts
+--- a/ts/lib/tslib/i18n/utils.ts
++++ b/ts/lib/tslib/i18n/utils.ts
+@@ -23,6 +23,9 @@ export function direction(): "ltr" | "rtl" {
+         firstLang.startsWith("ar")
+         || firstLang.startsWith("he")
+         || firstLang.startsWith("fa")
++        || firstLang.startsWith("ug")
++        || firstLang.startsWith("ur")
++        || firstLang.startsWith("yi")
+     ) {
+         return "rtl";
+     } else {
