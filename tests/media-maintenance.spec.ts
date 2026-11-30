@@ -3,6 +3,38 @@ import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 
+test("releases the microphone when reloading a stale editor after import", async ({ page }) => {
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = async () => {
+            const audio = new AudioContext();
+            const stream = audio.createMediaStreamDestination().stream;
+            Object.assign(window, { testRecordingTrack: stream.getAudioTracks()[0] });
+            return stream;
+        };
+    });
+    await page.goto("./#add-note");
+    const editor = page.getByRole("region", { name: "Collection editor" });
+    const trackState = () => page.evaluate(() =>
+        (window as Window & { testRecordingTrack: MediaStreamTrack }).testRecordingTrack.readyState);
+    const record = editor.getByRole("button", { name: "Record audio" }).first();
+    await record.waitFor({ timeout: 30_000 });
+    await record.click();
+    const stop = editor.getByRole("button", { name: "Stop recording" });
+    await expect(stop).toBeVisible();
+    expect(await trackState()).toBe("live");
+
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    const reload = editor.getByRole("button", { name: "Reload form" });
+    await expect(reload).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    await reload.click();
+    await expect(record).toBeVisible();
+    await expect(stop).toHaveCount(0);
+    await expect.poll(trackState).toBe("ended");
+    await expect(editor.getByLabel("Front", { exact: true })).toBeEmpty();
+});
+
 test("warns when a pasted image duplicates another note's first field", async ({ page }) => {
     await page.goto("./#add-note");
     await page.getByRole("combobox", { name: "Note type", exact: true }).selectOption({ label: "Basic" }, { timeout: 30_000 });

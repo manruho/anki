@@ -358,19 +358,23 @@ collectionChanges.addEventListener("change", (event) => {
     }
 });
 
+function replaceEditorPanel(...children: HTMLElement[]): void {
+    activeEditor?.dispose?.();
+    activeEditor = undefined;
+    mountedEditor = undefined;
+    editorPanel.replaceChildren(...children);
+}
+
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
     requestedView = undefined;
     const studying = isStudyRoute(route);
     if (!studying) reviewer.stopReplay();
-    activeEditor?.dispose?.();
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !studying;
     editorPanel.hidden = !editing;
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
-    editorPanel.replaceChildren();
-    mountedEditor = undefined;
-    activeEditor = undefined;
+    replaceEditorPanel();
     if (studying) {
         if (route.page !== "study") requestedView = route;
         else if (view !== "deck-home") setView(view);
@@ -382,8 +386,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
-        editorPanel.replaceChildren(panel, notice);
-        activeEditor = undefined;
+        replaceEditorPanel(panel, notice);
         const changed = () => {
             collectionChanged = true;
             collectionDidChange("edit");
@@ -406,6 +409,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
         });
         mountedEditor = mounted.then((session) => {
             if (panel.isConnected) activeEditor = session;
+            else session?.dispose?.();
             return session;
         }, (err) => {
             const error = errors();
