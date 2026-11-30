@@ -9,13 +9,18 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <a id="home" class="brand" href="./"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
     <span class="local"><span></span> Local collection</span>
   </header>
   <main>
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
-      <div id="decks"></div>
+      <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
+      <ul id="decks" aria-label="Deck tree"></ul>
+      <div id="deck-controls" class="deck-controls" hidden>
+        <button id="new-deck" class="outlined" type="button">Create deck</button>
+        <button id="new-filtered" class="outlined" type="button">Create filtered deck</button>
+      </div>
       <div class="import-area">
         <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
         <input id="package" type="file" accept=".apkg" hidden>
@@ -24,27 +29,50 @@
     </aside>
     <section class="study" aria-labelledby="deck-title" aria-busy="true">
       <header class="study-heading">
-        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title">Your collection</h1></div>
+        <div><div id="phase" class="eyebrow">DECK HOME</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
       </header>
       <div id="error" role="alert" hidden></div>
-      <div class="card">
+      <button id="retry-save" class="outlined" type="button" hidden>Retry saving</button>
+      <div id="summary" class="card">
         <div id="empty" role="status">
           <div class="empty-mark" aria-hidden="true">✧</div>
           <h2 id="empty-title">Opening your collection…</h2>
           <p id="empty-body">Starting the Anki engine in your browser.</p>
         </div>
-        <iframe id="card-content" title="Study card" sandbox referrerpolicy="no-referrer" hidden></iframe>
       </div>
-      <div class="study-actions">
-        <button id="reveal" class="primary" type="button" hidden>Show answer</button>
-        <div id="ratings" hidden></div>
+      <div id="deck-actions" class="toolbar"></div>
+      <div id="reviewer" hidden>
+        <div class="card">
+          <iframe id="card-content" title="Study card" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+        </div>
+        <div class="study-actions">
+          <label id="typed-label" for="typed-answer" hidden>Type your answer
+            <input id="typed-answer" type="text" autocomplete="off" spellcheck="false">
+          </label>
+          <button id="reveal" class="primary" type="button">Show answer</button>
+          <div id="ratings" tabindex="-1" hidden></div>
+        </div>
+        <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
+        <p id="review-shortcuts" class="shortcut-help"></p>
       </div>
+      <button id="undo" class="outlined undo" type="button" hidden>Undo</button>
       <p id="notice" role="status"></p>
     </section>
   </main>
+  <dialog id="deck-dialog" aria-labelledby="dialog-title">
+    <form id="deck-form">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-fields"></div>
+      <p id="dialog-error" role="alert" hidden></p>
+      <div class="toolbar">
+        <button id="dialog-cancel" class="outlined" type="button">Cancel</button>
+        <button id="dialog-ok" class="primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
   <script type="module" src="./app.js"></script>
 </body>

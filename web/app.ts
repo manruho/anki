@@ -1,236 +1,219 @@
-import {
-    answerCard, describeNextStates, extractAvTags, getCurrentDeck, getDeckNames,
-    getQueuedCards, renderExistingCard, setCurrentDeck,
-} from "../.build/generated/backend";
-import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
-import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
-import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
+import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import type { Deck } from "../.build/generated/anki/decks_pb";
+import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
+import { createDeckHome } from "./deck-home";
+import { createReviewer } from "./reviewer";
+import { action, byId, readOnly, type Commit } from "./study-ui";
+import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
 
-function byId<T extends HTMLElement = HTMLElement>(id: string): T {
-    return document.getElementById(id) as T;
-}
-
-const decks = byId("decks");
+type View = "home" | "overview" | "review" | "completion";
 const study = document.querySelector(".study")!;
+const title = byId("deck-title");
+const errorBox = byId("error");
+const deckDialog = byId<HTMLDialogElement>("deck-dialog");
+const dialogError = byId("dialog-error");
+const retrySave = byId<HTMLButtonElement>("retry-save");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
-const reveal = byId<HTMLButtonElement>("reveal");
-const ratings = byId("ratings");
-const errorBox = byId("error");
-const notice = byId("notice");
-const empty = byId("empty");
-const frame = byId<HTMLIFrameElement>("card-content");
-const readOnly = { persist: false };
-const labels = ["Again", "Hard", "Good", "Easy"] as const;
-const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
-const mimeTypes: Record<string, string> = {
-    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
-    svg: "image/svg+xml", webp: "image/webp", avif: "image/avif",
-    mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4",
-    mp4: "video/mp4", webm: "video/webm",
-};
+const undoButton = byId<HTMLButtonElement>("undo");
 
-let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
+let view: View = "home";
+let current: Deck;
 let ready = false;
 let busy = false;
-let pendingRating: HTMLButtonElement | undefined;
+let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
+const blocked = () => busy || !!pending;
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
-    importButton.disabled = value || !ready || !!pendingRating;
-    for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
-        button.disabled = value || (!!pendingRating && button !== pendingRating);
+    importButton.disabled = !ready || blocked();
+    for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("main button:not(#import), main select, #deck-dialog button")) {
+        control.disabled = value || (!!pending && pending.button !== control);
     }
 }
 
-async function run(action: () => Promise<void>): Promise<void> {
-    if (busy) return;
+async function perform(operation: () => Promise<void>): Promise<void> {
     setBusy(true);
-    errorBox.hidden = true;
-    notice.textContent = "";
+    errorBox.hidden = dialogError.hidden = true;
+    byId("notice").textContent = "";
     try {
-        await action();
+        await operation();
     } catch (error) {
-        errorBox.textContent = error instanceof Error ? error.message : String(error);
-        errorBox.hidden = false;
+        const target = deckDialog.open ? dialogError : errorBox;
+        target.textContent = error instanceof Error ? error.message : String(error);
+        target.hidden = false;
     } finally {
         setBusy(false);
+        if (pending) pending.button.focus();
     }
 }
 
-function showEmpty(title: string, description: string): void {
-    card = undefined;
-    frame.hidden = true;
-    frame.removeAttribute("srcdoc");
-    empty.hidden = false;
-    byId("empty-title").textContent = title;
-    byId("empty-body").textContent = description;
-    reveal.hidden = true;
-    ratings.hidden = true;
+async function run(operation: () => Promise<void>): Promise<void> {
+    if (!blocked()) await perform(operation);
 }
 
-function renderNodes(nodes: RenderedTemplateNode[]): string {
-    return nodes.map(({ value }) => value.case === "text" ? value.value
-        : value.case === "replacement" ? value.value.currentText : "").join("");
+function retry(event: Event): void {
+    if (!pending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!busy) void perform(pending.save);
 }
 
-async function mediaUrl(source: string): Promise<string | undefined> {
-    const names = new Set([source]);
+const commit: Commit = async (operation, saved, retryButton) => {
+    const result = await operation();
+    const button = retryButton ?? retrySave;
+    const oldContent = Array.from(button.childNodes);
+    const save = async () => {
+        await saveCollection();
+        pending = undefined;
+        button.removeEventListener("click", retry, true);
+        button.replaceChildren(...oldContent);
+        retrySave.hidden = true;
+        await saved(result);
+    };
+    pending = { save, button };
     try {
-        names.add(decodeURIComponent(source));
-    } catch {
-        // Anki also stores literal percent signs in media references.
-    }
-    for (const name of names) {
-        const type = mimeTypes[name.split(".").at(-1)?.toLowerCase() ?? ""];
-        if (!type || /[:/\\\0]/.test(name)) continue;
-        const bytes = await readMedia(name);
-        if (!bytes) continue;
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(new Blob([bytes], { type }));
-        });
-    }
-}
-
-function disableNavigation(content: DocumentFragment): void {
-    for (const node of content.querySelectorAll("iframe, object, embed, script, link, meta, base, animate, set")) {
-        node.remove();
-    }
-    for (const node of content.querySelectorAll("*")) {
-        for (const attr of Array.from(node.attributes)) {
-            if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
-                && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
-            if (["href", "action", "formaction", "ping"].includes(attr.localName)) node.removeAttributeNode(attr);
+        await save();
+    } catch (error) {
+        if (pending) {
+            if (button === retrySave) retrySave.hidden = false;
+            else button.textContent = `${button.textContent?.trim().split(/\s+·\s+/)[0]} · Retry saving`;
+            button.addEventListener("click", retry, true);
         }
-        if (node instanceof HTMLTemplateElement) disableNavigation(node.content);
+        throw error;
     }
-}
+};
 
-async function frameSource(text: string, css: string, questionSide: boolean): Promise<string> {
-    const side = await extractAvTags({ text, questionSide }, readOnly);
-    const template = document.createElement("template");
-    template.innerHTML = side.text;
-    disableNavigation(template.content);
-    const mediaAttributes = template.content.querySelectorAll("[src], [poster], [srcset]");
-    await Promise.all(Array.from(mediaAttributes, async (node) => {
-        node.removeAttribute("srcset");
-        for (const attr of ["src", "poster"]) {
-            const value = node.getAttribute(attr);
-            if (value === null) continue;
-            const url = await mediaUrl(value);
-            if (url) node.setAttribute(attr, url);
-            else node.removeAttribute(attr);
-        }
-    }));
-    for (const { value } of side.avTags) {
-        if (value.case !== "soundOrVideo") continue;
-        const url = await mediaUrl(value.value);
-        if (url) {
-            const player = document.createElement(url.startsWith("data:video/") ? "video" : "audio");
-            player.src = url;
-            player.controls = true;
-            template.content.append(player);
-        }
-    }
-
-    const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
-    const safeCss = css.replace(/<\/style/gi, "<\\/style");
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video{max-width:100%}${safeCss}</style></head><body class="card">${template.innerHTML}</body></html>`;
-}
-
-async function refreshDecks(): Promise<void> {
-    const [{ entries }, current] = await Promise.all([
-        getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly),
-        getCurrentDeck({}, readOnly),
-    ]);
-    byId("deck-count").textContent = String(entries.length);
-    decks.replaceChildren();
-    for (const deck of entries) {
-        const button = document.createElement("button");
-        button.textContent = deck.name;
-        button.type = "button";
-        button.disabled = busy;
-        if (deck.id === current.id) button.setAttribute("aria-current", "true");
-        button.onclick = () => void run(async () => {
-            await setCurrentDeck({ did: deck.id });
-            await refreshDecks();
-            await nextCard();
-        });
-        decks.append(button);
-    }
-    byId("deck-title").textContent = current.name;
-}
-
-async function nextCard(): Promise<void> {
-    showEmpty("Preparing the next card…", "Checking the Anki scheduler.");
-    const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
-    byId("counts").hidden = false;
-    byId("new-count").textContent = String(queued.newCount);
-    byId("learn-count").textContent = String(queued.learningCount);
-    byId("review-count").textContent = String(queued.reviewCount);
-    const next = queued.cards[0];
-    if (!next?.card || !next.states) {
-        const imported = decks.children.length > 0;
-        showEmpty(imported ? "No cards due" : "Ready when you are",
-            imported ? "You’re caught up for now. Try another deck or come back later."
-                : "Import an Anki package to add your first deck.");
-        return;
-    }
-    const id = next.card.id;
-    const rendered = await renderExistingCard({ cardId: id }, readOnly);
-    const [question, answer] = await Promise.all([
-        frameSource(renderNodes(rendered.questionNodes), rendered.css, true),
-        frameSource(renderNodes(rendered.answerNodes), rendered.css, false),
-    ]);
-    card = { id, states: next.states, startedAt: performance.now(), answer };
-    frame.srcdoc = question;
-    frame.hidden = false;
-    empty.hidden = true;
-    reveal.hidden = false;
-}
-
-reveal.onclick = () => void run(async () => {
-    if (!card) return;
-    const active = card;
-    const { vals } = await describeNextStates(active.states, readOnly);
-    frame.srcdoc = active.answer;
-    reveal.hidden = true;
-    ratings.replaceChildren();
-    const states = [active.states.again, active.states.hard, active.states.good, active.states.easy];
-    for (const [rating, label] of labels.entries()) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = label;
-        const interval = document.createElement("small");
-        interval.textContent = vals[rating] ?? "";
-        button.append(interval);
-        button.onclick = () => void run(async () => {
-            if (!pendingRating) {
-                await answerCard({
-                    cardId: active.id,
-                    currentState: active.states.current,
-                    newState: states[rating],
-                    rating,
-                    answeredAtMillis: BigInt(Date.now()),
-                    millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - active.startedAt)),
-                }, { persist: false });
-                pendingRating = button;
-                button.textContent = `${label} · Retry saving`;
-            }
-            await saveCollection();
-            pendingRating = undefined;
-            await nextCard();
-            notice.textContent = `Answer saved · ${label}`;
-        });
-        ratings.append(button);
-    }
-    ratings.hidden = false;
+const deckHome = createDeckHome({
+    run, commit, blocked,
+    select: async (id) => {
+        await commit(() => setCurrentDeck({ did: id }, readOnly), async () => changed("", "overview"));
+        title.focus();
+    },
+    changed,
 });
 
+const reviewer = createReviewer({
+    run, commit, blocked,
+    finished: showCompletion,
+    counts: updateCounts,
+    changed: async (notice) => {
+        await refresh();
+        await reviewer.next();
+        byId("notice").textContent = notice;
+    },
+    updateUndo,
+    undo: () => undoButton.click(),
+    back: () => void run(async () => {
+        showOverview();
+        title.focus();
+    }),
+});
+
+function updateCounts(newCount: number, learning: number, review: number): void {
+    byId("counts").hidden = false;
+    byId("new-count").textContent = String(newCount);
+    byId("learn-count").textContent = String(learning);
+    byId("review-count").textContent = String(review);
+}
+
+async function updateUndo(): Promise<void> {
+    const status = await getUndoStatus({}, readOnly);
+    undoButton.hidden = !status.undo;
+    undoButton.textContent = status.undo ? `Undo · ${status.undo}` : "Undo";
+}
+
+async function refresh(): Promise<void> {
+    current = await getCurrentDeck({}, readOnly);
+    await deckHome.refresh(current.id);
+    await updateUndo();
+}
+
+async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
+    await refresh();
+    if ((target ?? view) === "overview") showOverview();
+    else if ((target ?? view) === "home") showHome();
+    byId("notice").textContent = notice;
+}
+
+function showSummary(target: View, heading: string, phase: string, subtitle: string, body: string): void {
+    reviewer.clear();
+    view = target;
+    title.textContent = heading;
+    byId("phase").textContent = phase;
+    byId("summary").hidden = false;
+    byId("empty-title").textContent = subtitle;
+    byId("empty-body").textContent = body;
+    byId("deck-actions").replaceChildren();
+}
+
+function showHome(): void {
+    const hasDecks = deckHome.hasStudyDecks();
+    showSummary("home", "Your collection", "DECK HOME", hasDecks ? "Choose a deck to study" : "Ready when you are",
+        hasDecks ? "Select a deck to see what’s due, manage its cards, or start studying."
+            : "Create a deck or import an Anki package to get started.");
+    byId("counts").hidden = true;
+}
+
+function showOverview(): void {
+    const node = deckHome.get(current.id);
+    const remaining = (node?.newCount ?? 0) + (node?.learnCount ?? 0) + (node?.reviewCount ?? 0);
+    showSummary("overview", current.name, current.kind.case === "filtered" ? "FILTERED DECK" : "DECK OVERVIEW",
+        remaining ? "Ready to study" : "No cards due",
+        remaining ? "Review the cards available now. Anki schedules them using your deck’s settings."
+            : "You’re caught up for now. You can still open the study session to see what’s next.");
+    updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
+    byId("deck-actions").append(action("Study now", () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
+}
+
+async function startReview(): Promise<void> {
+    view = "review";
+    byId("phase").textContent = "REVIEWER";
+    byId("summary").hidden = true;
+    byId("deck-actions").replaceChildren();
+    await reviewer.next();
+}
+
+function showCompletion(info: CongratsInfoResponse): void {
+    const details = [
+        info.learnRemaining && info.secsUntilNextLearn < 86_400
+            ? `Cards are still learning. The next one will be ready in about ${Math.ceil(info.secsUntilNextLearn / 60)} min.` : "",
+        info.newRemaining ? "You’ve reached today’s new card limit." : "",
+        info.reviewRemaining ? "You’ve reached today’s review limit." : "",
+        info.haveUserBuried || info.haveSchedBuried ? "Some cards are buried." : "",
+    ].filter(Boolean).join(" ");
+    showSummary("completion", current.name, "SESSION COMPLETE", "No cards due",
+        details || "Congratulations! You’ve finished for now.");
+    const toolbar = byId("deck-actions");
+    toolbar.append(
+        action("Back to overview", () => void run(async () => { showOverview(); title.focus(); }), "primary"),
+        action("Check for cards", () => void run(startReview)),
+    );
+    if (info.haveUserBuried || info.haveSchedBuried) {
+        toolbar.append(action("Unbury cards", () => void run(() => commit(
+            () => unburyDeck({ deckId: current.id }, readOnly), async () => {
+                await refresh();
+                await startReview();
+            },
+        ))));
+    }
+    title.focus();
+}
+
+undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async ({ operation }) => {
+    await refresh();
+    if (view === "review" || view === "completion") await startReview();
+    else if (view === "overview") showOverview();
+    else showHome();
+    byId("notice").textContent = `Undid ${operation}`;
+}));
+
+byId("home").onclick = (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (ready) void run(async () => { showHome(); title.focus(); });
+};
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
     const file = packageInput.files?.[0];
@@ -239,20 +222,19 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         await importPackage(file);
-        await refreshDecks();
-        await nextCard();
-        notice.textContent = `Imported ${file.name}`;
+        await changed(`Imported ${file.name}`, "home");
     });
 };
 
 void run(async () => {
     try {
         await openCollection();
+        await refresh();
         ready = true;
-        await refreshDecks();
-        await nextCard();
+        byId("deck-controls").hidden = false;
+        showHome();
     } catch (error) {
-        showEmpty("Collection unavailable", "Reload this page to try again.");
+        showSummary("home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
         throw error;
     }
 });

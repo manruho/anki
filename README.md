@@ -1,10 +1,10 @@
 # Anki Study Room
 
-A browser port using [Anki’s Rust core](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. This first milestone imports APKG decks, lists them, renders the next card, and schedules reviews with Again, Hard, Good, and Easy. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
+A browser port using [Anki’s Rust core](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG files, manage a hierarchy of decks, use filtered decks and custom study, and review with Anki’s scheduling and answer intervals. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
 
 ## Use it
 
-Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck, reveal the answer, and rate the card. The app saves the import or rating to IndexedDB before reporting success.
+Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck to see its overview and due counts, then select **Study now**. Press **Space** or **Enter** to reveal the answer, and **1–4** to rate from Again to Easy. The reviewer also shows shortcuts for undo, replay, burying, suspending, and flagging. The app saves changes to IndexedDB before reporting success.
 
 Use a current browser with WebAssembly, module workers, Web Locks and IndexedDB over HTTPS or localhost. One tab at a time can open a collection. Collections are specific to the site’s origin and path. Clearing site data or using private browsing can delete them. Keep a separate copy of important decks: there is not yet an export UI or cloud backup.
 
