@@ -184,7 +184,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 }).then(() => { if (canEdit()) input.focus(); });
             }
             bindAttachments(input, toolbar, field.name, canEdit, attach);
-            toolbar.append(recorder.control(field.name, canEdit, (file) => attach([file])));
+            toolbar.append(recorder.control(index, field.name, canEdit, (file) => attach([file])));
             group.append(input, toolbar, fieldImages(input, fieldLifetime.signal));
             return group;
         });
@@ -193,6 +193,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             cloze: type.fields.map((_, index) => clozeFields.includes(index)),
             rtl: type.fields.map((field) => !!field.config?.rtl),
             tags: tagValues,
+            canCollapseField: (index) => !recorder.isRecordingField(index),
         }, fieldLifetime.signal);
     }
     renderFields();
