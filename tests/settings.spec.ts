@@ -38,6 +38,7 @@ test("persists scheduling and reviewer preferences and applies them to study", a
     await expect(page.getByRole("button", { name: "Good" })).toBeVisible();
     await expect(page.locator("#counts")).toBeHidden();
     await expect(page.locator("#ratings small")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Good" }).locator("kbd")).toHaveText("3");
 });
 
 test("loads the selected Fluent locale across reloads and applies RTL", async ({ page }) => {
@@ -72,6 +73,7 @@ test("keeps Default and named profiles isolated while both collections are open"
     await other.getByRole("button", { name: "Add", exact: true }).click();
     await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
+    await expect(other.locator("#eviction-banner")).toBeHidden();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
 
     await other.getByRole("link", { name: "Profiles", exact: true }).click();

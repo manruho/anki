@@ -64,6 +64,8 @@ function openProfile(settings: ProfileSettings): void {
     location.reload();
 }
 
+export const activeProfileId = readProfiles().activeId;
+
 export function selectProfile(id: string): void {
     const settings = readProfiles();
     if (id !== defaultProfile.id && !settings.profiles.some((profile) => profile.id === id)) {

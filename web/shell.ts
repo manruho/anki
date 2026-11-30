@@ -8,7 +8,7 @@ import { mount, tick, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
-import { readProfiles, selectedLocale } from "./browser-settings";
+import { activeProfileId, selectedLocale } from "./browser-settings";
 
 export type Route = { page: "study" | "stats" | "preferences" | "profiles" } | { page: "card-info" | "deck-options"; id: bigint };
 export type CollectionChange = "current-deck" | "import" | "review" | "deck-options" | "preferences";
@@ -30,7 +30,7 @@ export function routeHref(route: Route): string {
 }
 
 function readRoute(): Route | undefined {
-    if (location.hash === "" || location.hash === "#study") return { page: "study" };
+    if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
     if (location.hash === "#preferences") return { page: "preferences" };
     if (location.hash === "#profiles") return { page: "profiles" };
@@ -66,7 +66,6 @@ let renderedHash = "";
 let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
 let closeDeckOptionsModals: (() => Promise<void>) | undefined;
-const profileId = readProfiles().activeId;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -163,7 +162,10 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
-        if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
+        if (moveFocus) {
+            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
         return;
     }
     screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
@@ -183,7 +185,7 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
             ]);
             if (request !== navigation) return;
             screenTitle.textContent = translated ? profilesProfiles() : "Profiles";
-            screen = mount(component, { target: screenContent, props: { activeId: profileId, translated } });
+            screen = mount(component, { target: screenContent, props: { activeId: activeProfileId, translated } });
             return;
         }
         await collection;
@@ -289,7 +291,7 @@ export function startShell(): Promise<void> {
     dialog.addEventListener("close", () => { dialogRequest++; });
 
     const locale = selectedLocale();
-    collection = openCollection(locale ? [locale] : navigator.languages, profileId);
+    collection = openCollection(locale ? [locale] : navigator.languages, activeProfileId);
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
