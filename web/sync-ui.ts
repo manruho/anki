@@ -102,7 +102,7 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
             return;
         }
         if (!user) {
-            const signIn = el("button", { type: "button", className: "primary", textContent: "Sign in with Google" });
+            const signIn = el("button", { type: "button", className: "primary", textContent: "Sign in with Google", disabled: busy });
             signIn.onclick = () => void runUi(async () => {
                 await service!.signInWithGoogle();
             });
@@ -116,7 +116,7 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
             return;
         }
 
-        const signOut = el("button", { type: "button", className: "ghost-button", textContent: "Sign out" });
+        const signOut = el("button", { type: "button", className: "ghost-button", textContent: "Sign out", disabled: busy });
         signOut.onclick = () => void runUi(async () => {
             await service!.signOutOfSync();
             metadata = undefined;
@@ -260,7 +260,7 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
             metadata = null;
             metadataError = error instanceof Error ? error.message : String(error);
         }
-        render();
+        if (!busy) render();
     }
 
     function openSyncDialog(): void {
