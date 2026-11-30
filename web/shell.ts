@@ -1,12 +1,16 @@
 import { cardStats, searchCards } from "@generated/backend";
-import { actionsCardInfo, firstLanguage, statisticsTitle } from "@generated/ftl";
+import {
+    actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
+    deckConfigTitle, firstLanguage, statisticsTitle,
+} from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
-import { mount, unmount } from "svelte";
+import { mount, tick, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
+import type { loadDeckOptions } from "./deck-options";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "card-info"; id: bigint };
-export type CollectionChange = "current-deck" | "import" | "review";
+export type Route = { page: "study" } | { page: "stats" } | { page: "card-info" | "deck-options"; id: bigint };
+export type CollectionChange = "current-deck" | "import" | "review" | "deck-options";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -18,16 +22,18 @@ export function routeHref(route: Route): string {
         case "study": return "#study";
         case "stats": return "#stats";
         case "card-info": return `#card-info/${route.id}`;
+        case "deck-options": return `#deck-options/${route.id}`;
     }
 }
 
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
-    const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
-    if (id) {
-        const value = BigInt(id);
-        if (BigInt.asIntN(64, value) === value) return { page: "card-info", id: value };
+    const match = /^#(card-info|deck-options)\/(-?\d+)$/.exec(location.hash);
+    if (match) {
+        const page = match[1] === "card-info" ? "card-info" : "deck-options";
+        const id = BigInt(match[2]);
+        if (BigInt.asIntN(64, id) === id) return { page, id };
     }
 }
 
@@ -49,6 +55,8 @@ let collection: Promise<void>;
 let screen: ReturnType<typeof mount> | undefined;
 let navigation = 0;
 let dialogRequest = 0;
+let renderedHash = "";
+let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -105,15 +113,33 @@ function setCurrent(link: HTMLAnchorElement, current: boolean): void {
     else link.removeAttribute("aria-current");
 }
 
-async function renderRoute(moveFocus: boolean): Promise<void> {
+async function changeRoute(): Promise<void> {
+    const hash = location.hash;
+    const options = deckOptions;
+    if (hash === renderedHash) return;
+    if (options) {
+        await options.commitEditing();
+        if (hash !== location.hash) return;
+        if (options.state.busy || (options.state.hasPendingChanges() && !confirm(cardTemplatesDiscardChanges()))) {
+            history.replaceState(null, "", renderedHash || location.pathname + location.search);
+            return;
+        }
+    }
+    await renderRoute(true);
+}
+
+async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     const request = ++navigation;
     const route = readRoute();
+    renderedHash = location.hash;
+    deckOptions = undefined;
     if (screen) {
         void unmount(screen);
         screen = undefined;
     }
     screenError.hidden = true;
     screenStatus.textContent = "";
+    screenContent.inert = false;
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
     setCurrent(statsLink, route?.page === "stats");
@@ -123,7 +149,8 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
         if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
         return;
     }
-    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info" : "Page not found";
+    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
+        : route?.page === "deck-options" ? "Deck options" : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route || route.page === "study") {
         showScreenError("Select Study or Statistics to continue.");
@@ -134,6 +161,36 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     try {
         await collection;
         if (request !== navigation) return;
+        if (route.page === "deck-options") {
+            const { loadDeckOptions } = await import("./deck-options");
+            const options = await loadDeckOptions(route.id, {
+                onBusy(busy) {
+                    if (request !== navigation) return;
+                    screenContent.inert = busy;
+                    if (busy) {
+                        screenError.hidden = true;
+                        workspace.setAttribute("aria-busy", "true");
+                    } else {
+                        workspace.removeAttribute("aria-busy");
+                    }
+                    screenStatus.textContent = busy ? actionsProcessing() : "";
+                },
+                onError: showScreenError,
+                async onSaved() {
+                    collectionDidChange("deck-options");
+                    if (request === navigation) await renderRoute(false, true);
+                },
+            });
+            if (request !== navigation) return;
+            screenTitle.textContent = actionsOptionsFor({ val: options.state.currentDeck.name });
+            screen = mount(UpstreamScreen, {
+                target: screenContent, props: { screen: options.component, props: { state: options.state } },
+            });
+            deckOptions = options;
+            await tick();
+            options.state.resolveOriginalConfigs();
+            return;
+        }
         screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
@@ -145,7 +202,7 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     } finally {
         if (request === navigation) {
             workspace.removeAttribute("aria-busy");
-            screenStatus.textContent = "";
+            screenStatus.textContent = saved && screenError.hidden ? "Deck options saved." : "";
         }
     }
 }
@@ -172,9 +229,15 @@ export function startShell(): Promise<void> {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    window.addEventListener("hashchange", () => void renderRoute(true));
+    window.addEventListener("hashchange", () => void changeRoute());
+    window.addEventListener("beforeunload", (event) => {
+        if (deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges())) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+    });
     collectionChanges.addEventListener("change", () => {
-        if (readRoute()?.page === "stats") void renderRoute(false);
+        if (!deckOptions && readRoute()?.page === "stats") void renderRoute(false);
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
@@ -184,6 +247,7 @@ export function startShell(): Promise<void> {
         document.documentElement.lang = firstLanguage();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
+        document.querySelector("#deck-options")!.textContent = deckConfigTitle();
     });
     // A translation failure must not prevent the existing study screen from
     // opening the collection. Upstream screens wait for both services.

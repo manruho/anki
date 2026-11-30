@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "1.10.1",
+    "@floating-ui/dom": "1.6.11",
     "@fluent/bundle": "0.18.0",
     "@mdi/svg": "7.4.47",
     "@poppanator/sveltekit-svg": "5.0.0",

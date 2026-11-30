@@ -22,7 +22,7 @@ if [[ ! -d "$upstream/.git" ]]; then
 fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
 # Reuse the patched checkout and compiled dependencies on subsequent builds.
-for browser_patch in anki-emscripten anki-svelte-browser; do
+for browser_patch in anki-emscripten anki-svelte-browser anki-deck-options-browser; do
   if ! git -C "$upstream" apply --reverse --check "$root/patches/$browser_patch.patch" 2>/dev/null; then
     git -C "$upstream" apply "$root/patches/$browser_patch.patch"
   fi
@@ -45,7 +45,6 @@ fi
 
 (
   cd "$upstream"
-  export STRINGS_TS="$generated/ftl.ts"
   export PROTOC_BINARY="$(command -v protoc)"
   export CC_wasm32_unknown_emscripten=emcc AR_wasm32_unknown_emscripten=emar
   export LIBSQLITE3_FLAGS="-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
@@ -65,7 +64,7 @@ fi
     '-C' 'link-arg=-sEXPORTED_RUNTIME_METHODS=["FS","IDBFS","HEAPU8"]'
 )
 product="$upstream/target/$target/release"
-cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
+cp "$upstream/out/ts/lib/generated/"{backend.ts,ftl.ts,rpc.json} "$generated/"
 cp "$upstream/ts/lib/generated/ftl-helpers.ts" "$generated/"
 cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \

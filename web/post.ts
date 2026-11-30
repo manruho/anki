@@ -44,7 +44,11 @@ export interface PostProtoOptions {
     persist?: boolean;
 }
 
-const readOnlyMethods = new Set(["cardStats", "getGraphPreferences", "graphs", "i18nResources", "searchCards"]);
+const readOnlyMethods = new Set([
+    "cardStats", "computeFsrsParams", "computeOptimalRetention", "evaluateParamsLegacy",
+    "getDeckConfigsForUpdate", "getGraphPreferences", "getIgnoredBeforeCount", "getRetentionWorkload",
+    "graphs", "i18nResources", "searchCards", "simulateFsrsReview", "simulateFsrsWorkload",
+]);
 
 export async function postProto<T>(
     method: string,

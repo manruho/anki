@@ -7,7 +7,7 @@ import type { SchedulingStates } from "@generated/anki/scheduler_pb";
 import { importPackage, readMedia, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
-import { collectionDidChange, routeHref, startShell } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, type CollectionChange } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -20,6 +20,7 @@ const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
+const deckOptions = byId<HTMLAnchorElement>("deck-options");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
@@ -43,6 +44,7 @@ function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = value || !ready || !!pendingRating;
+    deckOptions.inert = value || !!pendingRating;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -170,6 +172,8 @@ async function refreshDecks(): Promise<void> {
         decks.append(button);
     }
     byId("deck-title").textContent = current.name;
+    deckOptions.href = routeHref({ page: "deck-options", id: current.id });
+    deckOptions.hidden = current.kind.case !== "normal";
 }
 
 async function nextCard(): Promise<void> {
@@ -276,6 +280,9 @@ packageInput.onchange = () => {
 };
 
 const opened = startShell();
+collectionChanges.addEventListener("change", (event) => {
+    if ((event as CustomEvent<CollectionChange>).detail === "deck-options") void run(nextCard);
+});
 void run(async () => {
     try {
         await opened;
