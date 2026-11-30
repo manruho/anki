@@ -70,6 +70,10 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
             const doc = replacement.contentDocument;
             if (frame !== replacement || !active || doc?.URL !== "about:srcdoc") return;
             doc.addEventListener("keydown", onKeydown);
+            if (doc.querySelector("svg#image-occlusion-svg")) {
+                editIo.href = routeHref({ page: "image-occlusion", noteId: active.card.noteId });
+                editIo.hidden = false;
+            }
             replayButton.hidden = !players().length;
         });
         frame.replaceWith(replacement);
@@ -144,10 +148,6 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         reveal.hidden = false;
         editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
         editNote.hidden = false;
-        if (question.includes('id="image-occlusion-svg"')) {
-            editIo.href = routeHref({ page: "image-occlusion", noteId: card.noteId });
-            editIo.hidden = false;
-        }
         cardInfo.href = routeHref({ page: "card-info", id: card.id });
         cardInfo.hidden = false;
         typedLabel.hidden = !requiresTyping;
