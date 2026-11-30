@@ -136,13 +136,19 @@ test("opens media check after an IndexedDB quota failure and retries the pending
         const response = await route.fetch();
         await route.fulfill({ response, body: `
             const put = IDBObjectStore.prototype.put;
+            const remove = IDBObjectStore.prototype.delete;
             let storageFull = false;
             self.addEventListener("message", ({ data }) => {
                 if (data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
                     storageFull = true;
                 }
-                if (data.method === "emptyTrash") storageFull = false;
             });
+            IDBObjectStore.prototype.delete = function (key) {
+                if (String(key).endsWith('/trash-me.svg')) {
+                    this.transaction.addEventListener("complete", () => { storageFull = false; });
+                }
+                return remove.call(this, key);
+            };
             IDBObjectStore.prototype.put = function (value, key) {
                 if (storageFull && String(key).endsWith('/collection.anki2')) {
                     throw new DOMException('Test quota failure', 'QuotaExceededError');

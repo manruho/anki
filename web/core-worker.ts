@@ -1,10 +1,13 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
 import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
+import { TrashMediaFilesRequest } from "../.build/generated/anki/media_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
 type SyncCallback = (error?: unknown) => void;
+type IDBEntries = Record<string, { timestamp: Date }>;
+type RemoteSet = { type: "remote"; db: IDBDatabase; entries: IDBEntries };
 
 interface CoreModule {
     HEAPU8: Uint8Array;
@@ -19,6 +22,8 @@ interface CoreModule {
         utime(path: string, atime: number, mtime: number): void;
     };
     IDBFS: {
+        getRemoteSet(mount: { mountpoint: string }, callback: (error: unknown, set: RemoteSet) => void): void;
+        reconcile(local: { type: "local"; entries: IDBEntries }, remote: RemoteSet, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
         removeRemoteEntry(store: IDBObjectStore, path: string, callback: SyncCallback): void;
     };
@@ -40,12 +45,14 @@ type Request = { id: number } & (
 const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
 const collectionPath = root + "/collection.anki2";
 const mediaFolderPath = root + "/collection.media";
+const trashFolderPath = root + "/media.trash";
 const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
 let recoveringEditorSave = false;
 const mediaRecoveryMethods = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
+const stagedTrashSources = new Set<string>();
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -109,9 +116,24 @@ async function save(module: CoreModule): Promise<void> {
         await sync(module, false);
         unsaved = false;
         recoveringEditorSave = false;
+        stagedTrashSources.clear();
     } catch {
         throw new Error("Could not save the collection to this browser. Free up browser storage and retry, or reload to restore the last saved collection.");
     }
+}
+
+function persistTrashDeletion(module: CoreModule): Promise<void> {
+    return new Promise((resolve, reject) => {
+        module.IDBFS.getRemoteSet({ mountpoint: root }, (error, remote) => {
+            if (error) return reject(error);
+            const entries = Object.fromEntries(Object.entries(remote.entries).filter(([path]) =>
+                (path.startsWith(trashFolderPath + "/") || stagedTrashSources.has(path))
+                && !module.FS.analyzePath(path).exists,
+            ));
+            module.IDBFS.reconcile({ type: "local", entries: {} }, { ...remote, entries },
+                (error) => error ? reject(error) : resolve());
+        });
+    });
 }
 
 async function open(languages: string[]): Promise<void> {
@@ -174,7 +196,20 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     switch (request.action) {
         case "rpc": {
             const result = call(module, request.method, request.bytes);
-            if (request.persist && (!mediaRecovery || request.method === "emptyTrash")) await save(module);
+            if (mediaRecovery) {
+                if (request.method === "trashMediaFiles") {
+                    for (const name of TrashMediaFilesRequest.fromBinary(request.bytes).fnames) {
+                        stagedTrashSources.add(`${mediaFolderPath}/${name}`);
+                    }
+                } else if (request.method === "restoreTrash") {
+                    stagedTrashSources.clear();
+                } else if (request.method === "emptyTrash") {
+                    await persistTrashDeletion(module);
+                    stagedTrashSources.clear();
+                }
+            } else if (request.persist) {
+                await save(module);
+            }
             return result;
         }
         case "import": {
