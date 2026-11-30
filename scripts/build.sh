@@ -23,7 +23,7 @@ fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
 # Refresh the tracked sources without discarding the cached bridge and build artifacts.
 git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
-for browser_patch in anki-emscripten anki-svelte-browser anki-media-trash; do
+for browser_patch in anki-emscripten anki-svelte-browser anki-image-occlusion-browser anki-media-trash; do
   git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
 bridge="$upstream/web-anki-core"
