@@ -1,27 +1,29 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import {
         actionsCancel, actionsClose, actionsDelete, actionsEmptyCards, actionsForgetCard, actionsReposition,
         actionsSearch, actionsSetDueDate, actionsSetFlag, actionsSuspendCard, browsingAddTags2, browsingAllFields,
-        browsingChangeDeck, browsingDeleteNotes, browsingFind, browsingFindAndReplace, browsingFindDuplicates,
+        browsingChangeDeck, browsingDeleteNotes, browsingEnterTagsToAdd, browsingEnterTagsToDelete,
+        browsingFind, browsingFindAndReplace, browsingFindDuplicates,
         browsingFlag, browsingIgnoreCase, browsingMoveCardsToDeck, browsingOptionalFilter, browsingRandomizeOrder, browsingRemoveTags,
-        browsingReplaceWith, browsingShiftPositionOfExistingCards, browsingStartPosition, browsingStep,
-        browsingTreatInputAsRegularExpression, databaseCheckRebuilt, databaseCheckTitle, editingTags,
+        browsingNoteCount, browsingReplaceWith, browsingShiftPositionOfExistingCards, browsingStartPosition, browsingStep,
+        browsingTreatInputAsRegularExpression, browsingWindowTitle, browsingWindowTitleNotes, cardTemplatesChangesSaved,
+        databaseCheckRebuilt, databaseCheckTitle,
         emptyCardsDeletedCount, emptyCardsDeleteEmptyCards, emptyCardsNotFound, emptyCardsPreserveNotesCheckbox,
-        fieldsFieldName, mediaCheckCheckMediaAction, qtMiscProcessing, schedulingResetCounts, schedulingRestorePosition,
-        schedulingSetDueDatePromptHint,
+        fieldsFieldName, helpOk, mediaCheckCheckMediaAction, qtMiscProcessing, schedulingResetCounts, schedulingRestorePosition,
+        schedulingSetDueDatePrompt, schedulingSetDueDatePromptHint,
     } from "@generated/ftl";
     import { checkDatabase, checkMedia, getEmptyCards, removeCards } from "@generated/backend";
     import type { EmptyCardsReport_NoteWithEmptyCards } from "@generated/anki/card_rendering_pb";
     import { RpcSaveError, saveCollection } from "@generated/post";
-    import { applyAction, findDuplicates, flags, localErrors } from "./backend";
+    import { applyAction, findDuplicates, flags, localErrors, selectedCards } from "./backend";
     import type { Action } from "./backend";
 
     type Tool = "duplicates" | "empty" | "database" | "media";
     type Operation = Action | Tool;
     type Deck = { id: bigint; name: string };
-    let { operation, ids, notesMode, decks, search, close, changed, showGroup }: {
-        operation: Operation; ids: bigint[]; notesMode: boolean; decks: Deck[]; search: string;
+    let { operation, ids, total, notesMode, decks, search, close, changed, showGroup }: {
+        operation: Operation; ids: bigint[]; total: number; notesMode: boolean; decks: Deck[]; search: string;
         close: () => void; changed: (message: string) => void; showGroup: (ids: bigint[]) => void;
     } = $props();
 
@@ -41,6 +43,8 @@
     let emptyNotes = $state<EmptyCardsReport_NoteWithEmptyCards[]>();
     let duplicates = $state<[string, bigint[]][]>();
     let keepNotes = $state(true);
+    let dueNoteCards = $state<bigint[]>();
+    const dueCards = $derived(notesMode ? dueNoteCards : ids);
     const isTool = $derived(["duplicates", "empty", "database", "media"].includes(operation));
     const deleteIds = $derived(emptyNotes?.flatMap(({ cardIds, willDeleteNote }) =>
         keepNotes && willDeleteNote ? cardIds.slice(1) : cardIds) ?? []);
@@ -48,7 +52,14 @@
     onMount(() => {
         dialog.showModal();
         if (operation === "empty") void submit(new FormData());
+        if (operation === "due" && notesMode) void loadDueNoteCards();
     });
+
+    async function loadDueNoteCards() {
+        await run(async () => { dueNoteCards = await selectedCards(ids, true); });
+        await tick();
+        dialog?.querySelector<HTMLInputElement>('input[name="days"]')?.focus();
+    }
 
     async function run(task: () => Promise<void>) {
         if (busy) return;
@@ -83,7 +94,7 @@
                     duplicates = await findDuplicates(String(form.get("field")).trim(), String(form.get("scope")));
                     break;
                 default:
-                    await applyAction(operation, ids, notesMode, form);
+                    await applyAction(operation, operation === "due" ? dueCards ?? [] : ids, operation !== "due" && notesMode, form);
                     changed(`${titles[operation]()} completed.`);
                     close();
             }
@@ -94,7 +105,7 @@
         return run(async () => {
             await saveCollection();
             pendingSave = false;
-            changed("Changes saved.");
+            changed(cardTemplatesChangesSaved());
             close();
         });
     }
@@ -110,7 +121,7 @@
 
 <dialog bind:this={dialog} aria-labelledby="browser-dialog-title" oncancel={(event) => { event.preventDefault(); if (!busy && !pendingSave) close(); }}>
     <h2 id="browser-dialog-title">{titles[operation]()}</h2>
-    {#if !isTool}<p>Apply to {ids.length} selected {notesMode ? "notes" : "cards"}.</p>{/if}
+    {#if !isTool}<p>{(notesMode ? browsingWindowTitleNotes : browsingWindowTitle)({ selected: ids.length, total })}</p>{/if}
     {#if (operation === "database" || operation === "media") && !report}
         <p>This check may repair the collection. Anki clears undo history when you run it.</p>
     {/if}
@@ -137,7 +148,7 @@
             {:else if operation === "flag"}
                 <label>{browsingFlag()}<select name="flag">{#each flags as flag, index}<option value={index}>{flag()}</option>{/each}</select></label>
             {:else if operation === "add-tags" || operation === "remove-tags"}
-                <label>{editingTags()} <input name="tags" placeholder="tag-one tag-two" required></label>
+                <label>{operation === "add-tags" ? browsingEnterTagsToAdd() : browsingEnterTagsToDelete()} <input name="tags" placeholder="tag-one tag-two" required></label>
                 <small>Separate tags with spaces.</small>
             {:else if operation === "replace"}
                 <label>{plainLabel(browsingFind())} <input name="find" required></label>
@@ -146,7 +157,9 @@
                 <label class="check"><input type="checkbox" name="regex"> {browsingTreatInputAsRegularExpression()}</label>
                 <label class="check"><input type="checkbox" name="ignoreCase" checked> {browsingIgnoreCase()}</label>
             {:else if operation === "due"}
-                <label>Days from today <input name="days" required placeholder="0, 1!, 3-7" aria-describedby="browser-due-hint"></label>
+                {#if dueCards}
+                    <label>{schedulingSetDueDatePrompt({ cards: dueCards.length })} <input name="days" required placeholder="0, 1!, 3-7" aria-describedby="browser-due-hint"></label>
+                {/if}
                 <small id="browser-due-hint">{schedulingSetDueDatePromptHint()}</small>
             {:else if operation === "reposition"}
                 <label>{browsingStartPosition()} <input type="number" name="start" min="0" max="4294967295" value="0" required></label>
@@ -168,7 +181,7 @@
             {#if duplicates.length}
                 <ul class="report">
                     {#each duplicates as [text, group]}
-                        <li><button type="button" onclick={() => showGroup(group)}>{text} · {group.length} notes</button></li>
+                        <li><button type="button" onclick={() => showGroup(group)}>{text} · {browsingNoteCount({ count: group.length })}</button></li>
                     {/each}
                 </ul>
             {:else}
@@ -182,9 +195,11 @@
             {:else if operation === "duplicates"}
                 <button class="accent" type="submit" disabled={busy}>{actionsSearch()}</button>
             {:else if (operation === "database" || operation === "media") && !report}
-                <button class="accent" type="submit" disabled={busy}>Run check</button>
+                <button class="accent" type="submit" disabled={busy}>{titles[operation]()}</button>
             {:else if !isTool}
-                <button class="accent" type="submit" disabled={busy}>{operation === "delete" ? actionsDelete() : "Apply"}</button>
+                <button class="accent" type="submit" disabled={busy || (operation === "due" && !dueCards)}>
+                    {operation === "delete" ? actionsDelete() : helpOk()}
+                </button>
             {:else if deleteIds.length}
                 <button class="accent" type="button" onclick={deleteEmpty} disabled={busy}>{emptyCardsDeleteEmptyCards()}</button>
             {/if}
