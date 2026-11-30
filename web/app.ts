@@ -266,11 +266,17 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await importPackage(file, importScheduling.checked);
+        const withScheduling = importScheduling.checked;
+        const log = await importPackage(file, withScheduling);
         collectionDidChange("import");
         await refreshDecks();
         await nextCard();
         notice.textContent = `Imported ${file.name}`;
+        const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
+        if (withScheduling && existing) {
+            const notes = existing === 1 ? "note already existed" : "notes already existed";
+            notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
+        }
     });
 };
 

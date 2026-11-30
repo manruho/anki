@@ -120,3 +120,27 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     )).toMatch(/Studied 1 card\b.* today.*Learn: 1, Review: 0/);
     expect(errors).toEqual([]);
 });
+
+test("explains why re-importing an existing deck does not add its review history", async ({ page }) => {
+    await page.goto("./");
+    const upload = page.locator('input[type="file"]');
+    const contents = {
+        name: "statistics.apkg",
+        mimeType: "application/octet-stream",
+        buffer: execFileSync("python3", [fixture]),
+    };
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await upload.setInputFiles(contents);
+    await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
+
+    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
+    await upload.setInputFiles(contents);
+    await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
+    const importNotice = await page.locator("#notice").textContent();
+    await page.getByRole("button", { name: "Statistics Alpha" }).click();
+    await page.getByRole("link", { name: "Statistics" }).click();
+    const newCards = graph(page, "Card Counts").getByRole("row", { name: /New/ });
+    await expect(newCards.getByRole("cell").nth(1)).toHaveText("3");
+    await expect(graph(page, "Calendar").locator(".days rect.graph-element-clickable")).toHaveCount(0);
+    expect(importNotice).toContain("6 notes already existed. Existing cards kept their scheduling and review history.");
+});

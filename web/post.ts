@@ -1,4 +1,5 @@
 import type { Message } from "@bufbuild/protobuf";
+import { ImportResponse } from "./anki/import_export_pb";
 
 type WorkerAction =
     | { action: "init"; languages: readonly string[] }
@@ -73,9 +74,10 @@ export async function saveCollection(): Promise<void> {
     await send({ action: "save" });
 }
 
-export async function importPackage(file: File, withScheduling = false): Promise<void> {
+export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
     const buffer = await file.arrayBuffer();
-    await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+    const output = await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+    return ImportResponse.fromBinary(output!).log;
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {
