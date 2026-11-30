@@ -24,6 +24,7 @@ const decks = byId("decks");
 const study = byId("study-section");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
+const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const reveal = byId<HTMLButtonElement>("reveal");
 const replay = byId<HTMLButtonElement>("replay");
 const mediaCheck = byId<HTMLButtonElement>("check-media");
@@ -75,6 +76,7 @@ function setBusy(value: boolean): void {
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = value || !ready || !!pendingRating;
     mediaCheck.disabled = importButton.disabled;
+    importScheduling.disabled = importButton.disabled;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button, #media-dialog .pwa-dialog-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -280,15 +282,22 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await withCollection(async () => {
-            await importPackage(file);
+        const withScheduling = importScheduling.checked;
+        const log = await withCollection(async () => {
+            const result = await importPackage(file, withScheduling);
             collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
+            return result;
         });
         await refreshDecks();
         await nextCard();
         if (!study.hidden) study.focus({ preventScroll: true });
         notice.textContent = `Imported ${file.name}`;
+        const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
+        if (withScheduling && existing) {
+            const notes = existing === 1 ? "note already existed" : "notes already existed";
+            notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
+        }
     });
 };
 

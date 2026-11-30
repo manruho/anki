@@ -1,10 +1,11 @@
 import type { Message } from "@bufbuild/protobuf";
+import { ImportResponse } from "./anki/import_export_pb";
 
 type WorkerAction =
     | { action: "init"; languages: readonly string[] }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
-    | { action: "import"; bytes: Uint8Array }
+    | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string };
 
 type WorkerResult = Uint8Array | null | undefined;
@@ -75,9 +76,10 @@ export async function saveCollection(): Promise<void> {
     await send({ action: "save" });
 }
 
-export async function importPackage(file: File): Promise<void> {
+export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
     const buffer = await file.arrayBuffer();
-    await send({ action: "import", bytes: new Uint8Array(buffer) }, [buffer]);
+    const output = await send({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+    return ImportResponse.fromBinary(output!).log;
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {
