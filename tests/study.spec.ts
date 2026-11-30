@@ -58,14 +58,22 @@ test("neutralizes navigation without breaking local SVG references", async ({ pa
     await expect.poll(() => card.locator("#local-shape").evaluate((use) => (use as SVGUseElement).getBBox().width)).toBe(20);
 });
 
-test("does not persist a partial import when a media write fails", async ({ page, context }) => {
+test("keeps imports atomic and retries review saves without re-answering after quota errors", async ({ page, context }) => {
     await context.route("**/core-worker.js", async (route) => {
         const response = await route.fetch();
         await route.fulfill({
             response,
             body: `const put = IDBObjectStore.prototype.put;
+                let failReviewSave = false;
+                self.addEventListener("message", ({ data }) => {
+                    if (data.method === "answerCard") failReviewSave = true;
+                });
                 IDBObjectStore.prototype.put = function (value, key) {
                     if (String(key).endsWith('/50%.png')) throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    if (failReviewSave && String(key).endsWith('/collection.anki2')) {
+                        failReviewSave = false;
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
                     return put.call(this, value, key);
                 };
                 ${await response.text()}`,
@@ -79,6 +87,19 @@ test("does not persist a partial import when a media write fails", async ({ page
     await page.reload();
     await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("button", { name: "Card content test" })).toHaveCount(0);
+
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    const easy = page.getByRole("button", { name: /^Easy/ });
+    await easy.click();
+    await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
+    await expect(page.getByRole("button", { name: /^Good/ })).toBeDisabled();
+    await easy.click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("loads both literal and percent-encoded references to the same media file", async ({ page }) => {

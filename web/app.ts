@@ -4,7 +4,7 @@ import {
 } from "../.build/generated/backend";
 import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
-import { importPackage, openCollection, readMedia } from "../.build/generated/post";
+import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -33,13 +33,14 @@ const mimeTypes: Record<string, string> = {
 let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
 let ready = false;
 let busy = false;
+let pendingRating: HTMLButtonElement | undefined;
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
-    importButton.disabled = value || !ready;
+    importButton.disabled = value || !ready || !!pendingRating;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
-        button.disabled = value;
+        button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
 }
 
@@ -208,14 +209,20 @@ reveal.onclick = () => void run(async () => {
         interval.textContent = vals[rating] ?? "";
         button.append(interval);
         button.onclick = () => void run(async () => {
-            await answerCard({
-                cardId: active.id,
-                currentState: active.states.current,
-                newState: states[rating],
-                rating,
-                answeredAtMillis: BigInt(Date.now()),
-                millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - active.startedAt)),
-            });
+            if (!pendingRating) {
+                await answerCard({
+                    cardId: active.id,
+                    currentState: active.states.current,
+                    newState: states[rating],
+                    rating,
+                    answeredAtMillis: BigInt(Date.now()),
+                    millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - active.startedAt)),
+                }, { persist: false });
+                pendingRating = button;
+                button.textContent = `${label} · Retry saving`;
+            }
+            await saveCollection();
+            pendingRating = undefined;
             await nextCard();
             notice.textContent = `Answer saved · ${label}`;
         });

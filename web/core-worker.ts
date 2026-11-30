@@ -31,6 +31,7 @@ interface CoreModule {
 
 type Request = { id: number } & (
     | { action: "init"; languages: string[] }
+    | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
@@ -156,6 +157,10 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     }
     const module = core;
     if (!module) throw new Error("The collection is not open.");
+    if (request.action === "save") {
+        await save(module);
+        return;
+    }
     if (unsaved) await save(module);
     switch (request.action) {
         case "rpc": {
