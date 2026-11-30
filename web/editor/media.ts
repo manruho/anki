@@ -1,95 +1,53 @@
 import { addMediaFile, previewMediaFiles } from "../../.build/generated/backend";
+import { createMediaBlobResolver, mediaExtension, mediaType } from "../media";
 import { checkStorageSpace } from "../storage-quota";
-import { button, readOnly } from "./ui";
+import { button, collectionWrite, element, readOnly } from "./ui";
 
-function mediaMarkup(name: string, type: string): string {
-    if (!type.startsWith("image/")) return `[sound:${name}]`;
-    const image = document.createElement("img");
-    image.setAttribute("src", name);
-    return image.outerHTML;
+function isFieldMedia(type: string | undefined): boolean {
+    return /^(image|audio|video)\//.test(type ?? "");
 }
 
-function audioExtension(type: string): string {
-    if (type.startsWith("audio/mp4")) return "m4a";
-    if (type.startsWith("audio/ogg")) return "ogg";
-    if (type.startsWith("audio/wav")) return "wav";
-    return "weba";
+function normalizeAttachment(file: File): File {
+    const declared = file.type.split(";")[0];
+    const known = mediaType(file.name);
+    const extension = mediaExtension(declared);
+    const name = isFieldMedia(known) ? file.name
+        : isFieldMedia(declared) && extension ? `${file.name || "attachment"}.${extension}` : undefined;
+    if (!name) throw new Error("Choose a supported image, audio, or video file.");
+    return new File([file], name, { type: mediaType(name) ?? declared });
+}
+
+function mediaMarkup(name: string, type: string, alt?: string): string {
+    if (!type.startsWith("image/")) {
+        const text = element("span");
+        text.textContent = name;
+        return `[sound:${text.innerHTML}]`;
+    }
+    const image = element("img");
+    image.setAttribute("src", name);
+    if (alt !== undefined) image.alt = alt;
+    return image.outerHTML;
 }
 
 export function createMediaDraft(message: HTMLElement) {
     const assets = new Map<string, File>();
-    let recording: MediaRecorder | undefined;
-    let starting = false;
-    let generation = 0;
-    let stopTracks: (() => void) | undefined;
 
-    function attach(input: HTMLTextAreaElement, file: File) {
-        const token = `[media draft ${crypto.randomUUID()}]`;
-        assets.set(token, file);
-        input.setRangeText(token, input.selectionStart, input.selectionEnd, "end");
-        message.textContent = `Attached ${file.name}. Save to add it to the collection.`;
+    function attach(input: HTMLTextAreaElement, files: File[], offset?: number) {
+        const tokens = files.map(normalizeAttachment).map((file) => {
+            const token = `[media draft ${crypto.randomUUID()}]`;
+            assets.set(token, file);
+            return token;
+        });
+        input.setRangeText(tokens.join(""), offset ?? input.selectionStart, offset ?? input.selectionEnd, "end");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        message.textContent = `Attached ${files.map((file) => file.name).join(", ")}. Save to add it to the collection.`;
     }
 
-    function mount(input: HTMLTextAreaElement) {
-        input.onpaste = (event) => {
-            const files = Array.from(event.clipboardData?.files ?? [])
-                .filter((file) => /^(image|audio|video)\//.test(file.type));
-            if (!files.length || input.readOnly) return;
-            event.preventDefault();
-            for (const file of files) attach(input, file);
-        };
-        const record = button("Record audio", () => void toggleRecording());
-        async function toggleRecording() {
-            if (input.readOnly || starting) return;
-            if (recording) {
-                if (record.textContent === "Stop recording" && recording.state === "recording") recording.stop();
-                return;
-            }
-            const current = generation;
-            starting = true;
-            let stream: MediaStream | undefined;
-            try {
-                if (!navigator.mediaDevices?.getUserMedia || !("MediaRecorder" in window)) {
-                    throw new Error("Microphone recording is not available in this browser.");
-                }
-                stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const tracks = stream.getTracks();
-                if (generation !== current || !input.isConnected || input.readOnly) {
-                    tracks.forEach((track) => track.stop());
-                    return;
-                }
-                stopTracks = () => tracks.forEach((track) => track.stop());
-                const recorder = new MediaRecorder(stream);
-                const chunks: Blob[] = [];
-                let failed = false;
-                recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
-                recorder.onerror = () => {
-                    failed = true;
-                    message.textContent = "Microphone recording failed.";
-                };
-                recorder.onstop = () => {
-                    tracks.forEach((track) => track.stop());
-                    if (recording === recorder) {
-                        recording = undefined;
-                        stopTracks = undefined;
-                    }
-                    record.textContent = "Record audio";
-                    if (failed || !chunks.length || generation !== current || !input.isConnected || input.readOnly) return;
-                    const type = recorder.mimeType || chunks[0].type;
-                    attach(input, new File(chunks, `recording-${Date.now()}.${audioExtension(type)}`, { type }));
-                };
-                recorder.start();
-                recording = recorder;
-                record.textContent = "Stop recording";
-                message.textContent = "Recording from the microphone…";
-            } catch (cause) {
-                stream?.getTracks().forEach((track) => track.stop());
-                if (generation === current) message.textContent = cause instanceof Error ? cause.message : String(cause);
-            } finally {
-                if (generation === current) starting = false;
-            }
+    function previewField(value: string) {
+        for (const [token, file] of assets) {
+            if (file.type.startsWith("image/")) value = value.replaceAll(token, () => mediaMarkup(token, file.type, file.name));
         }
-        return record;
+        return value;
     }
 
     async function prepare(fields: string[]) {
@@ -99,7 +57,7 @@ export function createMediaDraft(message: HTMLElement) {
             data: new Uint8Array(await file.arrayBuffer()),
         })));
         const withNames = (names: string[]) => used.reduce((result, [token, file], index) =>
-            result.map((value) => value.replaceAll(token, mediaMarkup(names[index], file.type))), fields);
+            result.map((value) => value.replaceAll(token, () => mediaMarkup(names[index], file.type))), fields);
         return {
             async preview() {
                 return files.length ? withNames((await previewMediaFiles({ files }, readOnly)).vals) : fields;
@@ -107,19 +65,124 @@ export function createMediaDraft(message: HTMLElement) {
             async materialize() {
                 await checkStorageSpace(files.reduce((bytes, file) => bytes + file.data.length, 0));
                 const names = [];
-                for (const file of files) names.push((await addMediaFile(file, readOnly)).val);
+                for (const file of files) names.push((await addMediaFile(file, { alertOnError: false })).val);
                 return withNames(names);
             },
         };
     }
 
-    function stop() {
-        generation++;
-        starting = false;
-        if (recording?.state === "recording") recording.stop();
-        recording = undefined;
-        stopTracks?.();
-        stopTracks = undefined;
+    return { attach, prepare, previewField, get: (token: string) => assets.get(token), clear: () => assets.clear() };
+}
+
+function dropCaret(input: HTMLTextAreaElement, x: number, y: number): number {
+    const rect = input.getBoundingClientRect();
+    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return input.selectionEnd;
+
+    const mirror = element("div");
+    const style = getComputedStyle(input);
+    for (const property of [
+        "border-style", "border-width", "padding", "font", "font-kerning", "font-feature-settings",
+        "font-variation-settings", "letter-spacing", "line-height", "text-align", "text-indent",
+        "text-transform", "tab-size", "white-space", "overflow-wrap", "word-break", "direction",
+    ]) {
+        mirror.style.setProperty(property, style.getPropertyValue(property));
     }
-    return { mount, prepare, stop, clear: () => assets.clear(), isRecording: () => starting || !!recording };
+    Object.assign(mirror.style, {
+        position: "fixed", top: `${rect.top}px`, left: `${rect.left}px`,
+        width: `${input.clientWidth + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth)}px`,
+        height: `${rect.height}px`, boxSizing: "border-box", overflow: "hidden", opacity: "0", zIndex: "2147483647",
+    });
+    const text = document.createTextNode(input.value + "\u200b");
+    mirror.append(text);
+    document.body.append(mirror);
+    mirror.scrollTop = input.scrollTop;
+    mirror.scrollLeft = input.scrollLeft;
+    try {
+        const caret = document.caretPositionFromPoint?.(x, y);
+        if (caret?.offsetNode === text) return Math.min(caret.offset, input.value.length);
+        const range = document.caretRangeFromPoint?.(x, y);
+        if (range?.startContainer === text) return Math.min(range.startOffset, input.value.length);
+        return input.selectionEnd;
+    } finally {
+        mirror.remove();
+    }
+}
+
+export function bindAttachments(
+    input: HTMLTextAreaElement, toolbar: HTMLElement, fieldName: string, canEdit: () => boolean,
+    attach: (files: File[], offset?: number) => void,
+): void {
+    const picker = element("input");
+    picker.type = "file";
+    picker.accept = "image/*,audio/*,video/*,.weba,.opus,.oga";
+    picker.multiple = true;
+    picker.hidden = true;
+    picker.onchange = () => {
+        if (canEdit()) attach(Array.from(picker.files ?? []));
+        picker.value = "";
+    };
+    const pick = collectionWrite(button("Attach media", () => { if (canEdit()) picker.click(); }));
+    pick.setAttribute("aria-label", `Attach media to ${fieldName}`);
+    toolbar.append(pick);
+
+    input.addEventListener("dragover", (event) => {
+        if (!event.dataTransfer?.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = canEdit() ? "copy" : "none";
+    });
+    input.addEventListener("drop", (event) => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (!files.length) return;
+        event.preventDefault();
+        if (canEdit()) attach(files, dropCaret(input, event.clientX, event.clientY));
+    });
+    input.addEventListener("paste", (event) => {
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (!files.length) return;
+        event.preventDefault();
+        if (canEdit()) attach(files);
+    });
+}
+
+export function fieldImages(input: HTMLTextAreaElement, signal: AbortSignal, draft: ReturnType<typeof createMediaDraft>): HTMLElement {
+    const preview = element("div");
+    preview.className = "editing-field-images";
+    let revision = 0;
+    let urls: string[] = [];
+    let previous: string | undefined;
+    function clear() {
+        for (const url of urls) URL.revokeObjectURL(url);
+        urls = [];
+        preview.replaceChildren();
+    }
+    signal.addEventListener("abort", clear, { once: true });
+
+    async function update() {
+        if (signal.aborted) return;
+        const template = element("template");
+        template.innerHTML = draft.previewField(input.value);
+        const images = Array.from(template.content.querySelectorAll("img[src]"), (image) => ({
+            name: image.getAttribute("src")!,
+            alt: image.alt,
+        }));
+        const key = JSON.stringify(images);
+        if (key === previous) return;
+        previous = key;
+        const current = ++revision;
+        const resolve = createMediaBlobResolver();
+        const blobs = await Promise.all(images.map(({ name }) => draft.get(name) ?? resolve(name).catch(() => undefined)));
+        if (signal.aborted || current !== revision) return;
+        clear();
+        blobs.forEach((blob, index) => {
+            if (!blob?.type.startsWith("image/")) return;
+            const image = element("img");
+            image.alt = images[index].alt || images[index].name;
+            image.src = URL.createObjectURL(blob);
+            urls.push(image.src);
+            preview.append(image);
+        });
+    }
+    input.addEventListener("input", () => void update());
+    void update();
+    return preview;
 }

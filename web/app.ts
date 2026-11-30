@@ -49,6 +49,7 @@ let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
+let panelLifetime: AbortController | undefined;
 let collectionQueue = Promise.resolve();
 let collectionActions = 0;
 
@@ -385,7 +386,8 @@ collectionChanges.addEventListener("change", (event) => {
 });
 
 function replaceEditorPanel(...children: HTMLElement[]): void {
-    activeEditor?.dispose?.();
+    panelLifetime?.abort();
+    panelLifetime = undefined;
     activeEditor = undefined;
     mountedEditor = undefined;
     editorPanel.replaceChildren(...children);
@@ -413,6 +415,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
         replaceEditorPanel(panel, notice);
+        const lifetime = panelLifetime = new AbortController();
         const changed = () => {
             collectionChanged = true;
             collectionDidChange("edit");
@@ -428,6 +431,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
                 ...deps,
                 noteId: editorRoute.noteId,
                 selection,
+                signal: lifetime.signal,
                 refresh: async (selection) => {
                     if (panel.isConnected) await mountPanel(selection);
                 },
@@ -435,7 +439,6 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
         });
         mountedEditor = mounted.then((session) => {
             if (panel.isConnected) activeEditor = session;
-            else session?.dispose?.();
             return session;
         }, (err) => {
             const error = errors();

@@ -107,7 +107,7 @@ test("pastes and records media into a note, then checks missing and unused media
     await expect(editor.locator(".editing-status")).toHaveText("Recording from the microphone…");
     await page.screenshot({ path: testInfo.outputPath("h2-recording.png") });
     await editor.getByRole("button", { name: "Stop recording" }).click();
-    await expect(editor.locator(".editing-status")).toContainText("Attached recording-");
+    await expect(editor.locator(".editing-status")).toContainText("Attached recording.");
     await page.screenshot({ path: testInfo.outputPath("h2-paste.png") });
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");

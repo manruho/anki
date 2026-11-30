@@ -6,7 +6,8 @@ import {
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
 import { RetryEditorWrite } from "../../.build/generated/post";
-import { createMediaDraft } from "./media";
+import { bindAttachments, createMediaDraft, fieldImages } from "./media";
+import { createFieldRecorder } from "./recording";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
 export interface AddSelection {
@@ -19,6 +20,7 @@ const editorWrite = { editorWrite: true, alertOnError: false };
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     noteId?: bigint;
     selection?: AddSelection;
+    signal: AbortSignal;
     refresh(selection?: AddSelection): Promise<void>;
 }): Promise<EditorSession> {
     const error = errors();
@@ -81,9 +83,17 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     let pending: (() => Promise<void>) | undefined;
     let conversionOpen = false;
     let addFields: string[] = [];
+    let fieldLifetime = new AbortController();
+    const recorder = createFieldRecorder((err) => showError(error, err), () => {
+        message.textContent = "Recording from the microphone…";
+    });
+    deps.signal.addEventListener("abort", () => {
+        recorder.cancel();
+        fieldLifetime.abort();
+    }, { once: true });
     const submitLabel = submit.textContent;
     const watcher = watchCollection(error, controls,
-        () => media.isRecording() || !!pending || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
+        () => !!pending || recorder.active || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
         () => deps.refresh(loadedNote ? undefined : { deck: deckSelect.value, noteType: typeSelect.value }));
     const run = async (action: () => Promise<void>, retry = false) => {
         if (watcher.isStale()) return;
@@ -123,7 +133,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
 
     function renderFields(values = note.fields, tagValues = note.tags) {
-        media.stop();
+        recorder.cancel();
+        fieldLifetime.abort();
+        fieldLifetime = new AbortController();
+        if (deps.signal.aborted) fieldLifetime.abort();
         typeSelect.value = String(note.notetypeId);
         tags.value = tagValues.join(" ");
         editors = type.fields.map((field, index) => {
@@ -148,13 +161,24 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 button("Bold", () => surround("<b>", "</b>")),
                 button("Italic", () => surround("<i>", "</i>")),
                 button("Underline", () => surround("<u>", "</u>")),
-                media.mount(input),
             );
             if (clozeFields.includes(index)) toolbar.append(button("Cloze", () => void run(async () => {
                 const { numbers } = await clozeNumbersInNote(draft(), readOnly);
                 surround(`{{c${Math.max(0, ...numbers) + 1}::`, "}}");
             })));
-            group.append(label(field.name, input), toolbar);
+            const canEdit = () => !controls.disabled && !input.disabled && !input.readOnly && input.isConnected;
+            function attach(files: File[], offset?: number) {
+                if (!files.length || !canEdit()) return;
+                try {
+                    media.attach(input, files, offset);
+                    input.focus();
+                } catch (err) {
+                    showError(error, err);
+                }
+            }
+            bindAttachments(input, toolbar, field.name, canEdit, attach);
+            toolbar.append(recorder.control(field.name, canEdit, (file) => attach([file])));
+            group.append(label(field.name, input), toolbar, fieldImages(input, fieldLifetime.signal, media));
             return group;
         }));
     }
@@ -167,8 +191,9 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
 
     typeSelect.onchange = () => {
-        if (watcher.isStale()) {
+        if (watcher.isStale() || recorder.active) {
             typeSelect.value = String(note.notetypeId);
+            if (recorder.active) showError(error, "Stop recording before changing the note type.");
             return;
         }
         void run(changeType);
@@ -204,6 +229,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             const fieldMap = mapping("Field", info.oldFieldNames, info.newFieldNames, request.newFields);
             const templateMap = request.isCloze ? [] : mapping("Card", info.oldTemplateNames, info.newTemplateNames, request.newTemplates);
             const apply = collectionWrite(button("Apply note type", () => void run(async () => {
+                if (recorder.active) throw new Error("Stop recording before changing the note type.");
                 request.noteIds = [note.id];
                 request.newFields = fieldMap.map((picker) => Number(picker.value));
                 request.newTemplates = templateMap.map((picker) => Number(picker.value));
@@ -228,9 +254,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
 
     form.onsubmit = (event) => {
         event.preventDefault();
+        if (recorder.active) {
+            showError(error, "Stop recording before saving.");
+            return;
+        }
         void run(async () => {
             if (conversionOpen) return;
-            if (media.isRecording()) throw new Error("Stop recording before saving the note.");
             const updated = draft();
             const attachments = await media.prepare(updated.fields);
             updated.fields = await attachments.preview();
@@ -257,7 +286,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     };
     return {
         ...watcher.session,
-        dispose: media.stop,
+        async collectionChanged() {
+            try {
+                await watcher.session.collectionChanged();
+            } finally {
+                recorder.cancel();
+            }
+        },
         async mediaChecked() {
             if (!loadedNote || watcher.isStale()) return;
             const refreshed = await getNote({ nid: note.id }, readOnly);
@@ -265,6 +300,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             for (const [index, input] of editors.entries()) {
                 if (input.value === note.fields[index] && input.value !== refreshed.fields[index]) {
                     input.value = refreshed.fields[index];
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
                 }
             }
             note = refreshed;
