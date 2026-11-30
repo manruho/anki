@@ -6,7 +6,7 @@ test.use({
     permissions: ["microphone"],
     launchOptions: {
         executablePath: process.env.ANKI_CHROME_PATH,
-        args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+        args: ["--in-process-gpu", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
     },
 });
 

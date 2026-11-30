@@ -48,10 +48,10 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
     await page.screenshot({ path: testInfo.outputPath("persisted-review.png") });
 });
 
-test("keeps review cards as reviews when importing a package through the UI", async ({ page }) => {
+test("keeps review cards as reviews by default when importing a package through the UI", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
-    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
+    await expect(page.getByRole("checkbox", { name: "Keep scheduling and review history" })).toBeChecked();
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
@@ -60,6 +60,17 @@ test("keeps review cards as reviews when importing a package through the UI", as
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("#new-count")).toHaveText("0");
     await expect(page.locator("#review-count")).toHaveText(/^[1-9]\d*$/);
+});
+
+test("can import review cards as new by turning off scheduling", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).uncheck();
+    await page.locator('input[type="file"]').setInputFiles(reviewHistory);
+    await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page.locator("#new-count")).toHaveText(/^[1-9]\d*$/);
+    await expect(page.locator("#review-count")).toHaveText("0");
 });
 
 test("does not let a second tab overwrite the same browser collection", async ({ page, context }) => {
