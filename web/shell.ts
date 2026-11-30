@@ -79,6 +79,10 @@ let screen: ReturnType<typeof mount> | undefined;
 let navigation = 0;
 let dialogRequest = 0;
 
+export function upstreamReady(): Promise<void> {
+    return collection;
+}
+
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }

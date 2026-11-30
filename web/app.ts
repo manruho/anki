@@ -11,7 +11,7 @@ import { mount as mountEditor, type AddSelection } from "./editor";
 import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initPwa } from "./pwa";
-import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, upstreamReady, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -314,6 +314,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
         };
         const deps = { changed, withCollection };
         const mounted = opened.then(async () => {
+            if (editorRoute.page === "add-note") await upstreamReady();
             if (!panel.isConnected) return;
             return editorRoute.page === "note-types" ? mountNotetypes(panel, {
                 ...deps,
