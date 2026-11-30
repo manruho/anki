@@ -18,7 +18,7 @@ type WorkerAction =
     | { action: "readTempFile"; path: string; remove?: boolean }
     | { action: "removeTempFile"; path: string }
     | { action: "exportColpkg"; includeMedia: boolean; legacy: boolean }
-    | { action: "importColpkg"; bytes: Uint8Array; backupBefore?: boolean }
+    | { action: "importColpkg"; bytes: Uint8Array; backupBefore?: boolean; replaceMedia?: boolean }
     | { action: "createBackup"; force: boolean }
     | { action: "listBackups" }
     | { action: "readBackup"; name: string }
@@ -217,11 +217,11 @@ export async function exportColpkgFile(includeMedia: boolean, legacy: boolean): 
     return send<Uint8Array>({ action: "exportColpkg", includeMedia, legacy });
 }
 
-export async function importColpkgFile(file: File, backupBefore = true): Promise<void> {
+export async function importColpkgFile(file: File, backupBefore = true, replaceMedia = false): Promise<void> {
     importing++;
     try {
         const buffer = await file.arrayBuffer();
-        await send({ action: "importColpkg", bytes: new Uint8Array(buffer), backupBefore }, [buffer]);
+        await send({ action: "importColpkg", bytes: new Uint8Array(buffer), backupBefore, replaceMedia }, [buffer]);
     } finally {
         importing--;
     }

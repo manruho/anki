@@ -201,7 +201,7 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
                 const filename = `firebase-sync-${new Date(downloaded.metadata.uploadedAtMs).toISOString().replace(/[:.]/g, "-")}.colpkg`;
                 const copy = downloaded.bytes.slice();
                 const file = new File([copy.buffer], filename, { type: "application/octet-stream" });
-                await importColpkgFile(file, true);
+                await importColpkgFile(file, true, true);
                 await host.onCollectionChanged("Restored cloud snapshot", "replace");
                 metadata = downloaded.metadata;
                 errorText = "";

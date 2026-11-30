@@ -66,7 +66,7 @@ type Request = { id: number } & (
     | { action: "readTempFile"; path: string; remove?: boolean }
     | { action: "removeTempFile"; path: string }
     | { action: "exportColpkg"; includeMedia: boolean; legacy: boolean }
-    | { action: "importColpkg"; bytes: Uint8Array; backupBefore?: boolean }
+    | { action: "importColpkg"; bytes: Uint8Array; backupBefore?: boolean; replaceMedia?: boolean }
     | { action: "createBackup"; force: boolean }
     | { action: "listBackups" }
     | { action: "readBackup"; name: string }
@@ -446,7 +446,7 @@ async function createFullSafetyBackup(module: CoreModule): Promise<string> {
     return outPath;
 }
 
-async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
+async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean, replaceMedia = false): Promise<void> {
     const stageDir = makeTempPath("colpkg-stage");
     const stageCol = `${stageDir}/collection.anki2`;
     const stageMedia = `${stageDir}/collection.media`;
@@ -494,16 +494,19 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
             module.FS.writeFile(rollbackMediaDb, module.FS.readFile(mediaDbPath));
         }
 
-        // Stage succeeded: replace live collection and merge any extracted media
-        // (media-less local backups leave existing collection.media intact).
+        // Stage succeeded: replace live collection. Cloud snapshots replace media exactly;
+        // media-less local backups merge so they leave existing collection.media intact.
         swapped = true;
         safeUnlink(module, `${collectionPath}-journal`);
         safeUnlink(module, `${collectionPath}-wal`);
         safeUnlink(module, `${collectionPath}-shm`);
         module.FS.writeFile(collectionPath, module.FS.readFile(stageCol));
-        copyDirectoryContents(module, stageMedia, mediaFolderPath);
+        if (replaceMedia) replaceDirectoryContents(module, stageMedia, mediaFolderPath);
+        else copyDirectoryContents(module, stageMedia, mediaFolderPath);
         if (module.FS.analyzePath(stageMediaDb).exists) {
             module.FS.writeFile(mediaDbPath, module.FS.readFile(stageMediaDb));
+        } else if (replaceMedia) {
+            safeUnlink(module, mediaDbPath);
         }
         openBackendCollection(module);
         closed = false;
@@ -653,7 +656,7 @@ async function dispatch(request: Request): Promise<DispatchResult> {
             const packagePath = makeTempPath("import.colpkg");
             module.FS.writeFile(packagePath, request.bytes);
             try {
-                await importColpkgFromPath(module, packagePath, request.backupBefore !== false);
+                await importColpkgFromPath(module, packagePath, request.backupBefore !== false, request.replaceMedia === true);
             } finally {
                 safeUnlink(module, packagePath);
             }
