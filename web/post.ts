@@ -8,7 +8,7 @@ export interface BackupInfo {
 }
 
 type WorkerAction =
-    | { action: "init"; languages: readonly string[] }
+    | { action: "init"; languages: readonly string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
@@ -34,7 +34,7 @@ export interface CollectionStorageIdentity {
 }
 
 type WorkerResult = unknown;
-type Reply = { id: number; data?: WorkerResult; error?: string; retryEditorWrite?: boolean; mutationApplied?: boolean };
+type Reply = { id: number; data?: WorkerResult; error?: string; retryEditorWrite?: boolean; mutationApplied?: boolean; unsaved: boolean };
 export class RetryEditorWrite extends Error {}
 export class RpcSaveError extends Error {}
 const pending = new Map<number, {
@@ -45,6 +45,16 @@ const pending = new Map<number, {
 let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
+let importing = 0;
+let unsaved = false;
+
+export function hasPendingCollectionWork(): boolean {
+    return importing > 0 || pending.size > 0;
+}
+
+export function hasUnsavedCollectionChanges(): boolean {
+    return unsaved;
+}
 
 function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
 function send<T = WorkerResult>(input: WorkerAction, transfer?: Transferable[]): Promise<T>;
@@ -56,6 +66,7 @@ function send<T = WorkerResult>(input: WorkerAction, transfer: Transferable[] = 
             const request = pending.get(data.id);
             if (!request) return;
             pending.delete(data.id);
+            unsaved = data.unsaved;
             if (data.error !== undefined) {
                 const ErrorType = data.retryEditorWrite ? RetryEditorWrite : data.mutationApplied ? RpcSaveError : Error;
                 request.reject(new ErrorType(data.error));
@@ -124,6 +135,7 @@ const readOnlyMethods = new Set([
     "getNotetype",
     "getNotetypeById",
     "getNotetypeNames",
+    "getPreferences",
     "getRetentionWorkload",
     "getUndoStatus",
     "graphs",
@@ -157,8 +169,8 @@ export async function postProto<T>(
     }
 }
 
-export function openCollection(): Promise<CollectionStorageIdentity> {
-    return send({ action: "init", languages: navigator.languages });
+export function openCollection(languages: readonly string[], profileId: string): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages, profileId });
 }
 
 export async function saveCollection(): Promise<void> {
@@ -166,9 +178,14 @@ export async function saveCollection(): Promise<void> {
 }
 
 export async function importPackage(file: File, withScheduling = false): Promise<ImportResponse["log"]> {
-    const buffer = await file.arrayBuffer();
-    const output = await send<Uint8Array>({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
-    return ImportResponse.fromBinary(output).log;
+    importing++;
+    try {
+        const buffer = await file.arrayBuffer();
+        const output = await send<Uint8Array>({ action: "import", bytes: new Uint8Array(buffer), withScheduling }, [buffer]);
+        return ImportResponse.fromBinary(output).log;
+    } finally {
+        importing--;
+    }
 }
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {
@@ -201,8 +218,13 @@ export async function exportColpkgFile(includeMedia: boolean, legacy: boolean): 
 }
 
 export async function importColpkgFile(file: File, backupBefore = true): Promise<void> {
-    const buffer = await file.arrayBuffer();
-    await send({ action: "importColpkg", bytes: new Uint8Array(buffer), backupBefore }, [buffer]);
+    importing++;
+    try {
+        const buffer = await file.arrayBuffer();
+        await send({ action: "importColpkg", bytes: new Uint8Array(buffer), backupBefore }, [buffer]);
+    } finally {
+        importing--;
+    }
 }
 
 export async function createCollectionBackup(force = true): Promise<{ created: boolean; backups: BackupInfo[] }> {

@@ -1,5 +1,6 @@
 import { getDeckNames } from "../.build/generated/backend";
 import type { CollectionStorageIdentity } from "./post";
+import { collectionSentinelKey } from "./profile-storage";
 import { readOnly } from "./study-ui";
 
 export interface SwStatus {
@@ -49,23 +50,18 @@ function formatBytes(bytes: number): string {
     return `${value >= 10 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
 }
 
-function sentinelKey(): string {
-    const scope = new URL(".", window.location.href).pathname;
-    return `anki:collection-meta:${scope}`;
-}
-
-function readSentinel(): CollectionSentinel | null {
+function readSentinel(key: string): CollectionSentinel | null {
     try {
-        const raw = localStorage.getItem(sentinelKey());
+        const raw = localStorage.getItem(key);
         return raw ? (JSON.parse(raw) as CollectionSentinel) : null;
     } catch {
         return null;
     }
 }
 
-function writeSentinel(id: string | null): void {
+function writeSentinel(key: string, id: string | null): void {
     try {
-        localStorage.setItem(sentinelKey(), JSON.stringify({ id }));
+        localStorage.setItem(key, JSON.stringify({ id }));
     } catch {
         // Ignore storage errors in restricted private browsing modes.
     }
@@ -108,7 +104,9 @@ export function initPwa(options: {
     announce?: (text: string) => void;
     canReload?: () => boolean;
     emptyMediaTrash?: () => Promise<void>;
+    profileId?: string;
 } = {}): PwaController {
+    const collectionKey = collectionSentinelKey(new URL(".", document.baseURI).pathname, options.profileId);
     const announce = options.announce ?? (() => {});
     const canReload = options.canReload ?? (() => true);
 
@@ -349,7 +347,7 @@ export function initPwa(options: {
         void requestPersistence();
     });
     function acknowledgeCollection(): void {
-        if (collectionId) writeSentinel(collectionId);
+        if (collectionId) writeSentinel(collectionKey, collectionId);
         if (evictionBanner) evictionBanner.hidden = true;
         void refreshStorageUi();
     }
@@ -604,12 +602,12 @@ export function initPwa(options: {
     return {
         async collectionOpened({ id, hadCollection, hadMarker }): Promise<void> {
             collectionId = id;
-            const previous = readSentinel();
+            const previous = readSentinel(collectionKey);
             const evicted = previous?.id !== undefined ? previous.id !== id
                 : previous?.hadDecks && (!hadCollection || (!hadMarker
                     && !(await getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly)).entries.length));
             if (evicted) {
-                if (previous?.id === undefined) writeSentinel(null);
+                if (previous?.id === undefined) writeSentinel(collectionKey, null);
                 if (evictionBanner) evictionBanner.hidden = false;
                 announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
                 void refreshStorageUi();

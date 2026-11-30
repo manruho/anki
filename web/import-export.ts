@@ -2,7 +2,6 @@ import {
     exportAnkiPackage,
     exportCardCsv,
     exportNoteCsv,
-    getAllConfig,
     getCsvMetadata,
     getDeckNames,
     getFieldNames,
@@ -10,7 +9,6 @@ import {
     getNotetypeNames,
     importAnkiPackage,
     importCsv,
-    setConfigJson,
 } from "../.build/generated/backend";
 import {
     CsvMetadata,
@@ -38,9 +36,9 @@ import {
     stageTempFile,
     type BackupInfo,
 } from "../.build/generated/post";
+import { readApkgScheduling, saveApkgScheduling } from "./import-scheduling";
 
 const readOnly = { persist: false };
-const apkgSchedulingPreferenceKey = "ankiWebApkgSchedulingV1";
 
 const updateConditionLabels: Array<[ImportAnkiPackageUpdateCondition, string]> = [
     [ImportAnkiPackageUpdateCondition.IF_NEWER, "If newer"],
@@ -69,7 +67,8 @@ const matchScopeLabels: Array<[CsvMetadata_MatchScope, string]> = [
 ];
 
 export interface ImportExportHost {
-    onCollectionChanged(noticeText: string): Promise<void>;
+    onCollectionChanged(noticeText: string, kind?: "replace"): Promise<void>;
+    onApkgSchedulingSaved(includeScheduling: boolean): void;
     isReady(): boolean;
     isBusy(): boolean;
     onBusyChange?(busy: boolean): void;
@@ -322,13 +321,12 @@ export function initImportExportUI(host: ImportExportHost): {
     }
 
     async function renderApkgImport(file: File, container: HTMLElement): Promise<void> {
-        const [presets, { json }] = await Promise.all([
+        const [presets, includeScheduling] = await Promise.all([
             getImportAnkiPackagePresets({}, readOnly),
-            getAllConfig({}, readOnly),
+            readApkgScheduling(),
         ]);
-        const config = JSON.parse(new TextDecoder().decode(json));
         const options = new ImportAnkiPackageOptions({
-            withScheduling: config[apkgSchedulingPreferenceKey] !== false,
+            withScheduling: includeScheduling,
             withDeckConfigs: presets.withDeckConfigs,
             mergeNotetypes: presets.mergeNotetypes,
             updateNotes: presets.updateNotes,
@@ -368,13 +366,7 @@ export function initImportExportUI(host: ImportExportHost): {
 
         submit.onclick = () => void runModal(async () => {
             const includeScheduling = withScheduling.input.checked;
-            if (schedulingChanged) {
-                await setConfigJson({
-                    key: apkgSchedulingPreferenceKey,
-                    valueJson: new TextEncoder().encode(JSON.stringify(includeScheduling)),
-                    undoable: false,
-                });
-            }
+            const rememberScheduling = schedulingChanged;
             const path = await stageTempFile(file);
             stagedPath = path;
             let response: ImportResponse;
@@ -392,8 +384,16 @@ export function initImportExportUI(host: ImportExportHost): {
             } finally {
                 await cleanupStaged();
             }
-            await host.onCollectionChanged(`Imported ${file.name}`);
-            resultArea.replaceChildren(renderImportLog(response.log, file.name));
+            try {
+                if (rememberScheduling) {
+                    await saveApkgScheduling(includeScheduling);
+                    schedulingChanged = withScheduling.input.checked !== includeScheduling;
+                    host.onApkgSchedulingSaved(includeScheduling);
+                }
+            } finally {
+                await host.onCollectionChanged(`Imported ${file.name}`);
+                resultArea.replaceChildren(renderImportLog(response.log, file.name));
+            }
         });
     }
 
@@ -410,7 +410,7 @@ export function initImportExportUI(host: ImportExportHost): {
 
         submit.onclick = () => void runModal(async () => {
             await importColpkgFile(file, backupBefore.input.checked);
-            await host.onCollectionChanged(`Restored collection from ${file.name}`);
+            await host.onCollectionChanged(`Restored collection from ${file.name}`, "replace");
             showStatus(`Collection replaced from ${file.name}.`);
         });
     }
@@ -890,7 +890,7 @@ export function initImportExportUI(host: ImportExportHost): {
                     confirmBtn.onclick = () => void runModal(async () => {
                         pendingRestore = undefined;
                         await restoreCollectionBackup(item.name, true);
-                        await host.onCollectionChanged(`Restored backup ${item.name}`);
+                        await host.onCollectionChanged(`Restored backup ${item.name}`, "replace");
                         const updated = await listCollectionBackups();
                         renderList(updated);
                         showStatus(`Restored collection from ${item.name}.`);

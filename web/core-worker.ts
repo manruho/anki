@@ -9,6 +9,7 @@ import {
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 import type { CollectionStorageIdentity } from "./post";
+import { collectionRoot } from "./profile-storage";
 
 type SyncCallback = (error?: unknown) => void;
 type IDBEntries = Record<string, { timestamp: Date }>;
@@ -41,6 +42,7 @@ interface CoreModule {
         getRemoteSet(mount: { mountpoint: string }, callback: (error: unknown, set: RemoteSet) => void): void;
         reconcile(local: { type: "local"; entries: IDBEntries }, remote: RemoteSet, callback: SyncCallback): void;
         DB_STORE_NAME: string;
+        quit(): void;
         getDB(name: string, callback: (error: unknown, db: IDBDatabase) => void): void;
         storeLocalEntry(path: string, entry: unknown, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
@@ -54,7 +56,7 @@ interface CoreModule {
 }
 
 type Request = { id: number } & (
-    | { action: "init"; languages: string[] }
+    | { action: "init"; languages: string[]; profileId: string }
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
@@ -83,15 +85,13 @@ type DispatchResult =
     | null
     | undefined;
 
-const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
-const collectionPath = root + "/collection.anki2";
-const markerPath = root + "/.collection-id";
-const mediaFolderPath = root + "/collection.media";
-const mediaDbPath = root + "/collection.media.db";
-const trashFolderPath = root + "/media.trash";
-const backupsDir = root + "/backups";
 const tempDir = "/tmp/anki";
-
+let root: string;
+let collectionPath: string;
+let mediaFolderPath: string;
+let mediaDbPath: string;
+let trashFolderPath: string;
+let backupsDir: string;
 let core: CoreModule | undefined;
 let storageIdentity: CollectionStorageIdentity | undefined;
 let lastSave = 0;
@@ -303,16 +303,24 @@ async function restoreAttachment(module: CoreModule, name: string): Promise<void
     })));
 }
 
-async function open(languages: string[]): Promise<CollectionStorageIdentity> {
+async function open(languages: string[], profileId: string): Promise<CollectionStorageIdentity> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
+    root = collectionRoot(new URL(".", import.meta.url).pathname, profileId);
+    collectionPath = root + "/collection.anki2";
+    const markerPath = root + "/.collection-id";
+    mediaFolderPath = root + "/collection.media";
+    mediaDbPath = root + "/collection.media.db";
+    trashFolderPath = root + "/media.trash";
+    backupsDir = root + "/backups";
     return new Promise<CollectionStorageIdentity>((resolve, reject) => {
         void navigator.locks.request(root, { ifAvailable: true }, async (lock) => {
             if (!lock) {
                 reject(new Error("The collection is open in another tab. Close that tab and reload."));
                 return;
             }
+            let module: CoreModule | undefined;
             try {
-                const module: CoreModule = await loadCore();
+                module = await loadCore();
                 // IDBFS suppresses individual request errors; abort the transaction instead.
                 const { storeRemoteEntry, removeRemoteEntry } = module.IDBFS;
                 module.IDBFS.storeRemoteEntry = (store, path, entry, callback) =>
@@ -338,6 +346,8 @@ async function open(languages: string[]): Promise<CollectionStorageIdentity> {
                 // The worker holds the exclusive lock for its lifetime.
                 await new Promise<never>(() => {});
             } catch (error) {
+                module?.IDBFS.quit();
+                unsaved = false;
                 reject(error);
             }
         }).catch(reject);
@@ -543,7 +553,7 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
 
 async function dispatch(request: Request): Promise<DispatchResult> {
     if (request.action === "init") {
-        storageIdentity ??= await open(request.languages);
+        storageIdentity ??= await open(request.languages, request.profileId);
         return storageIdentity;
     }
     const module = core;
@@ -717,13 +727,14 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
         try {
             const result = await dispatch(data);
             const transfer = result instanceof Uint8Array ? [result.buffer] : [];
-            self.postMessage({ id: data.id, data: result }, { transfer });
+            self.postMessage({ id: data.id, data: result, unsaved }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
             self.postMessage({
                 id: data.id, error: error instanceof Error ? error.message : String(error),
                 retryEditorWrite: error instanceof RetryEditorWrite,
                 mutationApplied: error instanceof RpcSaveError,
+                unsaved,
             });
         }
     });

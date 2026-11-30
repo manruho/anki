@@ -71,6 +71,9 @@ test("can import review cards as new by turning off scheduling", async ({ page }
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await expect(page.locator("#new-count")).toHaveText(/^[1-9]\d*$/);
     await expect(page.locator("#review-count")).toHaveText("0");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.getByRole("checkbox", { name: "Keep scheduling and review history" })).not.toBeChecked();
 });
 
 test("does not let a second tab overwrite the same browser collection", async ({ page, context }) => {

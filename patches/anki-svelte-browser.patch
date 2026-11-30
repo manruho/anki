@@ -194,3 +194,30 @@ diff --git a/ts/routes/graphs/NoDataOverlay.svelte b/ts/routes/graphs/NoDataOver
          }
      }
  </style>
+diff --git a/rslib/i18n/src/lib.rs b/rslib/i18n/src/lib.rs
+--- a/rslib/i18n/src/lib.rs
++++ b/rslib/i18n/src/lib.rs
+@@ -86,6 +86,10 @@ fn remapped_lang_name(lang: &LanguageIdentifier) -> &str {
+         "hy" => "hy-AM",
+         "nb" => "nb-NO",
+         "sv" => "sv-SE",
++        #[cfg(target_os = "emscripten")]
++        "hi" => "hi-IN",
++        #[cfg(target_os = "emscripten")]
++        "tzm" => "tzm-MA",
+         other => other,
+     }
+ }
+diff --git a/ts/lib/tslib/i18n/utils.ts b/ts/lib/tslib/i18n/utils.ts
+--- a/ts/lib/tslib/i18n/utils.ts
++++ b/ts/lib/tslib/i18n/utils.ts
+@@ -23,6 +23,9 @@ export function direction(): "ltr" | "rtl" {
+         firstLang.startsWith("ar")
+         || firstLang.startsWith("he")
+         || firstLang.startsWith("fa")
++        || firstLang.startsWith("ug")
++        || firstLang.startsWith("ur")
++        || firstLang.startsWith("yi")
+     ) {
+         return "rtl";
+     } else {

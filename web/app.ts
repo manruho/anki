@@ -1,13 +1,15 @@
 import "@anki/routes/base.scss";
 import "./style.css";
-import { emptyTrash, getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
+import { activeProfileId } from "./browser-settings";
 import { renderCardSide } from "./card-content";
 import { createDeckHome } from "./deck-home";
 import { mount as mountEditor, type AddSelection } from "./editor";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initImportExportUI } from "./import-export";
+import { readApkgScheduling, saveApkgScheduling } from "./import-scheduling";
 import { initMediaCheck } from "./media-check";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
@@ -41,9 +43,11 @@ const deckOptions = byId<HTMLAnchorElement>("deck-options");
 let view: View = "deck-home";
 let viewDeckId: bigint | undefined;
 let current: Deck;
+let reviewingPreferences: Awaited<ReturnType<typeof getPreferences>>["reviewing"];
 let ready = false;
 let busy = false;
 let toolsBusy = false;
+let quickSchedulingChanged = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
 let requestedView: StudyDestination | undefined;
@@ -60,8 +64,14 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
     return result;
 }
 
+async function refreshQuickImportScheduling(): Promise<void> {
+    importScheduling.checked = await readApkgScheduling();
+    quickSchedulingChanged = false;
+}
+
 const blocked = () => busy || !!pending;
 const pwa = initPwa({
+    profileId: activeProfileId,
     announce: (text) => { notice.textContent = text; },
     canReload: () => !blocked() && !toolsBusy && collectionActions === 0 && !hasPendingCollectionWrite() && !activeEditor?.isDirty(),
     async emptyMediaTrash() {
@@ -194,10 +204,14 @@ const deckHome = createDeckHome({
 });
 
 const toolsUI = initImportExportUI({
-    async onCollectionChanged(noticeText: string): Promise<void> {
+    onApkgSchedulingSaved(includeScheduling) {
+        if (!quickSchedulingChanged) importScheduling.checked = includeScheduling;
+    },
+    async onCollectionChanged(noticeText, kind): Promise<void> {
         pwa.acknowledgeCollection();
         collectionDidChange("import");
         await (await mountedEditor)?.collectionChanged();
+        if (kind === "replace") await refreshQuickImportScheduling();
         await changed(noticeText, "home");
     },
     isReady: () => ready && !pending,
@@ -215,6 +229,7 @@ const reviewer = createReviewer({
     run, commit, blocked: () => blocked() || study.hidden,
     finished: showCompletion,
     counts: updateCounts,
+    showIntervals: () => reviewingPreferences?.showIntervalsOnButtons !== false,
     changed: async (notice) => {
         collectionDidChange("review");
         await refresh();
@@ -234,7 +249,7 @@ const reviewer = createReviewer({
 });
 
 function updateCounts(newCount: number, learning: number, review: number): void {
-    byId("counts").hidden = false;
+    byId("counts").hidden = view === "review" && reviewingPreferences?.showRemainingDueCounts === false;
     byId("new-count").textContent = String(newCount);
     byId("learn-count").textContent = String(learning);
     byId("review-count").textContent = String(review);
@@ -247,6 +262,7 @@ async function updateUndo(): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
+    reviewingPreferences = (await getPreferences({}, readOnly)).reviewing;
     current = await getCurrentDeck({}, readOnly);
     deckOptions.href = routeHref({ page: "deck-options", id: current.id });
     deckOptions.hidden = current.kind.case !== "normal";
@@ -351,6 +367,7 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     byId("notice").textContent = `Undid ${operation}`;
 }));
 importButton.onclick = () => packageInput.click();
+importScheduling.onchange = () => { quickSchedulingChanged = true; };
 packageInput.onchange = () => {
     const file = packageInput.files?.[0];
     packageInput.value = "";
@@ -358,8 +375,17 @@ packageInput.onchange = () => {
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
         const withScheduling = importScheduling.checked;
+        let preferenceFailure: unknown;
         const log = await withCollection(async () => {
             const result = await importPackage(file, withScheduling);
+            if (quickSchedulingChanged) {
+                try {
+                    await saveApkgScheduling(withScheduling);
+                    quickSchedulingChanged = false;
+                } catch (error) {
+                    preferenceFailure = error;
+                }
+            }
             pwa.acknowledgeCollection();
             collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
@@ -372,12 +398,13 @@ packageInput.onchange = () => {
             const notes = existing === 1 ? "note already existed" : "notes already existed";
             notice.textContent += `. ${existing} ${notes}. Existing cards kept their scheduling and review history.`;
         }
+        if (preferenceFailure) throw preferenceFailure;
     });
 };
 
 collectionChanges.addEventListener("change", (event) => {
     const detail = (event as CustomEvent<CollectionChange>).detail;
-    if (detail === "browser" || detail === "deck-options") {
+    if (detail === "browser" || detail === "deck-options" || detail === "preferences") {
         collectionChanged = true;
         refreshStudyIfNeeded();
     } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
@@ -481,6 +508,7 @@ window.addEventListener("beforeunload", (event) => {
 void run(async () => {
     try {
         await pwa.collectionOpened(await shell.opened);
+        await refreshQuickImportScheduling();
         await refresh();
         deckControls.hidden = false;
         showHome();

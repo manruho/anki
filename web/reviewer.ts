@@ -15,6 +15,7 @@ import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 interface ReviewerOptions extends StudyActions {
     finished: (info: CongratsInfoResponse) => void;
     counts: (newCount: number, learning: number, review: number) => void;
+    showIntervals: () => boolean;
     changed: (notice: string) => Promise<void>;
     updateUndo: () => Promise<void>;
     undo: () => void;
@@ -50,7 +51,7 @@ function hiddenByDetails(player: HTMLMediaElement): boolean {
     return false;
 }
 
-export function createReviewer({ run, commit, blocked, finished, counts, changed, updateUndo, undo, back, onKeydown }: ReviewerOptions) {
+export function createReviewer({ run, commit, blocked, finished, counts, showIntervals, changed, updateUndo, undo, back, onKeydown }: ReviewerOptions) {
     const reviewer = byId("reviewer");
     let frame = byId<HTMLIFrameElement>("card-content");
     const reveal = byId<HTMLButtonElement>("reveal");
@@ -182,7 +183,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         if (!active || answerShown) return;
         const { card, states, renderAnswer, startedAt } = active;
         const [intervals, source] = await Promise.all([
-            describeNextStates(states, readOnly), renderAnswer(typed.value),
+            showIntervals() ? describeNextStates(states, readOnly) : undefined, renderAnswer(typed.value),
         ]);
         stopReplay();
         replaceFrame(source);
@@ -203,7 +204,8 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
             button.setAttribute("aria-keyshortcuts", shortcut);
             const keyHint = element("kbd", shortcut);
             keyHint.setAttribute("aria-hidden", "true");
-            button.append(" ", keyHint, element("small", intervals.vals[index] ?? ""));
+            button.append(" ", keyHint);
+            if (intervals) button.append(element("small", intervals.vals[index] ?? ""));
             ratings.append(button);
         }
         ratings.hidden = false;

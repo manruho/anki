@@ -1,7 +1,7 @@
-import { cardStats, searchCards } from "@generated/backend";
+import { cardStats, getPreferences, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, qtMiscBrowse, statisticsTitle,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, preferencesPreferences, profilesProfiles, qtMiscBrowse, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
@@ -9,12 +9,14 @@ import { openCollection } from "@generated/post";
 import type { CollectionStorageIdentity } from "./post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
+import { activeProfileId, selectedLocale } from "./browser-settings";
 
 export type StudyRoute = { page: "study" } | { page: "deck-home" }
     | { page: "overview" | "review" | "congrats"; deckId: bigint };
 export type Route = StudyRoute | { page: "stats" } | { page: "browse" } | { page: "card-info" | "deck-options"; id: bigint }
-    | { page: "image-occlusion"; noteId?: bigint } | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
-export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options";
+    | { page: "image-occlusion"; noteId?: bigint } | { page: "add-note"; noteId?: bigint } | { page: "note-types" }
+    | { page: "preferences" } | { page: "profiles" };
+export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options" | "preferences";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -30,6 +32,8 @@ export function routeHref(route: Route): string {
         case "congrats": return `#${route.page}/${route.deckId}`;
         case "stats": return "#stats";
         case "browse": return "#browse";
+        case "preferences": return "#preferences";
+        case "profiles": return "#profiles";
         case "card-info": return `#card-info/${route.id}`;
         case "deck-options": return `#deck-options/${route.id}`;
         case "image-occlusion": return route.noteId !== undefined ? `#image-occlusion/${route.noteId}` : "#image-occlusion";
@@ -60,6 +64,8 @@ function readRoute(): Route | undefined {
         if (BigInt.asIntN(64, value) === value) return { page: "image-occlusion", noteId: value };
     }
     if (location.hash === "#browse") return { page: "browse" };
+    if (location.hash === "#preferences") return { page: "preferences" };
+    if (location.hash === "#profiles") return { page: "profiles" };
     if (location.hash === "#add-note") return { page: "add-note" };
     if (location.hash === "#note-types") return { page: "note-types" };
     const noteId = /^#edit-note\/([1-9]\d*)$/.exec(location.hash)?.[1];
@@ -86,6 +92,8 @@ const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const ioLink = document.querySelector<HTMLAnchorElement>("#io-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
 const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
+const preferencesLink = document.querySelector<HTMLAnchorElement>("#preferences-link")!;
+const profilesLink = document.querySelector<HTMLAnchorElement>("#profiles-link")!;
 const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
 const noteTypesLink = document.querySelector<HTMLAnchorElement>("#note-types-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
@@ -193,6 +201,8 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
     setCurrent(browseLink, route?.page === "browse");
+    setCurrent(preferencesLink, route?.page === "preferences");
+    setCurrent(profilesLink, route?.page === "profiles");
     setCurrent(addNoteLink, route?.page === "add-note");
     setCurrent(noteTypesLink, route?.page === "note-types");
     const collectionPage = studying || route?.page === "add-note" || route?.page === "note-types";
@@ -205,6 +215,8 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
         : route?.page === "card-info" ? "Card info"
         : route?.page === "image-occlusion" ? "Image Occlusion"
         : route?.page === "deck-options" ? "Deck options"
+        : route?.page === "preferences" ? "Preferences"
+        : route?.page === "profiles" ? "Profiles"
         : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route) {
@@ -214,8 +226,29 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     workspace.setAttribute("aria-busy", "true");
     screenStatus.textContent = "Loading…";
     try {
+        if (route.page === "profiles") {
+            const [{ default: component }, translated] = await Promise.all([
+                import("./Profiles.svelte"), collection.then(() => true, () => false),
+            ]);
+            if (request !== navigation) return;
+            screenTitle.textContent = translated ? profilesProfiles() : "Profiles";
+            screen = mount(component, { target: screenContent, props: { activeId: activeProfileId, translated } });
+            return;
+        }
         await collection;
         if (request !== navigation) return;
+        if (route.page === "preferences") {
+            const [{ default: component }, preferences] = await Promise.all([
+                import("./Preferences.svelte"), getPreferences({}, readOnly),
+            ]);
+            if (request !== navigation) return;
+            screenTitle.textContent = preferencesPreferences();
+            screen = mount(component, {
+                target: screenContent,
+                props: { preferences, onSaved: () => collectionDidChange("preferences") },
+            });
+            return;
+        }
         if (route.page === "deck-options") {
             const { loadDeckOptions, trackDeckOptionsModals } = await import("./deck-options");
             const options = await loadDeckOptions(route.id, {
@@ -364,13 +397,16 @@ export function startShell({ canLeave, onRoute }: {
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
-    const opened = openCollection();
+    const locale = selectedLocale();
+    const opened = openCollection(locale ? [locale] : navigator.languages, activeProfileId);
     const translations = opened.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
         ioLink.textContent = notetypesImageOcclusionName();
         browseLink.textContent = qtMiscBrowse();
         statsLink.textContent = statisticsTitle();
+        preferencesLink.textContent = preferencesPreferences();
+        profilesLink.textContent = profilesProfiles();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();
     });
