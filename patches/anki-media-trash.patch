@@ -1,0 +1,38 @@
+diff --git a/rslib/src/media/files.rs b/rslib/src/media/files.rs
+--- a/rslib/src/media/files.rs
++++ b/rslib/src/media/files.rs
+@@ -332,7 +332,7 @@
+
+     for file in files {
+         let src_path = media_folder.join(file.as_ref());
+-        let dst_path = trash_folder.join(file.as_ref());
++        let mut dst_path = trash_folder.join(file.as_ref());
+
+         // if the file doesn't exist, nothing to do
+         if let Err(e) = fs::metadata(&src_path) {
+@@ -344,8 +344,23 @@
+         }
+
+-        // move file to trash, clobbering any existing file with the same name
+-        fs::rename(&src_path, &dst_path)?;
++        // Preserve earlier files in the trash, following the media hash suffix convention.
++        if dst_path.try_exists()? {
++            let hash = sha1_of_file(&src_path)?;
++            dst_path.set_file_name(add_hash_suffix_to_file_stem(file.as_ref(), &hash));
++            let mut occurrence = 0_u64;
++            while dst_path.try_exists()? {
++                occurrence += 1;
++                let mut key = [0; 28];
++                key[..20].copy_from_slice(&hash);
++                key[20..].copy_from_slice(&occurrence.to_le_bytes());
++                dst_path.set_file_name(add_hash_suffix_to_file_stem(
++                    file.as_ref(),
++                    &sha1_of_data(&key),
++                ));
++            }
++        }
++        fs::rename(&src_path, &dst_path)?;
+
+         // mark it as modified, so we can expire it in the future
+         let secs = time::SystemTime::now();
+         let times = FileTimes::new().set_accessed(secs).set_modified(secs);

@@ -64,6 +64,42 @@ test("pastes and records media into a note, then checks missing and unused media
     await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
 });
 
+test("keeps both media files when two unused files have the same name in trash", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
+    const field = editor.getByLabel("Front", { exact: true });
+    const check = page.getByRole("dialog", { name: "Media check" });
+    async function save() {
+        await editor.getByRole("button", { name: "Save changes" }).click();
+        await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+        await page.getByRole("link", { name: "Study" }).click();
+    }
+    for (const width of [10, 20]) {
+        await page.getByRole("link", { name: "Edit note" }).click();
+        await field.evaluate((input, width) => {
+            const data = new DataTransfer();
+            data.items.add(new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="10"/>`],
+                "duplicate.svg", { type: "image/svg+xml" }));
+            input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        }, width);
+        await save();
+        await page.getByRole("link", { name: "Edit note" }).click();
+        await field.fill("Question without media");
+        await save();
+        await page.getByRole("button", { name: "Check media" }).click();
+        await check.getByRole("button", { name: "Move unused files to trash" }).click();
+        await expect(check.locator("pre")).toContainText("Unused files: 0");
+        if (width === 10) await check.getByRole("button", { name: "Close media check" }).click();
+    }
+    await check.getByRole("button", { name: "Restore trash" }).click();
+    await expect(check.locator("pre")).toContainText("Unused files: 2");
+    await expect(check.locator("pre")).toContainText("duplicate.svg");
+    await expect(check.locator("pre")).toContainText(/duplicate-[0-9a-f]{40}\.svg/);
+});
+
 test("keeps a pasted draft when quota is low and saves it after space is freed", async ({ page }, testInfo) => {
     await page.addInitScript(() => {
         navigator.storage.estimate = async () => ({
