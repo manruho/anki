@@ -7,6 +7,7 @@ import { importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
 import { frameSource, renderNodes } from "./card-frame";
+import { initPwa } from "./pwa";
 import { collectionChanges, collectionDidChange, routeHref, startShell } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -31,6 +32,14 @@ let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: str
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
+const pwa = initPwa({
+    announce(text: string) {
+        notice.textContent = text;
+    },
+    canReload() {
+        return !busy && !pendingRating;
+    },
+});
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -49,8 +58,12 @@ async function run(action: () => Promise<void>): Promise<void> {
     try {
         await action();
     } catch (error) {
-        errorBox.textContent = error instanceof Error ? error.message : String(error);
+        const message = error instanceof Error ? error.message : String(error);
+        errorBox.textContent = message;
         errorBox.hidden = false;
+        if (/browser storage|quota/i.test(message)) {
+            pwa.notifyQuotaError();
+        }
     } finally {
         setBusy(false);
     }
@@ -91,6 +104,7 @@ async function refreshDecks(): Promise<void> {
         decks.append(button);
     }
     byId("deck-title").textContent = current.name;
+    pwa.recordCollectionState(entries.length);
 }
 
 async function nextCard(): Promise<void> {
@@ -134,10 +148,16 @@ reveal.onclick = () => void run(async () => {
     for (const [rating, label] of labels.entries()) {
         const button = document.createElement("button");
         button.type = "button";
+        const shortcut = String(rating + 1);
+        button.setAttribute("aria-keyshortcuts", shortcut);
+        button.dataset.rating = shortcut;
         button.textContent = label;
+        const keyHint = document.createElement("kbd");
+        keyHint.setAttribute("aria-hidden", "true");
+        keyHint.textContent = shortcut;
         const interval = document.createElement("small");
         interval.textContent = vals[rating] ?? "";
-        button.append(interval);
+        button.append(" ", keyHint, interval);
         button.onclick = () => void run(async () => {
             if (!pendingRating) {
                 await answerCard({
@@ -162,21 +182,34 @@ reveal.onclick = () => void run(async () => {
     ratings.hidden = false;
 });
 
-document.addEventListener("keydown", (event) => {
-    if (byId("study-view").hidden || busy || event.defaultPrevented || event.repeat || event.isComposing
-        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || document.querySelector("dialog[open]")
-        || (event.target instanceof HTMLElement
-            && (event.target.isContentEditable || event.target.closest("input, select, textarea")))) return;
-    const button = event.key === " " && !reveal.hidden && !(event.target instanceof Element && event.target.closest("button, a")) ? reveal
-        : /^[1-4]$/.test(event.key) && !ratings.hidden
-        ? ratings.querySelectorAll<HTMLButtonElement>("button")[Number(event.key) - 1]
-        : undefined;
+function studyShortcut(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
+        || target?.isContentEditable || target?.closest?.("input, select, textarea, audio, video")) return;
+
+    if (event.key === "?") {
+        event.preventDefault();
+        pwa.toggleShortcutsDialog();
+        return;
+    }
+    if (event.shiftKey || byId("study-view").hidden || !ready || busy || document.querySelector("dialog[open]")) return;
+
+    let button: HTMLButtonElement | null | undefined;
+    if (event.key === " " || event.key === "Enter") {
+        if (target?.closest?.("button, a, summary, [role='button']")) return;
+        if (!reveal.hidden) button = reveal;
+        else if (!ratings.hidden) button = pendingRating ?? ratings.querySelector('button[data-rating="3"]');
+    } else if (/^[1-4]$/.test(event.key) && !ratings.hidden) {
+        button = ratings.querySelector(`button[data-rating="${event.key}"]`);
+    }
     if (button && !button.disabled) {
         event.preventDefault();
         button.click();
     }
-});
+}
+
+document.addEventListener("keydown", studyShortcut);
+frame.addEventListener("load", () => frame.contentDocument?.addEventListener("keydown", studyShortcut));
 
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
@@ -214,6 +247,7 @@ void run(async () => {
         await nextCard();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
+        pwa.notifyBootFailure();
         throw error;
     }
 });

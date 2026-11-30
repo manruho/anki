@@ -21,11 +21,10 @@ if [[ ! -d "$upstream/.git" ]]; then
     https://github.com/ankitects/anki.git "$upstream"
 fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
-# Reuse the patched checkout and compiled dependencies on subsequent builds.
+# Refresh the tracked sources without discarding the cached bridge and build artifacts.
+git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
 for browser_patch in anki-emscripten anki-svelte-browser; do
-  if ! git -C "$upstream" apply --reverse --check "$root/patches/$browser_patch.patch" 2>/dev/null; then
-    git -C "$upstream" apply "$root/patches/$browser_patch.patch"
-  fi
+  git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
 bridge="$upstream/web-anki-core"
 mkdir -p "$bridge"
@@ -38,6 +37,12 @@ if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
   mkdir -p "$bridge/fsrs"
   tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
   patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
+fi
+fsrs_patch="$root/patches/anki-fsrs-emscripten.patch"
+fsrs_vendor='web-anki-core/fsrs/*'
+git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
+if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
+  git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
 
 (
@@ -71,9 +76,10 @@ protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
 node_modules/.bin/vite build --config web/vite.config.mjs
 cp "$product/web-anki-core.js" dist/core.mjs
 cp "$product/web_anki_core.wasm" dist/
-node_modules/.bin/esbuild web/core-worker.ts --bundle --format=esm \
-  --target=es2022 --outdir=dist --external:./core.mjs --minify
-cp LICENSE dist/
+node_modules/.bin/esbuild web/core-worker.ts web/sw.ts --bundle --format=esm \
+  --target=es2022 --outdir=dist --external:./core.mjs --minify --metafile="$cache/web-bundle.json"
+cp web/manifest.webmanifest LICENSE dist/
+cp -R web/icons dist/icons
 cp fixtures/sample.apkg dist/
 (
   cd "$bridge"
@@ -85,7 +91,7 @@ test -s "$cache/wasm-licenses.txt"
   printf 'Anki Study Room — Third-party notices\n=====================================\n\n'
   printf 'Anki %s (%s), modified for the browser; the AGPL text is distributed as LICENSE.\n\n' "$anki_release" "$anki_commit"
   cat "$upstream/LICENSE" "$upstream/CONTRIBUTORS"
-  printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
+  printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch and patches/anki-fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
   cat "$bridge/fsrs/LICENSE"
   printf '\nBundled SQLite is in the public domain. See https://www.sqlite.org/copyright.html.\n'
   printf '\nBundled Zstandard 1.5.7 (BSD-3-Clause):\n\n'
@@ -95,6 +101,7 @@ test -s "$cache/wasm-licenses.txt"
   cat "$emscripten_dir/LICENSE" "$emscripten_dir/AUTHORS"
   printf '\n'
   cat "$cache/wasm-licenses.txt"
-  cat "$cache/web-licenses.txt"
+  node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json" "$cache/vite-packages.json"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/
+node "$root/scripts/generate-sw-manifest.mjs" dist

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 
 test("routes upstream screens and adapts chart searches to a browser dialog", async ({ page }, testInfo) => {
     const errors: Error[] = [];
@@ -41,6 +42,55 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     expect(errors).toEqual([]);
 });
 
+test("removes the Statistics tooltip when going back and recreates it on return", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+
+    const statistics = page.getByRole("link", { name: "Statistics", exact: true });
+    const reviewedDay = page.locator(".graphs-container g.days rect.graph-element-clickable").first();
+    const tooltip = page.locator("body > div > .tooltip");
+    await statistics.click();
+    await reviewedDay.hover();
+    await expect(tooltip).toHaveCSS("opacity", "1");
+
+    await page.goBack();
+    await expect(page.getByRole("link", { name: "Study", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(tooltip).toHaveCount(0);
+
+    await statistics.click();
+    await reviewedDay.hover();
+    await expect(tooltip).toHaveCSS("opacity", "1");
+});
+
+test("applies a chart category to every branch of a Statistics search", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles(cardContent);
+    await expect(page.getByText("Imported card-content.apkg")).toBeVisible();
+
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    const search = page.locator("#statisticsSearchText");
+    await search.fill('deck:"Sample · Geography" OR deck:"Card content test"');
+    await search.press("Tab");
+    const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
+    await expect(counts.getByRole("row").filter({ hasText: /Total/ }).getByRole("cell", { name: "2", exact: true })).toBeVisible();
+    await counts.getByRole("button", { name: "New", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Matching cards" });
+    await expect(dialog.getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
+    await dialog.getByRole("link", { name: /^Card \d+$/ }).click();
+    await expect(page.getByRole("cell", { name: "Card content test", exact: true })).toBeVisible();
+});
+
 test("supports study shortcuts without dispatching them from shell controls", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
@@ -56,6 +106,51 @@ test("supports study shortcuts without dispatching them from shell controls", as
     await page.getByRole("heading", { name: "Sample · Geography" }).focus();
     await page.keyboard.press("4");
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+});
+
+test("supports study shortcuts while the card frame is focused", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    const card = page.frameLocator('iframe[title="Study card"]');
+    await card.getByText("What is the capital of Japan?").click();
+    await page.keyboard.press("Space");
+    await card.getByText("Tokyo").click();
+    await page.keyboard.press("4");
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+});
+
+test("removes invalid Statistics results and recovers on the next valid search", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
+    const category = counts.getByRole("button", { name: "New", exact: true });
+    await expect(category).toBeVisible();
+    const reviews = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Reviews", exact: true }) });
+    const time = reviews.getByRole("checkbox", { name: "Time", exact: true });
+    const threeMonths = reviews.getByRole("radio", { name: /3\p{Cf}* months/u });
+    await time.check();
+    await threeMonths.check();
+
+    const search = page.locator("#statisticsSearchText");
+    const error = page.locator("#workspace").getByRole("alert");
+    await search.fill("Japan OR");
+    await search.press("Tab");
+    await expect(error).toContainText("Invalid search");
+    await expect(category).toHaveCount(0);
+
+    await search.fill("Japan");
+    await search.press("Tab");
+    await expect(category).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await expect(time).toBeChecked();
+    await expect(threeMonths).toBeChecked();
+    await category.click();
+    await expect(page.getByRole("dialog", { name: "Matching cards" }).getByRole("link", { name: /^Card \d+$/ })).toHaveCount(1);
 });
 
 test.describe("right-to-left locale", () => {

@@ -1,6 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import svg from "@poppanator/sveltekit-svg";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import preprocess from "svelte-preprocess";
@@ -8,36 +7,19 @@ import { defineConfig } from "vite";
 
 const path = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
-function browserNotices() {
+function bundledPackages() {
     return {
-        name: "browser-notices",
+        name: "bundled-packages",
         generateBundle(_options, bundle) {
-            const packages = new Set(["bootstrap", "@mdi/svg", "bootstrap-icons"]);
+            const packages = new Set(["bootstrap", "@mdi/svg", "bootstrap-icons"].map((name) => path(`../node_modules/${name}`)));
             for (const entry of Object.values(bundle)) {
                 if (entry.type !== "chunk") continue;
                 for (const [id, module] of Object.entries(entry.modules)) {
-                    const name = /\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id)?.[1];
-                    if (name && module.renderedLength > 0) packages.add(name);
+                    const dir = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id.replace(/^\0/, ""))?.[1];
+                    if (dir && module.renderedLength > 0) packages.add(dir);
                 }
             }
-            const notices = [...packages].sort().map((name) => {
-                const dir = path(`../node_modules/${name}`);
-                const { version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-                const files = readdirSync(dir).filter((file) => /^(licen[sc]e|copying|notice)([._-]|$)/i.test(file));
-                const contents = files.map((file) => readFileSync(join(dir, file), "utf8"));
-                if (name === "@bufbuild/protobuf") {
-                    contents.push(
-                        "Copyright 2021–2024 Buf Technologies, Inc.",
-                        readFileSync(path("../scripts/apache-2.0.txt"), "utf8"),
-                        readFileSync(path("../scripts/protobuf-es-varint-BSD.txt"), "utf8"),
-                    );
-                } else if (name === "@fluent/bundle" || name === "@mdi/svg") {
-                    contents.push(readFileSync(path("../scripts/apache-2.0.txt"), "utf8"));
-                }
-                if (!contents.length) this.error(`No license text found for bundled package ${name}`);
-                return `${name} ${version} (${license})\n${contents.join("\n")}`;
-            });
-            writeFileSync(path("../.build/web-licenses.txt"), `\nBundled browser components:\n\n${notices.join("\n\n")}\n`);
+            writeFileSync(path("../.build/vite-packages.json"), JSON.stringify([...packages]));
         },
     };
 }
@@ -69,7 +51,7 @@ export default defineConfig({
             ],
         }),
         svg({}),
-        browserNotices(),
+        bundledPackages(),
     ],
     build: {
         outDir: path("../dist"),

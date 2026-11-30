@@ -23,7 +23,7 @@ export function routeHref(route: Route): string {
 }
 
 function readRoute(): Route | undefined {
-    if (location.hash === "" || location.hash === "#study") return { page: "study" };
+    if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
     if (location.hash === "#browse") return { page: "browse" };
     const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
@@ -124,7 +124,10 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
-        if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
+        if (moveFocus) {
+            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
         return;
     }
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
@@ -182,8 +185,6 @@ export function startShell(): Promise<void> {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    // The graph route starts asynchronous requests from inside its components.
-    // The RPC adapter already reports those failures to the active screen.
     window.addEventListener("hashchange", () => void renderRoute(true));
     collectionChanges.addEventListener("change", () => {
         if (readRoute()?.page === "stats") void renderRoute(false);
