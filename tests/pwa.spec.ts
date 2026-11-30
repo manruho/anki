@@ -195,21 +195,43 @@ test("supports service worker updates and rollback without losing collection dat
         await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
         await expect(page.locator("#update-banner")).toBeVisible({ timeout: 15_000 });
-        await page.getByRole("button", { name: "Update now" }).click();
+        await Promise.all([
+            page.waitForEvent("load"),
+            page.getByRole("button", { name: "Update now" }).click(),
+        ]);
 
-        // After update reload, verify v2 is active and rollback to v1 is offered.
+        // After update reload, verify v2 is active, rollback to v1 is offered, and unchanged blobs (like WASM) are deduplicated.
         await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
         await page.getByRole("button", { name: "Offline & storage" }).click();
         await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
         const rollbackBtn = page.getByRole("button", { name: `Roll back to v${v1}` });
         await expect(rollbackBtn).toBeVisible();
+        const blobStats = await page.evaluate(async () => {
+            const keys = await caches.keys();
+            const blobKey = keys.find((k) => k.startsWith("anki-blobs::"));
+            const blobCount = blobKey ? (await (await caches.open(blobKey)).keys()).length : 0;
+            return { keys, blobCount };
+        });
+        const manifestAssets = JSON.parse(readFileSync(join(distDir, "sw-manifest.json"), "utf8")) as { assets: { hash: string }[] };
+        const uniqueHashes = new Set(manifestAssets.assets.map((a) => a.hash)).size;
+        expect(blobStats.blobCount).toBe(uniqueHashes);
         await page.screenshot({ path: testInfo.outputPath("storage-rollback.png") });
 
         // Trigger rollback and verify v1 is restored while the imported deck stays intact.
-        await rollbackBtn.click();
+        await Promise.all([page.waitForEvent("load"), rollbackBtn.click()]);
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
         await page.getByRole("button", { name: "Offline & storage" }).click();
         await expect(versionEl).toHaveText(`v${v1} (rolled back from ${v2})`, { timeout: 15_000 });
+
+        // After rollback, the newer version can be re-applied without waiting for a new deploy.
+        const reapplyBtn = page.getByRole("button", { name: `Update to v${v2}` });
+        await expect(reapplyBtn).toBeVisible();
+        await page.getByRole("button", { name: "Check for updates" }).click();
+        await expect(page.locator("#storage-feedback")).toContainText(`v${v2}`);
+        await Promise.all([page.waitForEvent("load"), reapplyBtn.click()]);
+        await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
     } finally {
         await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     }
@@ -263,10 +285,10 @@ test("supports keyboard shortcuts and accessibility landmarks", async ({ page })
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await page.locator("#study-section").focus();
 
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
+    // Clicking a deck moves focus to the study section so Space reveals the answer instead of re-clicking the deck.
     await page.keyboard.press("Space");
     await expect(card.getByText("Tokyo")).toBeVisible();
     // Repeated keydown events from holding Space must not auto-rate the card.
@@ -277,6 +299,27 @@ test("supports keyboard shortcuts and accessibility landmarks", async ({ page })
     await page.keyboard.press("4");
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
+});
+
+test("keeps study shortcuts off editor routes and the study skip link usable", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
+
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: /^Good/, includeHidden: true })).toHaveCount(0);
+    const skip = page.getByRole("link", { name: "Skip to study card" });
+    await skip.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(page.locator("#study-section")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
 });
 
 test("renders cleanly with touch-friendly targets on mobile viewports", async ({ page }, testInfo) => {

@@ -4,6 +4,7 @@ export interface SwStatus {
     previousVersion: string | null;
     rolledBackFrom: string | null;
     assetCount: number;
+    uniqueBlobCount?: number;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -133,6 +134,7 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     const swVersionEl = byId("sw-version");
     const swCacheStatusEl = byId("sw-cache-status");
     const checkUpdateButton = byId<HTMLButtonElement>("check-update");
+    const reapplyButton = byId<HTMLButtonElement>("reapply-version");
     const rollbackButton = byId<HTMLButtonElement>("rollback-version");
     const resetCacheButton = byId<HTMLButtonElement>("reset-cache");
     const storageFeedbackEl = byId("storage-feedback");
@@ -144,6 +146,7 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     let swRegistration: ServiceWorkerRegistration | null = null;
     let swReady = false;
     let pendingUserUpdate = false;
+    let pendingRolledBackVersion: string | null = null;
     let reloadingForSw = false;
 
     function updateConnectionIndicator(): void {
@@ -241,6 +244,12 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
                 swCacheStatusEl.textContent = `${status.assetCount} app files cached for offline launch.`;
             } else {
                 swCacheStatusEl.textContent = "Preparing offline cache…";
+            }
+        }
+        if (reapplyButton) {
+            reapplyButton.hidden = !status?.rolledBackFrom;
+            if (status?.rolledBackFrom) {
+                reapplyButton.textContent = `Update to v${status.rolledBackFrom}`;
             }
         }
         if (rollbackButton) {
@@ -349,19 +358,47 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     storageTrigger?.addEventListener("click", openStorageDialog);
     shortcutsTrigger?.addEventListener("click", toggleShortcutsDialog);
 
+    async function applyRolledBackUpdate(): Promise<void> {
+        if (!canReload()) {
+            announce("Wait for the current import or save to finish before updating.");
+            if (storageFeedbackEl) {
+                storageFeedbackEl.textContent = "Wait for the current import or save to finish before updating.";
+            }
+            return;
+        }
+        const worker = await getActiveWorker();
+        if (!worker) return;
+        if (reapplyButton) reapplyButton.disabled = true;
+        if (updateNowButton) updateNowButton.disabled = true;
+        const result = await sendSwMessage<{ ok: boolean; activeVersion?: string; reason?: string }>(worker, { type: "REAPPLY_UPDATE" });
+        if (result?.ok) {
+            pendingRolledBackVersion = null;
+            announce(`Updated to version ${result.activeVersion}. Reloading…`);
+            window.location.reload();
+        } else {
+            if (reapplyButton) reapplyButton.disabled = false;
+            if (updateNowButton) updateNowButton.disabled = false;
+            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? "Could not re-apply update.";
+        }
+    }
+
     updateNowButton?.addEventListener("click", () => {
         if (!canReload()) {
             announce("Wait for the current import or save to finish before updating.");
             return;
         }
         const waiting = swRegistration?.waiting;
-        if (!waiting) {
-            window.location.reload();
+        if (waiting) {
+            updateNowButton.disabled = true;
+            pendingUserUpdate = true;
+            waiting.postMessage({ type: "SKIP_WAITING" });
             return;
         }
-        updateNowButton.disabled = true;
-        pendingUserUpdate = true;
-        waiting.postMessage({ type: "SKIP_WAITING" });
+        if (pendingRolledBackVersion) {
+            void applyRolledBackUpdate();
+            return;
+        }
+        window.location.reload();
     });
 
     updateDismissButton?.addEventListener("click", () => {
@@ -375,17 +412,38 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
         try {
             await swRegistration.update();
             if (swRegistration.waiting) {
+                pendingRolledBackVersion = null;
                 showUpdateBanner();
                 if (storageFeedbackEl) storageFeedbackEl.textContent = "A new version is ready to install.";
             } else {
-                if (storageFeedbackEl) storageFeedbackEl.textContent = "You are on the latest cached version.";
+                const status = await refreshSwUi();
+                if (status?.rolledBackFrom) {
+                    pendingRolledBackVersion = status.rolledBackFrom;
+                    showUpdateBanner();
+                    if (storageFeedbackEl) {
+                        storageFeedbackEl.textContent = `Version v${status.rolledBackFrom} is cached and ready to re-apply.`;
+                    }
+                } else {
+                    if (storageFeedbackEl) storageFeedbackEl.textContent = "You are on the latest cached version.";
+                }
             }
         } catch {
-            if (storageFeedbackEl) storageFeedbackEl.textContent = "Could not check for updates right now (offline or unreachable).";
+            const status = await refreshSwUi();
+            if (status?.rolledBackFrom) {
+                pendingRolledBackVersion = status.rolledBackFrom;
+                showUpdateBanner();
+                if (storageFeedbackEl) {
+                    storageFeedbackEl.textContent = `Offline, but version v${status.rolledBackFrom} is cached and ready to re-apply.`;
+                }
+            } else if (storageFeedbackEl) {
+                storageFeedbackEl.textContent = "Could not check for updates right now (offline or unreachable).";
+            }
         } finally {
             checkUpdateButton.disabled = false;
         }
     });
+
+    reapplyButton?.addEventListener("click", () => void applyRolledBackUpdate());
 
     rollbackButton?.addEventListener("click", async () => {
         if (!canReload()) {
@@ -427,11 +485,14 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
         }
         if ("caches" in window) {
             const scopeId = encodeURIComponent(new URL(".", window.location.href).pathname);
-            const prefix = `anki-app::${scopeId}::`;
+            const legacyPrefix = `anki-app::${scopeId}::`;
+            const blobsName = `anki-blobs::${scopeId}`;
             const metaName = `anki-sw-meta::${scopeId}`;
             const keys = await caches.keys();
             await Promise.all(
-                keys.filter((key) => key.startsWith(prefix) || key === metaName).map((key) => caches.delete(key)),
+                keys
+                    .filter((key) => key.startsWith(legacyPrefix) || key === blobsName || key === metaName)
+                    .map((key) => caches.delete(key)),
             );
         }
         if (swRegistration) {

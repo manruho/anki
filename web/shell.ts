@@ -10,8 +10,10 @@ import UpstreamScreen from "./UpstreamScreen.svelte";
 import type { loadDeckOptions } from "./deck-options";
 import { activeProfileId, selectedLocale } from "./browser-settings";
 
-export type Route = { page: "study" | "stats" | "preferences" | "profiles" } | { page: "card-info" | "deck-options"; id: bigint };
-export type CollectionChange = "current-deck" | "import" | "review" | "deck-options" | "preferences";
+export type Route = { page: "study" | "stats" | "preferences" | "profiles" }
+    | { page: "card-info" | "deck-options"; id: bigint }
+    | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
+export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "deck-options" | "preferences";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -26,6 +28,8 @@ export function routeHref(route: Route): string {
         case "profiles": return "#profiles";
         case "card-info": return `#card-info/${route.id}`;
         case "deck-options": return `#deck-options/${route.id}`;
+        case "add-note": return route.noteId === undefined ? "#add-note" : `#edit-note/${route.noteId}`;
+        case "note-types": return "#note-types";
     }
 }
 
@@ -34,6 +38,13 @@ function readRoute(): Route | undefined {
     if (location.hash === "#stats") return { page: "stats" };
     if (location.hash === "#preferences") return { page: "preferences" };
     if (location.hash === "#profiles") return { page: "profiles" };
+    if (location.hash === "#add-note") return { page: "add-note" };
+    if (location.hash === "#note-types") return { page: "note-types" };
+    const noteId = /^#edit-note\/([1-9]\d*)$/.exec(location.hash)?.[1];
+    if (noteId) {
+        const value = BigInt(noteId);
+        if (BigInt.asIntN(64, value) === value) return { page: "add-note", noteId: value };
+    }
     const match = /^#(card-info|deck-options)\/(-?\d+)$/.exec(location.hash);
     if (match) {
         const page = match[1] === "card-info" ? "card-info" : "deck-options";
@@ -53,6 +64,8 @@ const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
 const preferencesLink = document.querySelector<HTMLAnchorElement>("#preferences-link")!;
 const profilesLink = document.querySelector<HTMLAnchorElement>("#profiles-link")!;
+const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
+const noteTypesLink = document.querySelector<HTMLAnchorElement>("#note-types-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const dialog = document.querySelector<HTMLDialogElement>("#shell-dialog")!;
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
@@ -62,7 +75,6 @@ let collection: Promise<void>;
 let screen: ReturnType<typeof mount> | undefined;
 let navigation = 0;
 let dialogRequest = 0;
-let renderedHash = "";
 let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
 let closeDeckOptionsModals: (() => Promise<void>) | undefined;
@@ -122,30 +134,13 @@ function setCurrent(link: HTMLAnchorElement, current: boolean): void {
     else link.removeAttribute("aria-current");
 }
 
-async function changeRoute(): Promise<void> {
-    const hash = location.hash;
-    const options = deckOptions;
-    if (hash === renderedHash) return;
-    if (options) {
-        await options.commitEditing();
-        if (hash !== location.hash) return;
-        if (options.state.busy || (options.state.hasPendingChanges() && !confirm(cardTemplatesDiscardChanges()))) {
-            history.replaceState(null, "", renderedHash || location.pathname + location.search);
-            return;
-        }
-    }
-    await renderRoute(true);
-}
-
-async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
+async function renderRoute(route: Route | undefined, moveFocus: boolean, saved = false): Promise<void> {
     const request = ++navigation;
     if (closeDeckOptionsModals) {
         await closeDeckOptionsModals();
         if (request !== navigation) return;
         closeDeckOptionsModals = undefined;
     }
-    const route = readRoute();
-    renderedHash = location.hash;
     deckOptions = undefined;
     if (screen) {
         void unmount(screen);
@@ -159,21 +154,18 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     setCurrent(statsLink, route?.page === "stats");
     setCurrent(preferencesLink, route?.page === "preferences");
     setCurrent(profilesLink, route?.page === "profiles");
-    study.hidden = route?.page !== "study";
-    workspace.hidden = route?.page === "study";
-    if (workspace.hidden) {
-        if (moveFocus) {
-            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
-            document.querySelector<HTMLElement>(target)!.focus();
-        }
-        return;
-    }
+    setCurrent(addNoteLink, route?.page === "add-note");
+    setCurrent(noteTypesLink, route?.page === "note-types");
+    const collectionPage = route?.page === "study" || route?.page === "add-note" || route?.page === "note-types";
+    study.hidden = !collectionPage;
+    workspace.hidden = collectionPage;
+    if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info"
         : route?.page === "deck-options" ? "Deck options" : route?.page === "preferences" ? "Preferences"
         : route?.page === "profiles" ? "Profiles" : "Page not found";
     if (moveFocus) screenTitle.focus();
-    if (!route || route.page === "study") {
-        showScreenError("Select Study or Statistics to continue.");
+    if (!route) {
+        showScreenError("Select a page from the navigation to continue.");
         return;
     }
     workspace.setAttribute("aria-busy", "true");
@@ -219,7 +211,7 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
                 onError: showScreenError,
                 async onSaved() {
                     collectionDidChange("deck-options");
-                    if (request === navigation) await renderRoute(false, true);
+                    if (request === navigation) await renderRoute(route, false, true);
                 },
             });
             if (request !== navigation) return;
@@ -249,7 +241,37 @@ async function renderRoute(moveFocus: boolean, saved = false): Promise<void> {
     }
 }
 
-export function startShell(): Promise<void> {
+export function startShell({ canLeave, onRoute }: {
+    canLeave: () => boolean;
+    onRoute: (route: Route | undefined, moveFocus: boolean, opened: Promise<void>) => void;
+}): Promise<void> {
+    let activeHash: string | undefined;
+    let activeHistoryIndex = 0;
+    async function navigate(moveFocus: boolean): Promise<void> {
+        const { hash } = location;
+        if (hash === activeHash) return;
+        const options = deckOptions;
+        if (options) await options.commitEditing();
+        if (hash !== location.hash) return;
+        const historyIndex: number | undefined = history.state?.ankiRouteIndex;
+        if ((options && (options.state.busy || (options.state.hasPendingChanges() && !confirm(cardTemplatesDiscardChanges()))))
+            || !canLeave()) {
+            history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
+            return;
+        }
+        activeHistoryIndex = historyIndex ?? activeHistoryIndex + 1;
+        if (historyIndex === undefined) {
+            history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
+        }
+        activeHash = hash;
+        const route = readRoute();
+        void renderRoute(route, moveFocus);
+        onRoute(route, moveFocus, opened);
+        if (moveFocus && route?.page === "study") {
+            const target = hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
+    }
     try {
         const saved = localStorage.getItem("anki-web-theme");
         if (saved === "light" || saved === "dark") theme.value = saved;
@@ -271,7 +293,7 @@ export function startShell(): Promise<void> {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    window.addEventListener("hashchange", () => void changeRoute());
+    window.addEventListener("hashchange", () => void navigate(true));
     screenContent.addEventListener("focusin", ({ target }) => {
         focusedDeckInput = deckOptions && (target instanceof HTMLTextAreaElement ||
             (target instanceof HTMLInputElement && (target.type === "text" || target.type === "number")))
@@ -286,7 +308,7 @@ export function startShell(): Promise<void> {
         }
     });
     collectionChanges.addEventListener("change", () => {
-        if (!deckOptions && readRoute()?.page === "stats") void renderRoute(false);
+        if (activeHash === "#stats") void renderRoute({ page: "stats" }, false);
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
@@ -306,6 +328,6 @@ export function startShell(): Promise<void> {
     const opened = collection;
     collection = translations;
     void translations.catch(() => {});
-    void renderRoute(false);
+    void navigate(false);
     return opened;
 }
