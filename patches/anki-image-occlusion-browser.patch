@@ -1,0 +1,29 @@
+diff --git a/ts/routes/image-occlusion/mask-editor.ts b/ts/routes/image-occlusion/mask-editor.ts
+index 1d44b3c..5c7e8b1 100644
+--- a/ts/routes/image-occlusion/mask-editor.ts
++++ b/ts/routes/image-occlusion/mask-editor.ts
+@@ -5,6 +5,7 @@ import { protoBase64 } from "@bufbuild/protobuf";
+ import { getImageForOcclusion, getImageOcclusionNote } from "@generated/backend";
+ import * as tr from "@generated/ftl";
+ import { fabric } from "fabric";
++import { mount } from "svelte";
+ import { get } from "svelte/store";
+ 
+ import { optimumCssSizeForCanvas } from "./canvas-scale";
+@@ -50,13 +51,14 @@ export const setupMaskEditorForEdit = async (
+     const clozeNoteResponse = await getImageOcclusionNote({ noteId: BigInt(noteId) });
+     const kind = clozeNoteResponse.value?.case;
+     if (!kind || kind === "error") {
+-        new Toast({
++        mount(Toast, {
+             target: document.body,
+             props: {
+                 message: tr.notetypesErrorGettingImagecloze(),
+                 type: "error",
++                showToast: true,
+             },
+-        }).$set({ showToast: true });
++        });
+         throw "error getting cloze";
+     }
+ 

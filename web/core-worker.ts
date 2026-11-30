@@ -35,6 +35,8 @@ type Request = { id: number } & (
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
+    | { action: "stage-image"; name: string; bytes: Uint8Array }
+    | { action: "unstage-image"; path: string }
 );
 
 const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
@@ -183,6 +185,26 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             if (!request.name || /[\/\\\0]/.test(request.name) || [".", ".."].includes(request.name)) return null;
             const path = `${mediaFolderPath}/${request.name}`;
             return module.FS.analyzePath(path).exists ? module.FS.readFile(path) : null;
+        }
+        case "stage-image": {
+            const dir = "/tmp/anki/io";
+            if (!module.FS.analyzePath(dir).exists) module.FS.mkdir(dir);
+            const rawName = request.name.split(/[\\/]/).pop() ?? "image.png";
+            const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_") || "image.png";
+            const extMatch = /\.([a-zA-Z0-9]+)$/.exec(safeName);
+            const ext = extMatch?.[1]?.toLowerCase() ?? "";
+            const allowed = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "avif"]);
+            const finalName = allowed.has(ext) ? safeName : `${safeName}.png`;
+            const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${finalName}`;
+            const path = `${dir}/${uniqueName}`;
+            module.FS.writeFile(path, request.bytes);
+            return new TextEncoder().encode(path);
+        }
+        case "unstage-image": {
+            if (request.path.startsWith("/tmp/anki/io/") && !request.path.includes("..") && module.FS.analyzePath(request.path).exists) {
+                module.FS.unlink(request.path);
+            }
+            return;
         }
     }
 }

@@ -1,11 +1,15 @@
 import { cardStats, searchCards } from "@generated/backend";
-import { actionsCardInfo, firstLanguage, statisticsTitle } from "@generated/ftl";
+import { actionsCardInfo, firstLanguage, notetypesImageOcclusionName, statisticsTitle } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "card-info"; id: bigint };
+export type Route =
+    | { page: "study" }
+    | { page: "stats" }
+    | { page: "card-info"; id: bigint }
+    | { page: "image-occlusion"; noteId?: bigint };
 export type CollectionChange = "current-deck" | "import" | "review";
 export const collectionChanges = new EventTarget();
 
@@ -18,12 +22,19 @@ export function routeHref(route: Route): string {
         case "study": return "#study";
         case "stats": return "#stats";
         case "card-info": return `#card-info/${route.id}`;
+        case "image-occlusion": return route.noteId !== undefined ? `#image-occlusion/${route.noteId}` : "#image-occlusion";
     }
 }
 
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#image-occlusion") return { page: "image-occlusion" };
+    const ioId = /^#image-occlusion\/(\d+)$/.exec(location.hash)?.[1];
+    if (ioId) {
+        const value = BigInt(ioId);
+        if (BigInt.asIntN(64, value) === value) return { page: "image-occlusion", noteId: value };
+    }
     const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
     if (id) {
         const value = BigInt(id);
@@ -39,6 +50,7 @@ const screenStatus = document.querySelector<HTMLElement>("#screen-status")!;
 const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
+const ioLink = document.querySelector<HTMLAnchorElement>("#io-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const dialog = document.querySelector<HTMLDialogElement>("#shell-dialog")!;
@@ -116,6 +128,7 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     screenStatus.textContent = "";
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
+    setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
@@ -123,10 +136,13 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
         if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
         return;
     }
-    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info" : "Page not found";
+    screenTitle.textContent = route?.page === "stats" ? "Statistics"
+        : route?.page === "card-info" ? "Card info"
+        : route?.page === "image-occlusion" ? "Image Occlusion"
+        : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route || route.page === "study") {
-        showScreenError("Select Study or Statistics to continue.");
+        showScreenError("Select Study, Image Occlusion, or Statistics to continue.");
         return;
     }
     workspace.setAttribute("aria-busy", "true");
@@ -134,11 +150,19 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     try {
         await collection;
         if (request !== navigation) return;
-        screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
+        screenTitle.textContent = route.page === "stats" ? statisticsTitle()
+            : route.page === "card-info" ? actionsCardInfo()
+            : notetypesImageOcclusionName();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
-            : await import("@anki/routes/card-info/CardInfo.svelte");
-        const props = route.page === "card-info" ? { stats: await cardStats({ cid: route.id }, readOnly) } : {};
+            : route.page === "card-info"
+            ? await import("@anki/routes/card-info/CardInfo.svelte")
+            : await import("./ImageOcclusionScreen.svelte");
+        const props = route.page === "card-info"
+            ? { stats: await cardStats({ cid: route.id }, readOnly) }
+            : route.page === "image-occlusion"
+            ? { initialNoteId: route.noteId }
+            : {};
         if (request === navigation) screen = mount(UpstreamScreen, { target: screenContent, props: { screen: component, props } });
     } catch (error) {
         if (request === navigation) showScreenError(error);
@@ -182,6 +206,7 @@ export function startShell(): Promise<void> {
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
+        ioLink.textContent = notetypesImageOcclusionName();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
     });

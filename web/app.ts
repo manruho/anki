@@ -7,7 +7,8 @@ import type { SchedulingStates } from "@generated/anki/scheduler_pb";
 import { importPackage, readMedia, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
-import { collectionDidChange, routeHref, startShell } from "./shell";
+import { IO_CARD_EXTRA_CSS, enhanceImageOcclusionCard } from "./io-review";
+import { collectionChanges, collectionDidChange, routeHref, startShell } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -20,6 +21,7 @@ const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
+const editIo = byId<HTMLAnchorElement>("edit-io");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
@@ -73,6 +75,7 @@ function showEmpty(title: string, description: string): void {
     reveal.hidden = true;
     ratings.hidden = true;
     cardInfo.hidden = true;
+    editIo.hidden = true;
 }
 
 function renderNodes(nodes: RenderedTemplateNode[]): string {
@@ -115,7 +118,7 @@ function disableNavigation(content: DocumentFragment): void {
     }
 }
 
-async function frameSource(text: string, css: string, questionSide: boolean): Promise<string> {
+async function frameSource(text: string, css: string, questionSide: boolean): Promise<{ html: string; isIo: boolean }> {
     const side = await extractAvTags({ text, questionSide }, readOnly);
     const template = document.createElement("template");
     template.innerHTML = side.text;
@@ -131,6 +134,7 @@ async function frameSource(text: string, css: string, questionSide: boolean): Pr
             else node.removeAttribute(attr);
         }
     }));
+    const isIo = await enhanceImageOcclusionCard(template.content, css);
     for (const { value } of side.avTags) {
         if (value.case !== "soundOrVideo") continue;
         const url = await mediaUrl(value.value);
@@ -144,7 +148,11 @@ async function frameSource(text: string, css: string, questionSide: boolean): Pr
 
     const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
     const safeCss = css.replace(/<\/style/gi, "<\\/style");
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video{max-width:100%}${safeCss}</style></head><body class="card">${template.innerHTML}</body></html>`;
+    const extraCss = isIo ? IO_CARD_EXTRA_CSS : "";
+    return {
+        html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video{max-width:100%}${safeCss}${extraCss}</style></head><body class="card">${template.innerHTML}</body></html>`,
+        isIo,
+    };
 }
 
 async function refreshDecks(): Promise<void> {
@@ -193,13 +201,19 @@ async function nextCard(): Promise<void> {
         frameSource(renderNodes(rendered.questionNodes), rendered.css, true),
         frameSource(renderNodes(rendered.answerNodes), rendered.css, false),
     ]);
-    card = { id, states: next.states, startedAt: performance.now(), answer };
-    frame.srcdoc = question;
+    card = { id, states: next.states, startedAt: performance.now(), answer: answer.html };
+    frame.srcdoc = question.html;
     frame.hidden = false;
     empty.hidden = true;
     reveal.hidden = false;
     cardInfo.href = routeHref({ page: "card-info", id });
     cardInfo.hidden = false;
+    if (question.isIo || answer.isIo) {
+        editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
+        editIo.hidden = false;
+    } else {
+        editIo.hidden = true;
+    }
 }
 
 reveal.onclick = () => void run(async () => {
@@ -275,7 +289,26 @@ packageInput.onchange = () => {
     });
 };
 
+let studyDirty = false;
+collectionChanges.addEventListener("change", (event) => {
+    const detail = (event as CustomEvent<string>).detail;
+    if (detail === "import" || detail === "current-deck") {
+        if (location.hash !== "" && location.hash !== "#study") {
+            studyDirty = true;
+        }
+    }
+});
+
 const opened = startShell();
+window.addEventListener("hashchange", () => {
+    if (ready && studyDirty && (location.hash === "" || location.hash === "#study")) {
+        studyDirty = false;
+        void run(async () => {
+            await refreshDecks();
+            await nextCard();
+        });
+    }
+});
 void run(async () => {
     try {
         await opened;
