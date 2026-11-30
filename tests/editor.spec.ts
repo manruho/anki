@@ -337,6 +337,24 @@ test("canceling browser Back keeps the previous route in history", async ({ page
     await expect(page.getByRole("heading", { name: "Note types", exact: true })).toBeVisible();
 });
 
+test("previews the first existing deletion of a saved cloze note without c1", async ({ page }) => {
+    await page.goto("./#add-note");
+    await page.getByRole("combobox", { name: "Note type", exact: true }).selectOption({ label: "Cloze" }, { timeout: 30_000 });
+    await page.getByLabel("Text", { exact: true }).fill("{{c3::Third deletion}} before {{c2::Second deletion}}");
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    const noteId = await page.getByLabel("Note ID").inputValue();
+    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await page.getByRole("combobox", { name: "Manage note type" }).selectOption({ label: "Cloze · 1 notes" });
+    await page.getByLabel("Preview note ID").fill(noteId);
+    const preview = page.frameLocator('[title="Card preview"]');
+    await expect(preview.locator("body")).toHaveClass("card card2");
+    await expect(preview.locator(".cloze")).toHaveText("[...]");
+    await expect(preview.locator("#qa")).toContainText("Third deletion");
+    await page.getByRole("combobox", { name: "Preview side" }).selectOption("back");
+    await expect(preview.locator(".cloze")).toHaveText("Second deletion");
+});
+
 test("manages stock, cloned and edited note types and previews unsaved templates safely", async ({ page }) => {
     await page.goto("./#note-types");
     const manager = page.getByRole("combobox", { name: "Manage note type" });

@@ -1,9 +1,10 @@
 import {
-    addNotetype, addNotetypeLegacy, getNote, getNotetype, getNotetypeNamesAndCounts, getStockNotetypeLegacy,
+    addNotetype, addNotetypeLegacy, clozeNumbersInNote, getNote, getNotetype, getNotetypeNamesAndCounts, getStockNotetypeLegacy,
     newNote, removeNotetype, renderUncommittedCard, updateNotetype,
 } from "../../.build/generated/backend";
 import { Notetype_Config_Kind, Notetype_Field, Notetype_Template, StockNotetype_Kind, type Notetype } from "../../.build/generated/anki/notetypes_pb";
 import type { RenderCardResponse } from "../../.build/generated/anki/card_rendering_pb";
+import { UInt32 } from "../../.build/generated/anki/generic_pb";
 import type { Note } from "../../.build/generated/anki/notes_pb";
 import { saveCollection } from "../../.build/generated/post";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "../editor/ui";
@@ -279,17 +280,28 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             previewTimer = window.setTimeout(async () => {
                 try {
                     let note = sample;
+                    let cardOrd = templateIndex;
+                    let previewTemplate = template;
                     const id = previewNoteId;
                     if (id) {
                         if (!/^[1-9]\d*$/.test(id)) throw new Error("Enter a valid note ID.");
                         note = await getNote({ nid: BigInt(id) }, readOnly);
                         if (note.notetypeId !== type.id) throw new Error("Choose a note that uses this note type.");
+                        if (type.config?.kind === Notetype_Config_Kind.CLOZE) {
+                            const { numbers } = await clozeNumbersInNote(note, readOnly);
+                            const firstCloze = numbers.sort((a, b) => a - b).find((number) => number > 0);
+                            if (firstCloze !== undefined) {
+                                cardOrd = firstCloze - 1;
+                                previewTemplate = template.clone();
+                                previewTemplate.ord = new UInt32({ val: cardOrd });
+                            }
+                        }
                     }
                     const rendered = await renderUncommittedCard({
-                        note, cardOrd: templateIndex, template, fillEmpty: !id,
+                        note, cardOrd, template: previewTemplate, fillEmpty: !id,
                     }, readOnly);
                     rendered.css = css.css;
-                    const html = await deps.renderPreview(rendered, templateIndex, sides.value === "front");
+                    const html = await deps.renderPreview(rendered, cardOrd, sides.value === "front");
                     if (revision !== previewRevision || !frame.isConnected) return;
                     frame.srcdoc = html;
                     frame.hidden = false;
