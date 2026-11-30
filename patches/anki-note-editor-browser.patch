@@ -1,0 +1,298 @@
+diff --git a/ts/editor/CollapseLabel.svelte b/ts/editor/CollapseLabel.svelte
+index 57efba4..e9a6d31 100644
+--- a/ts/editor/CollapseLabel.svelte
++++ b/ts/editor/CollapseLabel.svelte
+@@ -10,20 +10,32 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ 
+     export let collapsed: boolean;
+     export let tooltip: string;
++    export let tabbable = false;
+ 
+     const dispatch = createEventDispatcher();
+ 
+     function toggle() {
+         dispatch("toggle");
+     }
++
++    const desktopKeydown = onEnterOrSpace(toggle);
++
++    function keydown(event: KeyboardEvent) {
++        if (!tabbable) {
++            desktopKeydown(event);
++        } else if (event.key === "Enter" || event.key === " ") {
++            event.preventDefault();
++            toggle();
++        }
++    }
+ </script>
+ 
+ <span
+     class="collapse-label"
+     title={tooltip}
+     on:click|stopPropagation={toggle}
+-    on:keydown={onEnterOrSpace(() => toggle())}
+-    tabindex="-1"
++    on:keydown={keydown}
++    tabindex={tabbable ? 0 : -1}
+     role="button"
+     aria-expanded={!collapsed}
+ >
+diff --git a/ts/editor/Fields.svelte b/ts/editor/Fields.svelte
+index c918688..47ea5ad 100644
+--- a/ts/editor/Fields.svelte
++++ b/ts/editor/Fields.svelte
+@@ -4,17 +4,22 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ -->
+ <script lang="ts">
+     import ScrollArea from "$lib/components/ScrollArea.svelte";
++    export let inline = false;
+ </script>
+ 
+ <!--
+ @component
+ Contains the fields. This contains the scrollable area.
+ -->
++{#if inline}
++    <div class="fields"><slot /></div>
++{:else}
+ <ScrollArea>
+     <div class="fields">
+         <slot />
+     </div>
+ </ScrollArea>
++{/if}
+ 
+ <style lang="scss">
+     .fields {
+diff --git a/ts/editor/LabelContainer.svelte b/ts/editor/LabelContainer.svelte
+index 3b60ad5..f48c1c8 100644
+--- a/ts/editor/LabelContainer.svelte
++++ b/ts/editor/LabelContainer.svelte
+@@ -8,12 +8,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     import CollapseLabel from "./CollapseLabel.svelte";
+ 
+     export let collapsed: boolean;
++    export let tabbable = false;
+ 
+     $: tooltip = collapsed ? tr.editingExpandField() : tr.editingCollapseField();
+ </script>
+ 
+ <div class="label-container">
+-    <CollapseLabel {collapsed} {tooltip} on:toggle>
++    <CollapseLabel {collapsed} {tooltip} {tabbable} on:toggle>
+         <slot name="field-name" />
+     </CollapseLabel>
+     <slot />
+diff --git a/ts/editor/NoteEditor.svelte b/ts/editor/NoteEditor.svelte
+index 17ced57..7b0abdf 100644
+--- a/ts/editor/NoteEditor.svelte
++++ b/ts/editor/NoteEditor.svelte
+@@ -22,6 +22,14 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         toolbar: EditorToolbarAPI;
+     }
+ 
++    export interface BrowserEditor {
++        fields: [string, string][];
++        cloze: boolean[];
++        rtl: boolean[];
++        tags: string[];
++        canCollapseField(index: number): boolean;
++    }
++
+     import { registerPackage } from "@tslib/runtime-require";
+ 
+     import contextProperty from "$lib/sveltelib/context-property";
+@@ -56,7 +64,6 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ 
+     import {
+         type ImageLoadedEvent,
+-        resetIOImage,
+     } from "../routes/image-occlusion/mask-editor";
+     import { ChangeTimer } from "../editable/change-timer";
+     import { clearableArray } from "./destroyable";
+@@ -78,6 +85,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     import type { NotetypeIdAndModTime, SessionOptions } from "./types";
+     import { EditorState } from "./types";
+ 
++    export let browser: BrowserEditor | undefined = undefined;
++
+     function quoteFontFamily(fontFamily: string): string {
+         // generic families (e.g. sans-serif) must not be quoted
+         if (!/^[-a-z]+$/.test(fontFamily)) {
+@@ -106,6 +115,14 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ 
+     const fieldStores: Writable<string>[] = [];
+     let fieldNames: string[] = [];
++    export function setField(index: number, value: string): void {
++        fieldStores[index].set(value);
++    }
++
++    export function readDraft(): { fields: string[]; tags: string[] } {
++        return { fields: fieldStores.map((store) => get(store)), tags: get(tags) };
++    }
++
+     export function setFields(fs: [string, string][]): void {
+         // this is a bit of a mess -- when moving to Rust calls, we should make
+         // sure to have two backend endpoints for:
+@@ -297,6 +314,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     }
+ 
+     function updateField(index: number, content: string): void {
++        if (browser) return;
+         fieldSave.schedule(
+             () =>
+                 bridgeCommand(
+@@ -418,10 +436,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     import Shortcut from "$lib/components/Shortcut.svelte";
+ 
+     import { mathjaxConfig } from "../editable/mathjax-element.svelte";
+-    import ImageOcclusionPage from "../routes/image-occlusion/ImageOcclusionPage.svelte";
+     import ImageOcclusionPicker from "../routes/image-occlusion/ImageOcclusionPicker.svelte";
+     import type { IOMode } from "../routes/image-occlusion/lib";
+-    import { exportShapesToClozeDeletions } from "../routes/image-occlusion/shapes/to-cloze";
+     import {
+         hideAllGuessOne,
+         ioImageLoadedStore,
+@@ -433,6 +449,8 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     $: isIOImageLoaded = false;
+     $: ioImageLoadedStore.set(isIOImageLoaded);
+     let imageOcclusionMode: IOMode | undefined;
++    let imageOcclusionPage: typeof import("../routes/image-occlusion/ImageOcclusionPage.svelte").default | undefined;
++    let exportShapesToClozeDeletions: typeof import("../routes/image-occlusion/shapes/to-cloze").exportShapesToClozeDeletions;
+     let ioFields = new ImageOcclusionFieldIndexes({});
+ 
+     function pickIOImage() {
+@@ -447,7 +465,14 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+ 
+     async function setupMaskEditor(options: { html: string; mode: IOMode }) {
+         imageOcclusionMode = undefined;
+-        await tick();
++        const [{ default: page }, { resetIOImage }, shapes] = await Promise.all([
++            import("../routes/image-occlusion/ImageOcclusionPage.svelte"),
++            import("../routes/image-occlusion/mask-editor"),
++            import("../routes/image-occlusion/shapes/to-cloze"),
++            tick(),
++        ]);
++        imageOcclusionPage = page;
++        exportShapesToClozeDeletions = shapes.exportShapesToClozeDeletions;
+         imageOcclusionMode = options.mode;
+         if (options.mode.kind === "add" && !("clonedNoteId" in options.mode)) {
+             fieldStores[ioFields.image].set(options.html);
+@@ -542,6 +567,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     }
+ 
+     function signalEditorState(newState: EditorState) {
++        if (browser) return;
+         tick().then(() => {
+             globalThis.editorState = newState;
+             bridgeCommand(`editorState:${newState}:${lastEditorState}`);
+@@ -564,6 +590,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     }
+ 
+     onMount(() => {
++        if (browser) return;
+         function wrap(before: string, after: string): void {
+             if (!$focusedInput || !editingInputIsRichText($focusedInput)) {
+                 return;
+@@ -633,6 +660,16 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     setContextProperty(api);
+     setupLifecycleHooks(api);
+ 
++    if (browser) {
++        setCollapsed(browser.fields.map(() => false));
++        setClozeFields(browser.cloze);
++        setDescriptions(browser.fields.map(() => ""));
++        setFonts(browser.rtl.map((rtl) => ["system-ui", 16, rtl]));
++        setPlainTexts(browser.fields.map(() => true));
++        setFields(browser.fields);
++        setTags(browser.tags);
++    }
++
+     $: tagAmount = $tags.length;
+ </script>
+ 
+@@ -645,6 +682,31 @@ Functionality exclusive to specific note-editing views (e.g. in the browser or
+ the AddCards dialog) should be implemented in the user of this component.
+ -->
+ <div class="note-editor">
++    {#if browser}
++        <Fields inline>
++            {#each fieldsData as field, index}
++                <EditorField {field} {index} content={fieldStores[index]} api={fields[index]} collapsed={fieldsCollapsed[index]}>
++                    <svelte:fragment slot="field-label">
++                        <LabelContainer
++                            collapsed={fieldsCollapsed[index]}
++                            tabbable
++                            on:toggle={() => {
++                                if (fieldsCollapsed[index] || browser?.canCollapseField(index)) {
++                                    fieldsCollapsed[index] = !fieldsCollapsed[index];
++                                }
++                            }}
++                        >
++                            <LabelName slot="field-name">{field.name}</LabelName>
++                        </LabelContainer>
++                    </svelte:fragment>
++                    <svelte:fragment slot="plain-text-input">
++                        <slot name="browser-field" {index} />
++                    </svelte:fragment>
++                </EditorField>
++            {/each}
++        </Fields>
++        <slot name="browser-tags" />
++    {:else}
+     <EditorToolbar {size} {wrap} api={toolbar}>
+         <slot slot="notetypeButtons" name="notetypeButtons" />
+     </EditorToolbar>
+@@ -660,9 +722,9 @@ the AddCards dialog) should be implemented in the user of this component.
+         </Absolute>
+     {/if}
+ 
+-    {#if imageOcclusionMode && ($ioMaskEditorVisible || imageOcclusionMode?.kind === "add")}
++    {#if imageOcclusionPage && imageOcclusionMode && ($ioMaskEditorVisible || imageOcclusionMode?.kind === "add")}
+         <div style="display: {$ioMaskEditorVisible ? 'block' : 'none'};">
+-            <ImageOcclusionPage
++            <svelte:component this={imageOcclusionPage}
+                 mode={imageOcclusionMode}
+                 on:save={saveOcclusions}
+                 on:image-loaded={onImageLoaded}
+@@ -813,6 +875,7 @@ the AddCards dialog) should be implemented in the user of this component.
+             <TagEditor {tags} on:tagsupdate={saveTags} />
+         </Collapsible>
+     {/if}
++    {/if}
+ </div>
+ 
+ <style lang="scss">
+@@ -822,26 +885,26 @@ the AddCards dialog) should be implemented in the user of this component.
+         height: 100%;
+     }
+ 
+-    :global(.image-occlusion) {
++    .note-editor :global(.image-occlusion) {
+         position: fixed;
+     }
+ 
+-    :global(.image-occlusion .tab-buttons) {
++    .note-editor :global(.image-occlusion .tab-buttons) {
+         display: none !important;
+     }
+ 
+-    :global(.image-occlusion .top-tool-bar-container) {
++    .note-editor :global(.image-occlusion .top-tool-bar-container) {
+         margin-left: 28px !important;
+     }
+-    :global(.top-tool-bar-container .icon-button) {
++    .note-editor :global(.image-occlusion .top-tool-bar-container .icon-button) {
+         height: 36px !important;
+         line-height: 1;
+     }
+-    :global(.image-occlusion .tool-bar-container) {
++    .note-editor :global(.image-occlusion .tool-bar-container) {
+         top: unset !important;
+         margin-top: 2px !important;
+     }
+-    :global(.image-occlusion .sticky-footer) {
++    .note-editor :global(.image-occlusion .sticky-footer) {
+         display: none;
+     }
+ </style>

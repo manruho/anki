@@ -11,7 +11,7 @@ import { initImportExportUI } from "./import-export";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
-import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, type CollectionChange, type Route, type StudyRoute } from "./shell";
+import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, upstreamReady, type CollectionChange, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
 import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
@@ -410,6 +410,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
         };
         const deps = { changed, withCollection };
         const mounted = opened.then(async () => {
+            if (editorRoute.page === "add-note") await upstreamReady();
             if (!panel.isConnected) return;
             return editorRoute.page === "note-types" ? mountNotetypes(panel, {
                 ...deps,
