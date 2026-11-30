@@ -1,3 +1,4 @@
+import katex from "katex";
 import renderMathInElement from "katex/contrib/auto-render";
 import "katex/contrib/mhchem";
 
@@ -9,6 +10,7 @@ type ResolveMedia = ReturnType<typeof createMediaResolver>;
 const readOnly = { persist: false };
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
 const mathIgnoredTags = ["script", "noscript", "style", "textarea", "pre", "code", "option"];
+const mathOptions = { output: "mathml", trust: false, maxExpand: 1000 } as const;
 
 function renderNodes(nodes: RenderedTemplateNode[]): string {
     return nodes.map(({ value }) => value.case === "text" ? value.value
@@ -102,6 +104,16 @@ function supportsInlinePlayer(node: Text): boolean {
     return true;
 }
 
+function rendersMath(text: string, displayMode: boolean): boolean {
+    try {
+        katex.renderToString(text, { ...mathOptions, displayMode, throwOnError: true });
+        return true;
+    } catch (error) {
+        if (error instanceof katex.ParseError) return false;
+        throw error;
+    }
+}
+
 function normalizeMathLineBreaks(content: HTMLElement): void {
     const parents = new Set(Array.from(content.querySelectorAll("br"), br => br.parentElement!));
     const ignored = mathIgnoredTags.join(", ");
@@ -112,13 +124,23 @@ function normalizeMathLineBreaks(content: HTMLElement): void {
 
         function flush(): void {
             if (breaks.length) {
-                let index = 0;
-                for (const match of text.matchAll(/\\\(.*?\\\)|\\\[.*?\\\]/gs)) {
-                    const end = match.index + match[0].length;
-                    while (index < breaks.length && breaks[index].offset < end) {
-                        const { node, offset } = breaks[index++];
-                        if (offset > match.index) node.replaceWith("\n");
+                let open: { offset: number; display: boolean } | undefined;
+                let nextBreak = 0;
+                for (const { 0: token, index } of text.matchAll(/\\(?:[()[\]]|\\)/g)) {
+                    if (token === "\\\\") continue;
+                    if (token === "\\(" || token === "\\[") {
+                        open = { offset: index + token.length, display: token === "\\[" };
+                        continue;
                     }
+                    if (!open || open.display !== (token === "\\]")) continue;
+                    while (nextBreak < breaks.length && breaks[nextBreak].offset < open.offset) nextBreak++;
+                    if (nextBreak < breaks.length && breaks[nextBreak].offset < index
+                        && rendersMath(text.slice(open.offset, index), open.display)) {
+                        while (nextBreak < breaks.length && breaks[nextBreak].offset < index) {
+                            breaks[nextBreak++].node.replaceWith("\n");
+                        }
+                    }
+                    open = undefined;
                 }
             }
             text = "";
@@ -162,9 +184,7 @@ async function frameSource(
             { left: "\\(", right: "\\)", display: false },
             { left: "\\[", right: "\\]", display: true },
         ],
-        output: "mathml",
-        trust: false,
-        maxExpand: 1000,
+        ...mathOptions,
         errorCallback: () => {},
     });
 

@@ -45,9 +45,16 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect(question).toBeVisible();
     await expect(card.locator(".solution")).toBeVisible();
     await expect(card.locator("math[display=block] msqrt")).toBeVisible();
-    await expect(card.locator(".solution br")).toHaveCount(1);
+    await expect(card.locator(".solution > br")).toHaveCount(1);
     await expect(card.locator("img.latex")).toHaveJSProperty("naturalWidth", 24);
     await page.screenshot({ path: testInfo.outputPath("media-answer.png") });
+    const unclosed = card.locator(".unclosed-math");
+    await expect(unclosed).toContainText("\\(unfinished");
+    await expect(unclosed.locator("br")).toHaveCount(1);
+    await expect(unclosed.locator("math msup mi")).toHaveText("x");
+    const invalid = card.locator(".invalid-math");
+    await expect(invalid.locator("br")).toHaveCount(1);
+    await expect(invalid.locator("math")).toHaveCount(0);
 
     await page.reload();
     await expect(question).toBeVisible({ timeout: 30_000 });
