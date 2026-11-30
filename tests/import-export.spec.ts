@@ -1,9 +1,90 @@
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const sampleApkg = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const cardContentApkg = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 const cardIframe = 'iframe[title="Study card"]';
+
+// Valid 2x2 red PNG (differs in dimensions from the 1x1 PNG in tests/card-content.apkg).
+const png2x2 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==",
+    "base64",
+);
+
+function buildStoredZip(entries: Array<{ name: string; data: Buffer }>): Buffer {
+    const localParts: Buffer[] = [];
+    const centralParts: Buffer[] = [];
+    let offset = 0;
+    for (const { name, data } of entries) {
+        const nameBuf = Buffer.from(name, "utf-8");
+        const crc = zlib.crc32(data) >>> 0;
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt16LE(0, 6);
+        local.writeUInt16LE(0, 8);
+        local.writeUInt32LE(crc, 14);
+        local.writeUInt32LE(data.length, 18);
+        local.writeUInt32LE(data.length, 22);
+        local.writeUInt16LE(nameBuf.length, 26);
+        localParts.push(local, nameBuf, data);
+
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt16LE(0, 8);
+        central.writeUInt16LE(0, 10);
+        central.writeUInt32LE(crc, 16);
+        central.writeUInt32LE(data.length, 20);
+        central.writeUInt32LE(data.length, 24);
+        central.writeUInt16LE(nameBuf.length, 28);
+        central.writeUInt32LE(offset, 42);
+        centralParts.push(central, nameBuf);
+
+        offset += local.length + nameBuf.length + data.length;
+    }
+    const centralBuf = Buffer.concat(centralParts);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(entries.length, 8);
+    eocd.writeUInt16LE(entries.length, 10);
+    eocd.writeUInt32LE(centralBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...localParts, centralBuf, eocd]);
+}
+
+function replaceZipEntry(zipBytes: Buffer, targetName: string, replacement: Buffer): Buffer {
+    // Locate End of Central Directory
+    let eocdOffset = zipBytes.length - 22;
+    while (eocdOffset >= 0 && zipBytes.readUInt32LE(eocdOffset) !== 0x06054b50) eocdOffset--;
+    const totalEntries = zipBytes.readUInt16LE(eocdOffset + 10);
+    let cdOffset = zipBytes.readUInt32LE(eocdOffset + 16);
+    const entries: Array<{ name: string; data: Buffer }> = [];
+    for (let i = 0; i < totalEntries; i++) {
+        const method = zipBytes.readUInt16LE(cdOffset + 10);
+        const compSize = zipBytes.readUInt32LE(cdOffset + 20);
+        const nameLen = zipBytes.readUInt16LE(cdOffset + 28);
+        const extraLen = zipBytes.readUInt16LE(cdOffset + 30);
+        const commentLen = zipBytes.readUInt16LE(cdOffset + 32);
+        const localOffset = zipBytes.readUInt32LE(cdOffset + 42);
+        const name = zipBytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen).toString("utf-8");
+        cdOffset += 46 + nameLen + extraLen + commentLen;
+        if (name === targetName) {
+            entries.push({ name, data: replacement });
+            continue;
+        }
+        const localNameLen = zipBytes.readUInt16LE(localOffset + 26);
+        const localExtraLen = zipBytes.readUInt16LE(localOffset + 28);
+        const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+        const raw = zipBytes.subarray(dataStart, dataStart + compSize);
+        const data = method === 8 ? zlib.inflateRawSync(raw) : raw;
+        entries.push({ name, data });
+    }
+    return buildStoredZip(entries);
+}
 
 async function waitForReady(page: import("@playwright/test").Page): Promise<void> {
     await page.goto("./");
@@ -179,11 +260,15 @@ test("exports and imports a full .colpkg collection with safety backup and media
     const page = await context.newPage();
     await waitForReady(page);
 
-    // Import sample.apkg and export as .colpkg
-    await page.locator("#package").setInputFiles(sampleApkg);
-    await expect(page.locator("#decks")).toContainText("Sample");
-    await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await expect(page.frameLocator(cardIframe).locator("body")).toContainText("What is the capital of Japan?");
+    // Import a variant of card-content.apkg whose 50%.png is 2x2, and export as .colpkg with media
+    const cardContent2x2 = replaceZipEntry(fs.readFileSync(cardContentApkg), "0", png2x2);
+    await page.locator("#package").setInputFiles({
+        name: "card-content-2x2.apkg",
+        mimeType: "application/octet-stream",
+        buffer: cardContent2x2,
+    });
+    await page.getByRole("button", { name: "Card content test" }).click();
+    await expect(page.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
     await page.click("#open-export");
     await page.selectOption("#export-format", "colpkg");
@@ -196,24 +281,16 @@ test("exports and imports a full .colpkg collection with safety backup and media
     expect(fs.statSync(colpkgPath).size).toBeGreaterThan(500);
     await page.click("#tools-dialog-close");
 
-    // In a fresh browser context, first import a CSV note, then replace the collection with .colpkg
+    // In a fresh browser context, first import the original card-content.apkg (1x1 50%.png)
     const targetContext = await browser.newContext();
     const targetPage = await targetContext.newPage();
     await waitForReady(targetPage);
 
-    await targetPage.click("#open-import");
-    await targetPage.locator("#import-file-input").setInputFiles({
-        name: "temporary.csv",
-        mimeType: "text/csv",
-        buffer: Buffer.from("Temp Question,Temp Answer\n", "utf-8"),
-    });
-    await expect(targetPage.locator("#csv-import-submit")).toBeVisible();
-    await targetPage.click("#csv-import-submit");
-    await expect(targetPage.locator("#import-result .import-log")).toBeVisible();
-    await targetPage.click("#tools-dialog-close");
-    await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("Temp Question");
+    await targetPage.locator("#package").setInputFiles(cardContentApkg);
+    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
 
-    // Now import the .colpkg (with safety backup enabled by default)
+    // Now import the 2x2 .colpkg (with safety backup enabled by default)
     await targetPage.click("#open-import");
     await targetPage.locator("#import-file-input").setInputFiles({
         name: colpkgDownload.suggestedFilename(),
@@ -226,20 +303,131 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await expect(targetPage.locator("#tools-dialog-status")).toContainText("Collection replaced");
     await targetPage.click("#tools-dialog-close");
 
-    // Verify collection was replaced and persists across reload
-    await expect(targetPage.locator("#decks")).toContainText("Sample");
-    await targetPage.getByRole("button", { name: "Sample · Geography" }).click();
-    await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("What is the capital of Japan?");
+    // Verify collection & 2x2 media were imported and persist across reload
+    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
     await targetPage.reload();
     await expect(targetPage.locator("#open-backups")).toBeEnabled({ timeout: 20_000 });
-    await expect(targetPage.locator("#decks")).toContainText("Sample");
+    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
-    // Verify the pre-import safety backup exists in Backups dialog
+    // Restore the pre-import safety backup and verify the original 1x1 50%.png is restored too
     await targetPage.click("#open-backups");
     await expect(targetPage.locator(".backup-item")).toHaveCount(1);
+    const safetyRow = targetPage.locator(".backup-item").first();
+    await safetyRow.locator("button", { hasText: "Restore" }).click();
+    await safetyRow.locator("button", { hasText: "Confirm restore" }).click();
+    await expect(targetPage.locator("#tools-dialog-status")).toContainText("Restored collection");
+    await targetPage.click("#tools-dialog-close");
+
+    await targetPage.getByRole("button", { name: "Card content test" }).click();
+    await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
 
     await targetContext.close();
     await context.close();
+});
+
+test("rolls back .colpkg import atomically on IndexedDB save failure and exports decks with '..' in name", async ({ browser }) => {
+    // 1. Export a .colpkg from sample.apkg AND verify exporting a deck named "Unit..Review"
+    const sourceContext = await browser.newContext({ acceptDownloads: true });
+    const sourcePage = await sourceContext.newPage();
+    await waitForReady(sourcePage);
+
+    await sourcePage.click("#open-import");
+    await sourcePage.locator("#import-file-input").setInputFiles({
+        name: "dotted-deck.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("#separator:comma\n#deck column:3\nDotted Question,Dotted Answer,Unit..Review\n", "utf-8"),
+    });
+    await expect(sourcePage.locator("#csv-import-submit")).toBeVisible();
+    await sourcePage.click("#csv-import-submit");
+    await expect(sourcePage.locator("#import-result .import-log")).toBeVisible();
+    await sourcePage.click("#tools-dialog-close");
+
+    await sourcePage.click("#open-export");
+    await sourcePage.selectOption("#export-format", "apkg");
+    const dottedOption = sourcePage.locator("#export-scope option", { hasText: "Unit..Review" });
+    const dottedDeckId = await dottedOption.getAttribute("value");
+    expect(dottedDeckId).toBeTruthy();
+    await sourcePage.selectOption("#export-scope", dottedDeckId!);
+    const [dottedDownload] = await Promise.all([
+        sourcePage.waitForEvent("download"),
+        sourcePage.click("#export-submit"),
+    ]);
+    expect(fs.statSync((await dottedDownload.path())!).size).toBeGreaterThan(200);
+
+    // Also export as .colpkg for the quota rollback test
+    await sourcePage.selectOption("#export-format", "colpkg");
+    const [colpkgDownload] = await Promise.all([
+        sourcePage.waitForEvent("download"),
+        sourcePage.click("#export-submit"),
+    ]);
+    const colpkgBytes = fs.readFileSync((await colpkgDownload.path())!);
+    await sourceContext.close();
+
+    // 2. Inject a one-shot QuotaExceededError during importColpkg save
+    const targetContext = await browser.newContext();
+    await targetContext.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                let failNextImportSave = false;
+                self.addEventListener("message", ({ data }) => {
+                    if (data.action === "importColpkg") failNextImportSave = true;
+                });
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (failNextImportSave && String(key).endsWith("/collection.anki2")) {
+                        failNextImportSave = false;
+                        throw new DOMException("Test quota failure", "QuotaExceededError");
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    const targetPage = await targetContext.newPage();
+    await waitForReady(targetPage);
+
+    // Seed original collection
+    await targetPage.click("#open-import");
+    await targetPage.locator("#import-file-input").setInputFiles({
+        name: "original.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("Original Keep Question,Original Keep Answer\n", "utf-8"),
+    });
+    await expect(targetPage.locator("#csv-import-submit")).toBeVisible();
+    await targetPage.click("#csv-import-submit");
+    await expect(targetPage.locator("#import-result .import-log")).toBeVisible();
+    await targetPage.click("#tools-dialog-close");
+    await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("Original Keep Question");
+
+    // Attempt .colpkg import (without safety backup so failure hits the swap save) -> must fail
+    await targetPage.click("#open-import");
+    await targetPage.locator("#import-file-input").setInputFiles({
+        name: "incoming.colpkg",
+        mimeType: "application/octet-stream",
+        buffer: colpkgBytes,
+    });
+    await expect(targetPage.locator("#colpkg-import-submit")).toBeVisible();
+    await targetPage.locator("#colpkg-backup-before").uncheck();
+    await targetPage.click("#colpkg-import-submit");
+    await expect(targetPage.locator("#tools-dialog-error")).toContainText("Could not save the collection to this browser.");
+    await targetPage.click("#tools-dialog-close");
+
+    // Without reloading, trigger an unrelated worker request that saves (create a backup)
+    await targetPage.click("#open-backups");
+    await targetPage.click("#backup-create");
+    await expect(targetPage.locator(".backup-item")).toHaveCount(1);
+    await targetPage.click("#tools-dialog-close");
+
+    // Reload and verify the rejected .colpkg ("Unit..Review") was NEVER saved
+    await targetPage.reload();
+    await expect(targetPage.locator("#open-backups")).toBeEnabled({ timeout: 20_000 });
+    await expect(targetPage.locator("#decks")).not.toContainText("Unit..Review");
+    await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("Original Keep Question");
+
+    await targetContext.close();
 });
 
 test("creates, lists, downloads, restores, and deletes persistent local backups", async ({ browser }) => {

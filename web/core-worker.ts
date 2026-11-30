@@ -137,12 +137,16 @@ function safeUnlink(module: CoreModule, path: string): void {
 
 function makeTempPath(name: string): string {
     const base = name.split(/[/\\]/).pop() || "file.tmp";
-    const clean = base.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "file.tmp";
+    const clean = base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, "_").slice(0, 80) || "file.tmp";
     return `${tempDir}/${++tempSequence}-${clean}`;
 }
 
 function assertTempPath(path: string): void {
-    if (!path.startsWith(tempDir + "/") || path.includes("..") || path.includes("\0")) {
+    if (!path.startsWith(tempDir + "/")) {
+        throw new Error("Invalid temporary file path.");
+    }
+    const rest = path.slice(tempDir.length + 1);
+    if (!rest || rest.includes("/") || rest.includes("\\") || rest.includes("\0") || rest === "." || rest === "..") {
         throw new Error("Invalid temporary file path.");
     }
 }
@@ -246,7 +250,7 @@ function removeTree(module: CoreModule, target: string): void {
     }
 }
 
-function mergeDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
+function copyDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
     if (!module.FS.analyzePath(srcDir).exists) return;
     ensureDir(module, dstDir);
     for (const entry of module.FS.readdir(srcDir)) {
@@ -255,52 +259,137 @@ function mergeDirectoryContents(module: CoreModule, srcDir: string, dstDir: stri
         const dstPath = `${dstDir}/${entry}`;
         const st = module.FS.stat(srcPath);
         if (module.FS.isDir(st.mode)) {
-            mergeDirectoryContents(module, srcPath, dstPath);
+            copyDirectoryContents(module, srcPath, dstPath);
         } else {
             module.FS.writeFile(dstPath, module.FS.readFile(srcPath));
         }
     }
 }
 
+function replaceDirectoryContents(module: CoreModule, srcDir: string, dstDir: string): void {
+    removeTree(module, dstDir);
+    ensureDir(module, dstDir);
+    copyDirectoryContents(module, srcDir, dstDir);
+}
+
+function nextBackupPath(module: CoreModule): string {
+    ensureDir(module, backupsDir);
+    let ms = Date.now();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    while (true) {
+        const d = new Date(ms);
+        const name = `backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.colpkg`;
+        const full = `${backupsDir}/${name}`;
+        if (!module.FS.analyzePath(full).exists) return full;
+        ms += 1000;
+    }
+}
+
+async function createFullSafetyBackup(module: CoreModule): Promise<void> {
+    ensureDir(module, backupsDir);
+    ensureDir(module, mediaFolderPath);
+    const outPath = nextBackupPath(module);
+    try {
+        call(module, "exportCollectionPackage", new ExportCollectionPackageRequest({
+            outPath,
+            includeMedia: true,
+            legacy: false,
+        }).toBinary());
+    } finally {
+        openBackendCollection(module);
+    }
+    try {
+        await save(module);
+    } catch (error) {
+        safeUnlink(module, outPath);
+        unsaved = false;
+        throw error;
+    }
+}
+
 async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
     if (backupBefore) {
-        ensureDir(module, backupsDir);
-        const out = call(module, "createBackup", new CreateBackupRequest({
-            backupFolder: backupsDir,
-            force: true,
-            waitForCompletion: true,
-        }).toBinary());
-        if (Bool.fromBinary(out).val) await save(module);
+        await createFullSafetyBackup(module);
     }
     const stageDir = makeTempPath("colpkg-stage");
     const stageCol = `${stageDir}/collection.anki2`;
     const stageMedia = `${stageDir}/collection.media`;
     const stageMediaDb = `${stageDir}/collection.media.db`;
+    const rollbackDir = makeTempPath("colpkg-rollback");
+    const rollbackCol = `${rollbackDir}/collection.anki2`;
+    const rollbackMedia = `${rollbackDir}/collection.media`;
+    const rollbackMediaDb = `${rollbackDir}/collection.media.db`;
     ensureDir(module, stageDir);
     ensureDir(module, stageMedia);
-    call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
+    ensureDir(module, rollbackDir);
+    ensureDir(module, rollbackMedia);
+    const hadMediaDb = module.FS.analyzePath(mediaDbPath).exists;
+    let swapped = false;
+    let closed = false;
     try {
+        call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
+        closed = true;
+        if (module.FS.analyzePath(collectionPath).exists) {
+            module.FS.writeFile(rollbackCol, module.FS.readFile(collectionPath));
+        }
+        copyDirectoryContents(module, mediaFolderPath, rollbackMedia);
+        if (hadMediaDb) {
+            module.FS.writeFile(rollbackMediaDb, module.FS.readFile(mediaDbPath));
+        }
+
         call(module, "importCollectionPackage", new ImportCollectionPackageRequest({
             colPath: stageCol,
             backupPath,
             mediaFolder: stageMedia,
             mediaDb: stageMediaDb,
         }).toBinary());
+
         // Stage succeeded: replace live collection and merge any extracted media
         // (media-less local backups leave existing collection.media intact).
+        swapped = true;
         safeUnlink(module, `${collectionPath}-journal`);
         safeUnlink(module, `${collectionPath}-wal`);
         safeUnlink(module, `${collectionPath}-shm`);
         module.FS.writeFile(collectionPath, module.FS.readFile(stageCol));
-        mergeDirectoryContents(module, stageMedia, mediaFolderPath);
+        copyDirectoryContents(module, stageMedia, mediaFolderPath);
         if (module.FS.analyzePath(stageMediaDb).exists) {
             module.FS.writeFile(mediaDbPath, module.FS.readFile(stageMediaDb));
         }
+        openBackendCollection(module);
+        closed = false;
+        await save(module);
+    } catch (error) {
+        if (swapped) {
+            if (!closed) {
+                try {
+                    call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
+                    closed = true;
+                } catch {
+                    // ignore if already closed
+                }
+            }
+            safeUnlink(module, `${collectionPath}-journal`);
+            safeUnlink(module, `${collectionPath}-wal`);
+            safeUnlink(module, `${collectionPath}-shm`);
+            if (module.FS.analyzePath(rollbackCol).exists) {
+                module.FS.writeFile(collectionPath, module.FS.readFile(rollbackCol));
+            }
+            replaceDirectoryContents(module, rollbackMedia, mediaFolderPath);
+            if (hadMediaDb && module.FS.analyzePath(rollbackMediaDb).exists) {
+                module.FS.writeFile(mediaDbPath, module.FS.readFile(rollbackMediaDb));
+            } else {
+                safeUnlink(module, mediaDbPath);
+            }
+            unsaved = false;
+        }
+        if (closed) {
+            openBackendCollection(module);
+        }
+        throw error;
     } finally {
         removeTree(module, stageDir);
-        openBackendCollection(module);
+        removeTree(module, rollbackDir);
     }
-    await save(module);
 }
 
 async function dispatch(request: Request): Promise<DispatchResult> {
