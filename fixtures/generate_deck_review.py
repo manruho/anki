@@ -24,7 +24,8 @@ def main() -> None:
     )
     typed = genanki.Deck(1702376676, "Languages::Japanese")
     typed.add_note(genanki.Note(model=model, fields=[
-        'What is the capital of Japan? [sound:review-tone.wav]'
+        'What is the capital of Japan?'
+        '<details><summary>Question audio [sound:review-tone.wav]</summary>Audio description</details>'
         '<script>parent.document.title = "Script ran"</script>'
         '<span onclick="parent.document.title = \'Script ran\'"></span>',
         "Tokyo", "It begins with T. [sound:review-tone.wav]",

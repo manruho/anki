@@ -34,6 +34,15 @@ interface ActiveCard {
     startedAt: number;
 }
 
+function hiddenByDetails(player: HTMLMediaElement): boolean {
+    const closedDetails = "details:not([open])";
+    for (let details = player.closest(closedDetails); details;
+        details = details.parentElement?.closest(closedDetails) ?? null) {
+        if (!details.querySelector(":scope > summary")?.contains(player)) return true;
+    }
+    return false;
+}
+
 export function createReviewer({ run, commit, blocked, finished, counts, changed, updateUndo, undo, back }: ReviewerOptions) {
     const reviewer = byId("reviewer");
     const frame = byId<HTMLIFrameElement>("card-content");
@@ -66,8 +75,8 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         const generation = replayGeneration;
         function play(index: number): void {
             if (generation !== replayGeneration) return;
-            while (playlist[index]?.closest("details:not([open])")) index++;
-            const player = playlist[index];
+            let player = playlist[index];
+            while (player && hiddenByDetails(player)) player = playlist[++index];
             if (!player) return;
             player.currentTime = 0;
             const next = () => play(index + 1);

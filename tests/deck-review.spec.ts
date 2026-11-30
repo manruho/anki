@@ -109,11 +109,13 @@ test("compares typed answers, reveals native hints, replays media and supports r
     await expect(frame.locator("script, [onclick]")).toHaveCount(0);
     const hint = frame.locator("details.hint");
     await expect(hint).toHaveJSProperty("open", false);
-    const audio = frame.locator("audio").first();
+    const audioDetails = frame.locator("details").filter({ hasText: "Question audio" });
+    await expect(audioDetails).toHaveJSProperty("open", false);
+    const audio = audioDetails.locator("summary audio");
     const hintAudio = hint.locator("audio");
     await page.evaluate(() => {
         const { contentDocument } = document.querySelector<HTMLIFrameElement>("#card-content")!;
-        const questionAudio = contentDocument!.querySelector<HTMLAudioElement>("audio")!;
+        const questionAudio = contentDocument!.querySelector<HTMLAudioElement>("details > summary audio")!;
         const hiddenAudio = contentDocument!.querySelector<HTMLAudioElement>("details.hint audio")!;
         const play = hiddenAudio.play.bind(hiddenAudio);
         hiddenAudio.play = () => {
