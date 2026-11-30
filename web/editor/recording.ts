@@ -10,7 +10,7 @@ interface Recording {
     recorder?: MediaRecorder;
 }
 
-export function createFieldRecorder(report: (error: unknown) => void) {
+export function createFieldRecorder(report: (error: unknown) => void, started: () => void) {
     let active: Recording | undefined;
 
     function cancel() {
@@ -81,6 +81,7 @@ export function createFieldRecorder(report: (error: unknown) => void) {
                 };
                 recorder.start();
                 setLabel("Stop recording");
+                started();
             } catch (error) {
                 if (active !== current) return;
                 cancel();

@@ -1,3 +1,10 @@
+diff --git a/rslib/i18n/build.rs b/rslib/i18n/build.rs
+--- a/rslib/i18n/build.rs
++++ b/rslib/i18n/build.rs
+@@ -31,2 +31,3 @@
++    println!("cargo:rerun-if-env-changed=STRINGS_TS");
+     typescript::write_ts_interface(&modules)?;
+     python::write_py_interface(&modules)?;
 diff --git a/ts/routes/graphs/GraphsPage.svelte b/ts/routes/graphs/GraphsPage.svelte
 index 64ce63e..ed32b7e 100644
 --- a/ts/routes/graphs/GraphsPage.svelte

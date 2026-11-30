@@ -1,22 +1,23 @@
 import katex, { type KatexOptions } from "katex";
 import "katex/contrib/mhchem";
 
-import {
-    compareAnswer, extractAvTags, extractClozeForTyping, extractLatex, getNote, getNotetype,
-} from "../.build/generated/backend";
-import type { AVTag, RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
-import { IO_CARD_EXTRA_CSS, enhanceImageOcclusionCard } from "./io-review";
+import { compareAnswer, extractAvTags, extractClozeForTyping, extractLatex, getNote, getNotetype } from "../.build/generated/backend";
+import type { AVTag, RenderCardResponse, RenderedTemplateNode, TTSTag } from "../.build/generated/anki/card_rendering_pb";
+import { createMathJaxRenderer } from "./mathjax";
 import { createMediaResolver } from "./media";
+import { IO_CARD_EXTRA_CSS, enhanceImageOcclusionCard } from "./io-review";
+import { runTemplateScripts } from "./template-scripts";
 import { readOnly } from "./study-ui";
 
 type ResolveMedia = ReturnType<typeof createMediaResolver>;
+export type Playback = { url: string; type: string; name: string } | { speech: TTSTag };
 const svgFragmentElements = new Set(["use", "linearGradient", "radialGradient", "pattern", "textPath", "mpath", "filter"]);
 const mathIgnoredTags = new Set(["script", "noscript", "style", "textarea", "pre", "code", "option"]);
 const typeMarker = /\[\[type:([^\]]+)\]\]/g;
 
-function renderNodes(nodes: RenderedTemplateNode[]): string {
+function renderNodes(nodes: RenderedTemplateNode[], frontSide = ""): string {
     return nodes.map(({ value }) => value.case === "text" ? value.value
-        : value.case === "replacement" ? value.value.currentText : "").join("");
+        : value.case === "replacement" ? value.value.fieldName === "FrontSide" ? frontSide : value.value.currentText : "").join("");
 }
 
 interface TypedAnswer {
@@ -98,7 +99,7 @@ function disableNavigation(content: ParentNode): void {
             if (attr.localName === "href" && node.namespaceURI === "http://www.w3.org/2000/svg"
                 && svgFragmentElements.has(node.localName) && /^#[^\s]+$/.test(attr.value)) continue;
             if (attr.localName.startsWith("on")
-                || ["href", "action", "formaction", "ping", "autofocus", "autoplay"].includes(attr.localName)) {
+                || ["href", "action", "formaction", "ping", "autofocus", "autoplay", "data-anki-player"].includes(attr.localName)) {
                 node.removeAttributeNode(attr);
             }
         }
@@ -119,23 +120,30 @@ async function resolveMediaAttributes(content: ParentNode, resolveMedia: Resolve
     }));
 }
 
-async function insertAvPlayers(
-    content: HTMLElement, tags: AVTag[], marker: RegExp, resolveMedia: ResolveMedia, fallback: Map<number, Element>,
-): Promise<void> {
-    const sources = await Promise.all(tags.map(({ value }) =>
-        value.case === "soundOrVideo" ? resolveMedia(value.value) : undefined));
-    const doc = content.ownerDocument;
-    const placed = new Set<number>();
+async function resolvePlayback(tags: AVTag[], resolveMedia: ResolveMedia): Promise<(Playback | undefined)[]> {
+    return Promise.all(tags.map(async ({ value }) => {
+        if (value.case === "tts") return { speech: value.value };
+        if (value.case !== "soundOrVideo") return;
+        const source = await resolveMedia(value.value);
+        if (source && /^(audio|video)\//.test(source.type)) return { ...source, name: value.value };
+    }));
+}
 
-    function createPlayer(index: number): HTMLMediaElement | undefined {
-        const source = sources[index];
-        const { value } = tags[index] ?? {};
-        if (!source || value?.case !== "soundOrVideo" || !/^(audio|video)\//.test(source.type)) return;
+function insertAvPlayers(
+    content: HTMLElement, question: (Playback | undefined)[], answer: (Playback | undefined)[], hideButtons: boolean,
+): void {
+    const marker = /\[anki:play:([qa]):(\d+)\]/g;
+    const doc = content.ownerDocument;
+
+    function createPlayer(side: string, index: string): HTMLMediaElement | undefined {
+        const source = (side === "q" ? question : answer)[Number(index)];
+        if (!source || "speech" in source) return;
         const player = doc.createElement(source.type.startsWith("video/") ? "video" : "audio");
         player.src = source.url;
         player.controls = true;
         player.preload = "metadata";
-        player.setAttribute("aria-label", value.value);
+        player.setAttribute("aria-label", source.name);
+        player.dataset.ankiPlayer = side + ":" + index;
         return player;
     }
 
@@ -147,25 +155,19 @@ async function insertAvPlayers(
         const matches = Array.from(node.data.matchAll(marker));
         if (!matches.length) continue;
         const replacement = doc.createDocumentFragment();
-        const canPlaceInline = supportsInlinePlayer(node);
+        const canPlaceInline = !hideButtons && supportsInlinePlayer(node);
         let offset = 0;
-        for (const { 0: token, 1: index, index: start } of matches) {
+        for (const { 0: token, 1: side, 2: index, index: start } of matches) {
             replacement.append(node.data.slice(offset, start));
             offset = start + token.length;
-            if (!canPlaceInline) continue;
-            const player = createPlayer(Number(index));
-            if (player) {
-                replacement.append(player);
-                placed.add(Number(index));
-            }
+            if (hideButtons) continue;
+            const player = createPlayer(side, index);
+            if (!player) continue;
+            if (canPlaceInline) replacement.append(player);
+            else node.parentElement?.closest("details.hint")?.append(player);
         }
         replacement.append(node.data.slice(offset));
         node.replaceWith(replacement);
-    }
-    for (const index of tags.keys()) {
-        if (placed.has(index)) continue;
-        const player = createPlayer(index);
-        if (player) (fallback.get(index) ?? content).append(player);
     }
 }
 
@@ -220,17 +222,27 @@ function renderCardMath(content: HTMLElement): void {
                 const formula = text.slice(open.start + 2, index);
                 const span = doc.createElement("span");
                 const attempt = Object.assign(Object.create(null), macros);
+                let rendered = false;
                 try {
                     katex.render(formula, span, {
                         output: "mathml", trust: false, maxExpand: 1000, throwOnError: true,
                         displayMode: open.display, globalGroup: true, macros: attempt,
                     });
                     macros = attempt;
+                    rendered = true;
+                } catch (error) {
+                    if (!(error instanceof katex.ParseError)) throw error;
+                    const output = createMathJaxRenderer()(formula, open.display);
+                    if (output) {
+                        span.className = "mathjax";
+                        span.innerHTML = output;
+                        rendered = true;
+                    }
+                }
+                if (rendered) {
                     appendPlain(open.start);
                     result.append(span);
                     offset = index + token.length;
-                } catch (error) {
-                    if (!(error instanceof katex.ParseError)) throw error;
                 }
                 open = undefined;
             }
@@ -258,35 +270,27 @@ function renderCardMath(content: HTMLElement): void {
 }
 
 async function frameSource(
-    text: string, { css, latexSvg }: RenderCardResponse,
-    ordinal: number, questionSide: boolean, resolveMedia: ResolveMedia,
+    text: string, { css, latexSvg }: RenderCardResponse, ordinal: number, resolveMedia: ResolveMedia,
+    question: (Playback | undefined)[], answer: (Playback | undefined)[], hideButtons: boolean,
     comparison?: { typed?: TypedAnswer; provided: string },
 ): Promise<string> {
-    const side = await extractAvTags({ text, questionSide }, readOnly);
-    const latex = await extractLatex({ text: side.text, svg: latexSvg }, readOnly);
+    const latex = await extractLatex({ text, svg: latexSvg }, readOnly);
     const template = document.createElement("template");
     const content = template.content.ownerDocument.createElement("div");
     content.id = "qa";
     template.content.append(content);
     content.innerHTML = latex.text;
+    const scripts = Array.from(content.querySelectorAll("script:not([src])"))
+        .filter((script) => ["", "text/javascript", "application/javascript"].includes(script.type.toLowerCase()))
+        .map((script) => script.textContent ?? "");
     convertHints(content);
-    const marker = new RegExp(`\\[anki:play:${questionSide ? "q" : "a"}:(\\d+)\\]`, "g");
-    const fallback = new Map<number, Element>();
-    for (const details of content.querySelectorAll("details")) {
-        for (const [, index] of details.innerHTML.matchAll(marker)) fallback.set(Number(index), details);
-        const summary = details.querySelector(":scope > summary");
-        if (summary) {
-            for (const [, index] of summary.innerHTML.matchAll(marker)) fallback.set(Number(index), summary);
-        }
-    }
     disableNavigation(content);
-    await Promise.all([
-        resolveMediaAttributes(content, resolveMedia),
-        insertAvPlayers(content, side.avTags, marker, resolveMedia, fallback),
-    ]);
+    await runTemplateScripts(content, scripts);
+    await resolveMediaAttributes(content, resolveMedia);
+    insertAvPlayers(content, question, answer, hideButtons);
     renderCardMath(content);
     const isIo = await enhanceImageOcclusionCard(content, css);
-    const body = comparison ? await insertComparison(content.innerHTML, comparison.typed, comparison.provided) : content.innerHTML;
+    if (comparison) content.innerHTML = await insertComparison(content.innerHTML, comparison.typed, comparison.provided);
 
     const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'";
     const safeCss = css.replace(/<\/style/gi, "<\\/style");
@@ -294,22 +298,37 @@ async function frameSource(
         + "summary{cursor:pointer}.typed-comparison{margin-block:1em}.typeGood{background:#b7ebc9;color:#133f2c}"
         + ".typeBad{background:#ffc9cd;color:#721f25}.typeMissed{background:#eee;color:#303947}";
     const extraCss = isIo ? IO_CARD_EXTRA_CSS : "";
-    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${styles}${safeCss}${extraCss}</style></head><body class="card card${ordinal + 1}"><div id="qa">${body}</div></body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${styles}${safeCss}${extraCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
 }
 
-export async function renderCardContent(card: RenderCardResponse, ordinal: number, noteId: bigint) {
+async function prepareSides(card: RenderCardResponse, question: string, resolveMedia: ResolveMedia, includeAnswer = true) {
+    const front = await extractAvTags({ text: question, questionSide: true }, readOnly);
+    const back = includeAnswer
+        ? await extractAvTags({ text: renderNodes(card.answerNodes, front.text), questionSide: false }, readOnly)
+        : undefined;
+    const [questionAudio, answerAudio] = await Promise.all([
+        resolvePlayback(front.avTags, resolveMedia),
+        back ? resolvePlayback(back.avTags, resolveMedia) : [],
+    ]);
+    return { front: front.text, back: back?.text ?? "", questionAudio, answerAudio };
+}
+
+export async function renderCardContent(card: RenderCardResponse, ordinal: number, noteId: bigint, hideButtons: boolean) {
     const resolveMedia = createMediaResolver();
     const { question, typed } = await prepareTyping(renderNodes(card.questionNodes), noteId, ordinal);
+    const { front, back, questionAudio, answerAudio } = await prepareSides(card, question, resolveMedia);
     return {
-        question: await frameSource(question, card, ordinal, true, resolveMedia),
+        question: await frameSource(front, card, ordinal, resolveMedia, questionAudio, [], hideButtons),
         requiresTyping: !!typed,
+        questionAudio, answerAudio,
         renderAnswer(provided: string): Promise<string> {
-            return frameSource(renderNodes(card.answerNodes), card, ordinal, false, resolveMedia, { typed, provided });
+            return frameSource(back, card, ordinal, resolveMedia, questionAudio, answerAudio, hideButtons, { typed, provided });
         },
     };
 }
 
-export function renderCardSide(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string> {
-    return frameSource(renderNodes(questionSide ? card.questionNodes : card.answerNodes),
-        card, ordinal, questionSide, createMediaResolver());
+export async function renderCardSide(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string> {
+    const resolveMedia = createMediaResolver();
+    const { front, back, questionAudio, answerAudio } = await prepareSides(card, renderNodes(card.questionNodes), resolveMedia, !questionSide);
+    return frameSource(questionSide ? front : back, card, ordinal, resolveMedia, questionAudio, answerAudio, false);
 }

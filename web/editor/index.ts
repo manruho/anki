@@ -5,8 +5,8 @@ import {
 } from "../../.build/generated/backend";
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
-import { saveCollection } from "../../.build/generated/post";
-import { bindAttachments, fieldImages, storeAttachment } from "./media";
+import { RetryEditorWrite } from "../../.build/generated/post";
+import { bindAttachments, createMediaDraft, fieldImages } from "./media";
 import { createFieldRecorder } from "./recording";
 import { button, collectionWrite, element, errors, label, readOnly, row, select, showError, status, watchCollection, type EditorDeps, type EditorSession } from "./ui";
 
@@ -14,6 +14,8 @@ export interface AddSelection {
     deck: string;
     noteType: string;
 }
+
+const editorWrite = { editorWrite: true, alertOnError: false };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     noteId?: bigint;
@@ -23,6 +25,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
 }): Promise<EditorSession> {
     const error = errors();
     const message = status();
+    const media = createMediaDraft(message);
     const heading = element("h1", deps.noteId === undefined ? "Add note" : "Edit note");
     const open = element("form");
     const idInput = element("input");
@@ -80,11 +83,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
 
     let editors: HTMLTextAreaElement[] = [];
     let readDraft: () => Pick<Note, "fields" | "tags">;
-    let pending: (() => void | Promise<void>) | undefined;
+    let pending: (() => Promise<void>) | undefined;
     let conversionOpen = false;
     let addFields: string[] = [];
     let fieldLifetime = new AbortController();
-    const recorder = createFieldRecorder((err) => showError(error, err));
+    const recorder = createFieldRecorder((err) => showError(error, err), () => {
+        message.textContent = "Recording from the microphone…";
+    });
     deps.signal.addEventListener("abort", () => {
         recorder.cancel();
         fieldLifetime.abort();
@@ -101,14 +106,18 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 if (watcher.isStale() || !container.isConnected) return;
                 error.hidden = true;
                 message.textContent = "";
-                if (pending) {
-                    if (retry) await persist();
-                } else {
-                    await action();
-                }
+                if (pending && !retry) return;
+                await (pending ?? action)();
+                pending = undefined;
             });
         } catch (err) {
-            showError(error, err);
+            if (err instanceof RetryEditorWrite) {
+                pending ??= action;
+                showError(error, `${err.message} You can use Check media without leaving the editor, or empty media trash from Offline & storage, then retry saving.`);
+            } else {
+                pending = undefined;
+                showError(error, err);
+            }
         } finally {
             controls.disabled = false;
             for (const control of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button")) {
@@ -119,14 +128,6 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             if (watcher.isStale()) watcher.applyReadOnly();
         }
     };
-    async function persist() {
-        await saveCollection();
-        const complete = pending!;
-        pending = undefined;
-        deps.changed();
-        await complete();
-    }
-
     function draft(): Note {
         const copy = note.clone();
         Object.assign(copy, readDraft());
@@ -134,6 +135,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     }
 
     function renderFields(values = note.fields, tagValues = note.tags) {
+        recorder.cancel();
         fieldLifetime.abort();
         fieldLifetime = new AbortController();
         if (deps.signal.aborted) return;
@@ -168,24 +170,19 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 const { numbers } = await clozeNumbersInNote(draft(), readOnly);
                 surround(`{{c${Math.max(0, ...numbers) + 1}::`, "}}");
             })));
-            const canEdit = () => !controls.disabled && !input.readOnly && input.isConnected;
+            const canEdit = () => !controls.disabled && !input.disabled && !input.readOnly && input.isConnected;
             function attach(files: File[], offset?: number) {
-                if (!files.length || !input.isConnected || input.readOnly) return;
-                let start = offset ?? input.selectionStart;
-                let end = offset ?? input.selectionEnd;
-                void run(async () => {
-                    for (const file of files) {
-                        const markup = await storeAttachment(file);
-                        if (!input.isConnected) return;
-                        input.setRangeText(markup, start, end, "end");
-                        start = end = input.selectionEnd;
-                        input.dispatchEvent(new Event("input", { bubbles: true }));
-                    }
-                }).then(() => { if (canEdit()) input.focus(); });
+                if (!files.length || !canEdit()) return;
+                try {
+                    media.attach(input, files, offset);
+                    input.focus();
+                } catch (err) {
+                    showError(error, err);
+                }
             }
             bindAttachments(input, toolbar, field.name, canEdit, attach);
             toolbar.append(recorder.control(index, field.name, canEdit, (file) => attach([file])));
-            group.append(input, toolbar, fieldImages(input, fieldLifetime.signal));
+            group.append(input, toolbar, fieldImages(input, fieldLifetime.signal, media));
             return group;
         });
         readDraft = mountSurface(fields, views, editors, tags, tagControl, {
@@ -250,15 +247,13 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 const assigned = request.newTemplates.filter((index) => index !== -1);
                 if (new Set(assigned).size !== assigned.length) throw new Error("Map each old card to at most one new card.");
                 if (!note.equals(draft()) && !confirm("Discard unsaved edits before changing the note type?")) return;
-                await changeNotetype(request, readOnly);
-                pending = async () => {
-                    note = await getNote({ nid: note.id }, readOnly);
-                    await loadType(note.notetypeId);
-                    closeConversion();
-                    renderFields();
-                    message.textContent = "Note type changed.";
-                };
-                await persist();
+                await changeNotetype(request, editorWrite);
+                deps.changed();
+                note = await getNote({ nid: note.id }, readOnly);
+                await loadType(note.notetypeId);
+                closeConversion();
+                renderFields();
+                message.textContent = "Note type changed.";
             })));
             conversion.append(row(apply, button("Cancel", () => void run(async () => closeConversion()))));
             conversionOpen = true;
@@ -277,25 +272,27 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         void run(async () => {
             if (conversionOpen) return;
             const updated = draft();
+            const attachments = await media.prepare(updated.fields);
+            updated.fields = await attachments.preview();
             const { state } = await noteFieldsCheck(updated, readOnly);
             if (state === FieldState.EMPTY) throw new Error("The first field is empty.");
             if (state === FieldState.MISSING_CLOZE) throw new Error("Add at least one cloze deletion.");
             if (state === FieldState.NOTETYPE_NOT_CLOZE) throw new Error("Choose a Cloze note type to use cloze deletions.");
             if (state === FieldState.FIELD_NOT_CLOZE) throw new Error("A cloze deletion is in a field that does not support it.");
             if (state === FieldState.DUPLICATE && !confirm("A note already has this first field. Save anyway?")) return;
+            updated.fields = await attachments.materialize();
             const noteId = loadedNote
-                ? (await updateNotes({ notes: [updated] }, readOnly), updated.id)
-                : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, readOnly)).noteId;
-            pending = async () => {
-                message.textContent = loadedNote ? "Changes saved." : `Note added · ID ${noteId}`;
-                idInput.value = String(noteId);
-                note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
-                if (!loadedNote) note.tags = updated.tags;
-                addFields = [];
-                renderFields();
-                editors[0]?.focus();
-            };
-            await persist();
+                ? (await updateNotes({ notes: [updated] }, editorWrite), updated.id)
+                : (await addNote({ note: updated, deckId: BigInt(deckSelect.value) }, editorWrite)).noteId;
+            deps.changed();
+            message.textContent = loadedNote ? "Changes saved." : `Note added · ID ${noteId}`;
+            idInput.value = String(noteId);
+            note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
+            if (!loadedNote) note.tags = updated.tags;
+            addFields = [];
+            media.clear();
+            renderFields();
+            editors[0]?.focus();
         }, true);
     };
     return {
@@ -306,6 +303,18 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             } finally {
                 recorder.cancel();
             }
+        },
+        async mediaChecked() {
+            if (!loadedNote || watcher.isStale()) return;
+            const refreshed = await getNote({ nid: note.id }, readOnly);
+            if (!container.isConnected) return;
+            for (const [index, input] of editors.entries()) {
+                if (input.value === note.fields[index] && input.value !== refreshed.fields[index]) {
+                    input.value = refreshed.fields[index];
+                    input.dispatchEvent(new Event("input", { bubbles: true }));
+                }
+            }
+            note = refreshed;
         },
     };
 }

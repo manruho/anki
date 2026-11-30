@@ -12,6 +12,8 @@ import type { CollectionStorageIdentity } from "./post";
 import { collectionRoot } from "./profile-storage";
 
 type SyncCallback = (error?: unknown) => void;
+type IDBEntries = Record<string, { timestamp: Date }>;
+type RemoteSet = { type: "remote"; db: IDBDatabase; entries: IDBEntries };
 
 export interface BackupInfo {
     name: string;
@@ -24,6 +26,7 @@ interface CoreModule {
     FS: {
         mkdir(path: string): void;
         mount(driver: unknown, options: object, path: string): void;
+        unmount(path: string): void;
         syncfs(populate: boolean, callback: (error: unknown) => void): void;
         writeFile(path: string, bytes: Uint8Array): void;
         readFile(path: string): Uint8Array;
@@ -36,6 +39,8 @@ interface CoreModule {
         utime(path: string, atime: number, mtime: number): void;
     };
     IDBFS: {
+        getRemoteSet(mount: { mountpoint: string }, callback: (error: unknown, set: RemoteSet) => void): void;
+        reconcile(local: { type: "local"; entries: IDBEntries }, remote: RemoteSet, callback: SyncCallback): void;
         DB_STORE_NAME: string;
         quit(): void;
         getDB(name: string, callback: (error: unknown, db: IDBDatabase) => void): void;
@@ -53,7 +58,7 @@ interface CoreModule {
 type Request = { id: number } & (
     | { action: "init"; languages: string[]; profileId: string }
     | { action: "save" }
-    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
+    | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean; editorWrite: boolean }
     | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
     | { action: "media"; name: string }
     | { action: "stageFile"; name: string; bytes: Uint8Array }
@@ -85,6 +90,7 @@ let root: string;
 let collectionPath: string;
 let mediaFolderPath: string;
 let mediaDbPath: string;
+let trashFolderPath: string;
 let backupsDir: string;
 let core: CoreModule | undefined;
 let storageIdentity: CollectionStorageIdentity | undefined;
@@ -92,6 +98,8 @@ let lastSave = 0;
 let unsaved = false;
 let rollbackError: Error | undefined;
 let tempSequence = 0;
+const mediaWrites = new Set(["checkMedia", "trashMediaFiles", "restoreTrash"]);
+class RetryEditorWrite extends Error {}
 class RpcSaveError extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
@@ -205,12 +213,12 @@ function listBackupEntries(module: CoreModule): BackupInfo[] {
     return entries;
 }
 
-async function save(module: CoreModule): Promise<void> {
+async function save(module: CoreModule, updatedDatabases = [collectionPath, mediaDbPath]): Promise<void> {
     unsaved = true;
     // IDBFS reconciles by mtime. Always advance database mtimes even if
     // SQLite wrote twice in the same millisecond.
     lastSave = Math.max(Date.now(), lastSave + 1);
-    for (const path of [collectionPath, mediaDbPath]) {
+    for (const path of updatedDatabases) {
         if (module.FS.analyzePath(path).exists) module.FS.utime(path, lastSave, lastSave);
     }
     try {
@@ -218,6 +226,56 @@ async function save(module: CoreModule): Promise<void> {
         unsaved = false;
     } catch {
         throw new Error("Could not save the collection to this browser. Free up browser storage and retry, or reload to restore the last saved collection.");
+    }
+}
+
+async function restoreSavedCollection(module: CoreModule): Promise<void> {
+    core = undefined;
+    call(module, "closeCollection", new Uint8Array());
+    module.FS.unmount(root);
+    module.FS.mount(module.IDBFS, {}, root);
+    await sync(module, true);
+    openBackendCollection(module);
+    unsaved = false;
+    core = module;
+}
+
+async function emptyMediaTrash(module: CoreModule): Promise<Uint8Array> {
+    const prefix = trashFolderPath + "/";
+    await new Promise<void>((resolve, reject) => {
+        module.IDBFS.getRemoteSet({ mountpoint: root }, (error, remote) => {
+            if (error) return reject(error);
+            const entries = Object.fromEntries(Object.entries(remote.entries)
+                .filter(([path]) => path.startsWith(prefix)));
+            module.IDBFS.reconcile({ type: "local", entries: {} }, { ...remote, entries },
+                (error) => error ? reject(error) : resolve());
+        });
+    });
+    if (module.FS.analyzePath(trashFolderPath).exists) {
+        for (const name of module.FS.readdir(trashFolderPath)) {
+            if (name !== "." && name !== "..") module.FS.unlink(prefix + name);
+        }
+    }
+    return new Uint8Array();
+}
+
+async function writeCollection(
+    module: CoreModule, request: Extract<Request, { action: "rpc" }>,
+): Promise<Uint8Array> {
+    try {
+        const result = call(module, request.method, request.bytes);
+        await save(module,
+            request.method === "trashMediaFiles" || request.method === "restoreTrash" ? [mediaDbPath]
+                : undefined,
+        );
+        return result;
+    } catch (error) {
+        const saveFailed = unsaved;
+        await restoreSavedCollection(module);
+        if (saveFailed && request.editorWrite) {
+            throw new RetryEditorWrite(error instanceof Error ? error.message : String(error));
+        }
+        throw error;
     }
 }
 
@@ -252,6 +310,7 @@ async function open(languages: string[], profileId: string): Promise<CollectionS
     const markerPath = root + "/.collection-id";
     mediaFolderPath = root + "/collection.media";
     mediaDbPath = root + "/collection.media.db";
+    trashFolderPath = root + "/media.trash";
     backupsDir = root + "/backups";
     return new Promise<CollectionStorageIdentity>((resolve, reject) => {
         void navigator.locks.request(root, { ifAvailable: true }, async (lock) => {
@@ -504,9 +563,13 @@ async function dispatch(request: Request): Promise<DispatchResult> {
         await save(module);
         return;
     }
+    if (request.action === "rpc" && request.method === "emptyTrash") return emptyMediaTrash(module);
     if (unsaved) await save(module);
     switch (request.action) {
         case "rpc": {
+            if (request.editorWrite || (request.persist && mediaWrites.has(request.method))) {
+                return writeCollection(module, request);
+            }
             const result = call(module, request.method, request.bytes);
             if (request.persist) {
                 try { await save(module); }
@@ -669,6 +732,7 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
             self.postMessage({
                 id: data.id, error: error instanceof Error ? error.message : String(error),
+                retryEditorWrite: error instanceof RetryEditorWrite,
                 mutationApplied: error instanceof RpcSaveError,
                 unsaved,
             });

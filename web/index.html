@@ -66,6 +66,7 @@
       <span id="storage-warning-text"></span>
       <div class="banner-actions">
         <button id="storage-warning-open" class="outlined small-button" type="button">Manage storage</button>
+        <button id="storage-warning-empty-trash" class="outlined small-button" type="button">Empty media trash</button>
       </div>
     </div>
   </div>
@@ -83,6 +84,7 @@
         <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
         <input id="package" type="file" accept=".apkg" hidden>
         <label for="import-scheduling"><input id="import-scheduling" type="checkbox" checked disabled> Keep scheduling and review history</label>
+        <button id="check-media" class="outlined" type="button" disabled>Check media</button>
         <a href="./sample.apkg" download>Download a sample deck</a>
       </div>
     </aside>
@@ -159,6 +161,22 @@
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
 
 
+  <dialog id="media-dialog" class="pwa-dialog" aria-labelledby="media-dialog-title">
+    <div class="pwa-dialog-header">
+      <h2 id="media-dialog-title">Media check</h2>
+      <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close media check">✕</button>
+    </div>
+    <div class="pwa-dialog-body">
+      <pre aria-live="polite"></pre>
+      <p class="editing-error" role="alert" hidden></p>
+      <div class="pwa-dialog-actions">
+        <button id="trash-unused" class="outlined" type="button" hidden>Move unused files to trash</button>
+        <button id="restore-media" class="outlined" type="button" hidden>Restore trash</button>
+        <button id="empty-media-trash" class="outlined" type="button" hidden>Empty trash</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="storage-dialog" class="pwa-dialog" aria-labelledby="storage-dialog-title">
     <div class="pwa-dialog-header">
       <h2 id="storage-dialog-title">Offline &amp; storage</h2>
@@ -176,6 +194,7 @@
         <div id="quota-bar" class="quota-bar" role="progressbar" aria-label="Browser storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div id="quota-bar-fill" class="quota-bar-fill" style="width: 0%"></div>
         </div>
+        <button id="storage-empty-trash" class="outlined" type="button">Empty media trash</button>
       </div>
       <div class="setting-block">
         <h3>Offline app cache</h3>

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 test.use({
@@ -81,9 +82,13 @@ test("rolls back an attachment when its storage write exceeds quota", async ({ p
         page.getByRole("button", { name: "Attach media to Front", exact: true }).click(),
     ]);
     await picker.setFiles({ name: "quota-attachment.wav", mimeType: "audio/wav", buffer: wave() });
+    const draft = await front.inputValue();
+    expect(draft).toMatch(/^Draft survives attachment failure\[media draft /);
+    await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Could not save the collection to this browser." }).first()).toBeVisible();
-    await expect(front).toHaveValue("Draft survives attachment failure");
+    await expect(front).toHaveValue(draft);
 
+    await front.fill("Draft survives attachment failure");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("button", { name: "Open note", exact: true }).click();
@@ -91,21 +96,78 @@ test("rolls back an attachment when its storage write exceeds quota", async ({ p
     await expect(front).toHaveValue("Draft survives attachment failure");
 });
 
+for (const repeatedAudio of [false, true]) {
+test(repeatedAudio
+    ? "retries a video save without recounting identical audio in both fields"
+    : "retries an attachment save with room for only the file not yet stored", async ({ page, context }) => {
+    const first = { name: "first-attachment.wav", mimeType: "audio/wav", buffer: wave() };
+    const second = repeatedAudio
+        ? { name: "second-attachment.webm", mimeType: "video/webm", buffer: readFileSync(join(import.meta.dirname, "hidden-video.webm")) }
+        : { name: "second-attachment.wav", mimeType: "audio/wav", buffer: wave() };
+    await page.addInitScript(({ quota, bytes }) => {
+        navigator.storage.estimate = async () => ({
+            quota,
+            usage: localStorage.getItem("partial-attachment-save") ? quota - bytes : 0,
+        });
+    }, { quota: 2 * first.buffer.length + second.buffer.length, bytes: second.buffer.length });
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                let fail = true;
+                let firstSaved = false;
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (String(key).endsWith('/first-attachment.wav')) {
+                        this.transaction.addEventListener('complete', () => { firstSaved = true; });
+                    }
+                    if (firstSaved && fail && String(key).endsWith(${JSON.stringify("/" + second.name)})) {
+                        fail = false;
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    await front.fill("Partial save ", { timeout: 30_000 });
+    async function attach(field: string, files: typeof first[]) {
+        const [picker] = await Promise.all([
+            page.waitForEvent("filechooser"),
+            page.getByRole("button", { name: `Attach media to ${field}`, exact: true }).click(),
+        ]);
+        await picker.setFiles(files);
+    }
+    await attach("Front", [first, second]);
+    if (repeatedAudio) await attach("Back", [first]);
+    const save = page.getByRole("button", { name: "Add note", exact: true });
+    await save.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Could not save the collection to this browser." })).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("partial-attachment-save", "true"));
+    await save.click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("button", { name: "Open note", exact: true }).click();
+    await page.reload();
+    await expect(front).toHaveValue(`Partial save [sound:first-attachment.wav][sound:${second.name}]`);
+    if (repeatedAudio) await expect(page.getByLabel("Back", { exact: true })).toHaveValue("[sound:first-attachment.wav]");
+});
+}
+
 test("pastes and drops images, attaches audio, and renders stored media after reload", async ({ page }) => {
     await page.goto("./#add-note");
     const front = page.getByLabel("Front", { exact: true });
     const back = page.getByLabel("Back", { exact: true });
     await front.fill("Media note ", { timeout: 30_000 });
     await insertImage(front, "paste", "#2456ac", "Pasted image");
-    await expect(front).toHaveValue(`Media note <img src="image&amp; ' sample.png">`);
+    await expect(front).toHaveValue(/^Media note \[media draft [\da-f-]+\]$/);
     await insertImage(front, "drop", "#287b55", "Dropped image");
-    await expect(front).toHaveValue(/image&amp; ' sample-\w{40}\.png/);
-    const canonical = await front.inputValue();
-    expect(canonical).not.toContain("blob:");
+    await expect(front).toHaveValue(/^Media note (?:\[media draft [\da-f-]+\]){2}$/);
     const images = page.locator(".editing-field-images img");
     await expect(images).toHaveCount(2);
-    await expect(images.first()).toHaveAttribute("alt", "image& ' sample.png");
-    await expect(images.last()).toHaveAttribute("alt", /^image& ' sample-[a-f0-9]{40}\.png$/);
+    await expect(images.first()).toHaveAttribute("alt", `image[&] <"' sample.png`);
+    await expect(images.last()).toHaveAttribute("alt", `image[&] <"' sample.png`);
     for (const image of await images.all()) {
         await expect(image).toHaveAttribute("src", /^blob:/);
         await expect(image).toHaveJSProperty("naturalWidth", 240);
@@ -117,16 +179,19 @@ test("pastes and drops images, attaches audio, and renders stored media after re
         page.getByRole("button", { name: "Attach media to Back", exact: true }).click(),
     ]);
     await picker.setFiles({ name: "bell[1]&amp;.wav", mimeType: "audio/wav", buffer: wave() });
-    await expect(back).toHaveValue("Audio answer [sound:bell1&amp;amp;.wav]");
+    await expect(back).toHaveValue(/^Audio answer \[media draft [\da-f-]+\]$/);
     await screenshot(page, "editor-attachments.png");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     const noteId = await page.getByLabel("Note ID").inputValue();
     await page.goto(`./#edit-note/${noteId}`);
     await page.reload();
-    await expect(front).toHaveValue(canonical, { timeout: 30_000 });
+    await expect(front).toHaveValue(/image&amp; ' sample\.png.*image&amp; ' sample-\w{40}\.png/, { timeout: 30_000 });
+    expect(await front.inputValue()).not.toContain("blob:");
     await expect(back).toHaveValue("Audio answer [sound:bell1&amp;amp;.wav]");
     await expect(images).toHaveCount(2);
+    await expect(images.first()).toHaveAttribute("alt", "image& ' sample.png");
+    await expect(images.last()).toHaveAttribute("alt", /^image& ' sample-[a-f0-9]{40}\.png$/);
     await expect(images.first()).toHaveJSProperty("naturalWidth", 240);
 
     await page.getByRole("link", { name: "Study", exact: true }).click();
@@ -170,7 +235,7 @@ test("drops media at the pointer without replacing an earlier field selection", 
         };
     });
     await insertImage(front, "drop", "#287b55", "Dropped image", point);
-    await expect(front).toHaveValue(`Keep this\nDrop here<img src="image&amp; ' sample.png">\nAnd keep this`);
+    await expect(front).toHaveValue(/^Keep this\nDrop here\[media draft [\da-f-]+\]\nAnd keep this$/);
 });
 
 test("keeps Stop recording accessible when collapsing the active field", async ({ page }) => {
@@ -208,7 +273,7 @@ test("records audio into a field and reliably stores its playable bytes", async 
     await page.waitForTimeout(500);
     await stop.click();
     const back = page.getByLabel("Back", { exact: true });
-    await expect(back).toHaveValue(/^\[sound:recording\.(weba|ogg|m4a)\]$/);
+    await expect(back).toHaveValue(/^\[media draft [\da-f-]+\]$/);
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
@@ -218,6 +283,7 @@ test("records audio into a field and reliably stores its playable bytes", async 
     await page.getByRole("button", { name: "Show answer" }).click({ timeout: 30_000 });
     const player = page.frameLocator('[title="Study card"]').locator("audio");
     await expect(player).toBeVisible();
+    await expect(player).toHaveAttribute("aria-label", /^recording\.(weba|ogg|m4a)$/);
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.readyState)).toBeGreaterThan(0);
     await player.click({ position: { x: 24, y: 20 } });
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
