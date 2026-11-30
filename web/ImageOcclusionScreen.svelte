@@ -608,8 +608,8 @@
     {#if statusMessage}
         <div id="io-status" class="io-banner io-banner-success" role="status">
             <span>{statusMessage}</span>
-            {#if savedCardCount > 0}
-                <a id="io-study-now" href={routeHref({ page: "study" })} class="io-study-link">Study now →</a>
+            {#if savedCardCount > 0 && currentDeckId}
+                <a id="io-study-now" href={routeHref({ page: "review", deckId: BigInt(currentDeckId) })} class="io-study-link">Study now →</a>
             {/if}
         </div>
     {/if}

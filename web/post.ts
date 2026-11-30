@@ -10,7 +10,14 @@ type WorkerAction =
     | { action: "stage-image"; name: string; bytes: Uint8Array }
     | { action: "unstage-image"; path: string };
 
-type WorkerResult = Uint8Array | null | undefined;
+export interface CollectionStorageIdentity {
+    id: string;
+    hadCollection: boolean;
+    hadMarker: boolean;
+}
+
+type BinaryResult = Uint8Array | null | undefined;
+type WorkerResult = BinaryResult | CollectionStorageIdentity;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
 export class RpcSaveError extends Error {}
 const pending = new Map<number, {
@@ -22,6 +29,8 @@ let worker: Worker | undefined;
 let sequence = 0;
 let fatal: Error | undefined;
 
+function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
+function send(input: Exclude<WorkerAction, { action: "init" }>, transfer?: Transferable[]): Promise<BinaryResult>;
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
@@ -68,15 +77,20 @@ const readOnlyMethods = new Set([
     "cardStats",
     "cardsOfNote",
     "completeTag",
+    "computeFsrsParams",
+    "computeOptimalRetention",
+    "evaluateParamsLegacy",
     "extractAvTags",
     "findNotes",
     "getAllConfig",
     "getCard",
     "getConfigBool",
+    "getDeckConfigsForUpdate",
     "getDeckNames",
     "getEmptyCards",
     "getFieldNames",
     "getGraphPreferences",
+    "getIgnoredBeforeCount",
     "getImageForOcclusion",
     "getImageOcclusionFields",
     "getImageOcclusionNote",
@@ -84,6 +98,7 @@ const readOnlyMethods = new Set([
     "getNotetype",
     "getNotetypeById",
     "getNotetypeNames",
+    "getRetentionWorkload",
     "getUndoStatus",
     "graphs",
     "i18nResources",
@@ -92,6 +107,8 @@ const readOnlyMethods = new Set([
     "renderUncommittedCard",
     "searchCards",
     "searchNotes",
+    "simulateFsrsReview",
+    "simulateFsrsWorkload",
     "stripHtml",
 ]);
 
@@ -114,8 +131,8 @@ export async function postProto<T>(
     }
 }
 
-export async function openCollection(): Promise<void> {
-    await send({ action: "init", languages: navigator.languages });
+export function openCollection(): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages: navigator.languages });
 }
 
 export async function saveCollection(): Promise<void> {

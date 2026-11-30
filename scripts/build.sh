@@ -23,7 +23,7 @@ fi
 test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
 # Refresh the tracked sources without discarding the cached bridge and build artifacts.
 git -C "$upstream" restore --source="$anki_commit" --staged --worktree -- .
-for browser_patch in anki-emscripten anki-svelte-browser anki-image-occlusion-browser; do
+for browser_patch in anki-emscripten anki-svelte-browser anki-image-occlusion-browser anki-deck-options-browser; do
   git -C "$upstream" apply --index "$root/patches/$browser_patch.patch"
 done
 bridge="$upstream/web-anki-core"
@@ -44,10 +44,12 @@ git -C "$upstream" apply --index --exclude="$fsrs_vendor" "$fsrs_patch"
 if ! git -C "$upstream" apply --reverse --check --include="$fsrs_vendor" "$fsrs_patch" 2>/dev/null; then
   git -C "$upstream" apply --include="$fsrs_vendor" "$fsrs_patch"
 fi
+if ! git -C "$upstream" apply --reverse --check "$root/patches/anki-typeanswer-escape.patch" 2>/dev/null; then
+  git -C "$upstream" apply "$root/patches/anki-typeanswer-escape.patch"
+fi
 
 (
   cd "$upstream"
-  export STRINGS_TS="$generated/ftl.ts"
   export PROTOC_BINARY="$(command -v protoc)"
   export CC_wasm32_unknown_emscripten=emcc AR_wasm32_unknown_emscripten=emar
   export LIBSQLITE3_FLAGS="-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
@@ -67,7 +69,7 @@ fi
     '-C' 'link-arg=-sEXPORTED_RUNTIME_METHODS=["FS","IDBFS","HEAPU8"]'
 )
 product="$upstream/target/$target/release"
-cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
+cp "$upstream/out/ts/lib/generated/"{backend.ts,ftl.ts,rpc.json} "$generated/"
 cp "$upstream/ts/lib/generated/ftl-helpers.ts" "$generated/"
 cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \

@@ -9,6 +9,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await page.locator('input[type="file"]').setInputFiles(fixture);
     await expect(page.getByText("Imported media-template.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
 
     const frame = page.locator("#card-content");
     const card = frame.contentFrame();
@@ -63,6 +64,8 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect(leaked.locator("math")).toHaveCount(0);
 
     await page.reload();
+    await page.getByRole("button", { name: "Media · Geometry" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect(question).toBeVisible({ timeout: 30_000 });
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(player).toHaveJSProperty("duration", 1);

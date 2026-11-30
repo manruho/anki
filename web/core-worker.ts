@@ -4,6 +4,7 @@ import { String as StringResponse } from "../.build/generated/anki/generic_pb";
 import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
+import type { CollectionStorageIdentity } from "./post";
 
 type SyncCallback = (error?: unknown) => void;
 
@@ -45,9 +46,11 @@ type Request = { id: number } & (
 
 const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
 const collectionPath = root + "/collection.anki2";
+const markerPath = root + "/.collection-id";
 const mediaFolderPath = root + "/collection.media";
 const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
+let storageIdentity: CollectionStorageIdentity | undefined;
 let lastSave = 0;
 let unsaved = false;
 let rollbackError: Error | undefined;
@@ -143,9 +146,9 @@ async function restoreAttachment(module: CoreModule, name: string): Promise<void
     })));
 }
 
-async function open(languages: string[]): Promise<void> {
+async function open(languages: string[]): Promise<CollectionStorageIdentity> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
-    await new Promise<void>((resolve, reject) => {
+    return new Promise<CollectionStorageIdentity>((resolve, reject) => {
         void navigator.locks.request(root, { ifAvailable: true }, async (lock) => {
             if (!lock) {
                 reject(new Error("The collection is open in another tab. Close that tab and reload."));
@@ -162,6 +165,10 @@ async function open(languages: string[]): Promise<void> {
                 module.FS.mkdir(root);
                 module.FS.mount(module.IDBFS, {}, root);
                 await sync(module, true);
+                const hadCollection = module.FS.analyzePath(collectionPath).exists;
+                const existingId = hadCollection && module.FS.analyzePath(markerPath).exists
+                    ? new TextDecoder().decode(module.FS.readFile(markerPath)) : "";
+                const id = existingId || crypto.randomUUID();
                 module.FS.mkdir("/tmp/anki");
                 copyInput(module, new BackendInit({ preferredLangs: languages }).toBinary());
                 if (module._core_init()) throw new Error(new TextDecoder().decode(copyOutput(module)));
@@ -170,9 +177,10 @@ async function open(languages: string[]): Promise<void> {
                     mediaFolderPath,
                     mediaDbPath,
                 }).toBinary());
+                if (!existingId) module.FS.writeFile(markerPath, new TextEncoder().encode(id));
                 await save(module);
                 core = module;
-                resolve();
+                resolve({ id, hadCollection, hadMarker: !!existingId });
                 // The worker holds the exclusive lock for its lifetime.
                 await new Promise<never>(() => {});
             } catch (error) {
@@ -182,10 +190,10 @@ async function open(languages: string[]): Promise<void> {
     });
 }
 
-async function dispatch(request: Request): Promise<Uint8Array | null | undefined> {
+async function dispatch(request: Request): Promise<Uint8Array | CollectionStorageIdentity | null | undefined> {
     if (request.action === "init") {
-        if (!core) await open(request.languages);
-        return;
+        storageIdentity ??= await open(request.languages);
+        return storageIdentity;
     }
     const module = core;
     if (!module) throw new Error("The collection is not open.");
@@ -264,7 +272,7 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
     queue = queue.then(async () => {
         try {
             const result = await dispatch(data);
-            const transfer = result ? [result.buffer] : [];
+            const transfer = result instanceof Uint8Array ? [result.buffer] : [];
             self.postMessage({ id: data.id, data: result }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);

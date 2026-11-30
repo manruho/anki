@@ -1,45 +1,45 @@
-import {
-    answerCard, describeNextStates, getCurrentDeck, getDeckNames,
-    getQueuedCards, renderExistingCard, setCurrentDeck,
-} from "@generated/backend";
-import type { SchedulingStates } from "@generated/anki/scheduler_pb";
-import { hasPendingCollectionWrite, importPackage, saveCollection } from "@generated/post";
 import "@anki/routes/base.scss";
 import "./style.css";
-import { renderCardContent, renderCardSide } from "./card-content";
+import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import type { Deck } from "../.build/generated/anki/decks_pb";
+import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
+import { renderCardSide } from "./card-content";
+import { createDeckHome } from "./deck-home";
 import { mount as mountEditor, type AddSelection } from "./editor";
-import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
+import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
-import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { createReviewer } from "./reviewer";
+import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, type CollectionChange, type Route, type StudyRoute } from "./shell";
+import { action, byId, readOnly, type Commit } from "./study-ui";
+import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
-function byId<T extends HTMLElement = HTMLElement>(id: string): T {
-    return document.getElementById(id) as T;
-}
-
-const decks = byId("decks");
+type StudyDestination = Exclude<StudyRoute, { page: "study" }>;
+type View = StudyDestination["page"];
 const study = byId("study-section");
+const editorPanel = byId("editor-panel");
+const deckTree = byId("decks");
+const deckControls = byId("deck-controls");
+const title = byId("deck-title");
+const errorBox = byId("error");
+const notice = byId("notice");
+const deckDialog = byId<HTMLDialogElement>("deck-dialog");
+const dialogError = byId("dialog-error");
+const retrySave = byId<HTMLButtonElement>("retry-save");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
-const reveal = byId<HTMLButtonElement>("reveal");
-const ratings = byId("ratings");
-const cardInfo = byId<HTMLAnchorElement>("card-info");
-const editIo = byId<HTMLAnchorElement>("edit-io");
-const errorBox = byId("error");
-const notice = byId("notice");
-const empty = byId("empty");
-const frame = byId<HTMLIFrameElement>("card-content");
-const editNote = byId<HTMLAnchorElement>("edit-note");
-const editorPanel = byId("editor-panel");
-const readOnly = { alertOnError: false, persist: false };
-const labels = ["Again", "Hard", "Good", "Easy"] as const;
+const undoButton = byId<HTMLButtonElement>("undo");
+const deckOptions = byId<HTMLAnchorElement>("deck-options");
 
-let card: { id: bigint; states: SchedulingStates; startedAt: number; answer: string } | undefined;
+let view: View = "deck-home";
+let viewDeckId: bigint | undefined;
+let current: Deck;
 let ready = false;
 let busy = false;
-let pendingRating: HTMLButtonElement | undefined;
+let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 let collectionChanged = false;
+let requestedView: StudyDestination | undefined;
 let mountedEditor: Promise<EditorSession | undefined> | undefined;
 let activeEditor: EditorSession | undefined;
 let panelLifetime: AbortController | undefined;
@@ -53,203 +53,267 @@ function withCollection<T>(action: () => Promise<T>): Promise<T> {
     return result;
 }
 
+const blocked = () => busy || !!pending;
 const pwa = initPwa({
-    announce(text: string) {
-        notice.textContent = text;
-    },
-    canReload() {
-        return !busy && !pendingRating && collectionActions === 0 && !hasPendingCollectionWrite();
-    },
+    announce: (text) => { notice.textContent = text; },
+    canReload: () => !blocked() && collectionActions === 0 && !hasPendingCollectionWrite(),
 });
 
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
-    importButton.disabled = value || !ready || !!pendingRating;
+    importButton.disabled = !ready || blocked();
     importScheduling.disabled = importButton.disabled;
-    for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
-        button.disabled = value || (!!pendingRating && button !== pendingRating);
+    deckOptions.inert = blocked();
+    for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+        "#study-view aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
+    )) {
+        control.disabled = value || (!!pending && pending.button !== control);
     }
 }
 
-async function run(action: () => Promise<void>): Promise<void> {
-    if (busy) return;
+async function perform(operation: () => Promise<void>): Promise<void> {
     setBusy(true);
-    errorBox.hidden = true;
+    errorBox.hidden = dialogError.hidden = true;
     notice.textContent = "";
     try {
-        await action();
+        await operation();
     } catch (error) {
+        const target = deckDialog.open ? dialogError : errorBox;
         const message = error instanceof Error ? error.message : String(error);
-        errorBox.textContent = message;
-        errorBox.hidden = false;
-        if (/browser storage|quota/i.test(message)) {
-            pwa.notifyQuotaError();
-        }
+        target.textContent = message;
+        target.hidden = false;
+        if (/browser storage|quota/i.test(message)) pwa.notifyQuotaError();
     } finally {
         setBusy(false);
+        if (pending) pending.button.focus();
         refreshStudyIfNeeded();
     }
 }
 
+async function run(operation: () => Promise<void>): Promise<void> {
+    if (!blocked()) await perform(operation);
+}
+
 function refreshStudyIfNeeded(): void {
-    if (!collectionChanged || study.hidden || busy || pendingRating) return;
+    if (!ready || study.hidden || blocked() || (!collectionChanged && !requestedView)) return;
+    const refreshNeeded = collectionChanged;
+    const requested = requestedView;
+    const hash = location.hash;
     collectionChanged = false;
+    requestedView = undefined;
+    if (!refreshNeeded && requested && "deckId" in requested
+        && requested.page === view && requested.deckId === viewDeckId && requested.deckId === current.id) return;
     void run(async () => {
-        await refreshDecks();
-        await nextCard();
+        if (refreshNeeded) await refresh();
+        const target = requested?.page ?? view;
+        if (requested && "deckId" in requested && !deckHome.get(requested.deckId)) {
+            showHome();
+            title.focus();
+            return;
+        }
+        if (requested && "deckId" in requested && requested.deckId !== current.id) {
+            await commit(() => setCurrentDeck({ did: requested.deckId }, readOnly), async () => {
+                await refresh();
+                collectionDidChange("current-deck");
+                if (!study.hidden && location.hash === hash) await showTarget();
+            });
+        } else {
+            await showTarget();
+        }
+
+        async function showTarget(): Promise<void> {
+            if (target === "review" || target === "congrats") await startReview();
+            else if (target === "overview") showOverview();
+            else showHome();
+            if (requested?.page === "deck-home") title.focus();
+        }
     });
 }
 
-function showEmpty(title: string, description: string): void {
-    card = undefined;
-    editNote.hidden = true;
-    frame.hidden = true;
-    frame.removeAttribute("srcdoc");
-    empty.hidden = false;
-    byId("empty-title").textContent = title;
-    byId("empty-body").textContent = description;
-    reveal.hidden = true;
-    ratings.hidden = true;
-    cardInfo.hidden = true;
-    editIo.hidden = true;
+function retry(event: Event): void {
+    if (!pending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!busy) void perform(pending.save);
 }
 
-async function refreshDecks(): Promise<void> {
-    const [{ entries }, current] = await Promise.all([
-        getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly),
-        getCurrentDeck({}, readOnly),
-    ]);
-    byId("deck-count").textContent = String(entries.length);
-    decks.replaceChildren();
-    for (const deck of entries) {
-        const button = document.createElement("button");
-        button.textContent = deck.name;
-        button.type = "button";
-        button.disabled = busy;
-        if (deck.id === current.id) button.setAttribute("aria-current", "true");
-        button.onclick = () => void run(async () => {
-            await setCurrentDeck({ did: deck.id });
+const commit: Commit = async (operation, saved, retryButton) => {
+    const result = await operation();
+    const button = retryButton ?? retrySave;
+    const oldContent = Array.from(button.childNodes);
+    const save = async () => {
+        await saveCollection();
+        pending = undefined;
+        button.removeEventListener("click", retry, true);
+        button.replaceChildren(...oldContent);
+        retrySave.hidden = true;
+        await saved(result);
+    };
+    pending = { save, button };
+    try {
+        await save();
+    } catch (error) {
+        if (pending) {
+            if (button === retrySave) retrySave.hidden = false;
+            else button.textContent = `${oldContent[0]?.textContent?.trim()} · Retry saving`;
+            button.addEventListener("click", retry, true);
+        }
+        throw error;
+    }
+};
+
+const deckHome = createDeckHome({
+    run, commit, blocked,
+    select: async (id) => {
+        await commit(() => setCurrentDeck({ did: id }, readOnly), async () => {
             collectionDidChange("current-deck");
-            await refreshDecks();
-            await nextCard();
-            byId("deck-title").focus({ preventScroll: true });
+            await changed("", "overview");
         });
-        decks.append(button);
-    }
-    byId("deck-title").textContent = current.name;
-    pwa.recordCollectionState(entries.length);
-}
-
-async function nextCard(): Promise<void> {
-    showEmpty("Preparing the next card…", "Checking the Anki scheduler.");
-    const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
-    byId("counts").hidden = false;
-    byId("new-count").textContent = String(queued.newCount);
-    byId("learn-count").textContent = String(queued.learningCount);
-    byId("review-count").textContent = String(queued.reviewCount);
-    const next = queued.cards[0];
-    if (!next?.card || !next.states) {
-        const imported = decks.children.length > 0;
-        showEmpty(imported ? "No cards due" : "Ready when you are",
-            imported ? "You’re caught up for now. Try another deck or come back later."
-                : "Import an Anki package to add your first deck.");
-        return;
-    }
-    const id = next.card.id;
-    const rendered = await renderExistingCard({ cardId: id }, readOnly);
-    const [question, answer] = await renderCardContent(rendered, next.card.templateIdx);
-    card = { id, states: next.states, startedAt: performance.now(), answer };
-    editNote.href = routeHref({ page: "add-note", noteId: next.card.noteId });
-    editNote.hidden = false;
-    frame.srcdoc = question;
-    frame.hidden = false;
-    empty.hidden = true;
-    reveal.hidden = false;
-    cardInfo.href = routeHref({ page: "card-info", id });
-    cardInfo.hidden = false;
-    const isIo = question.includes('id="image-occlusion-svg"') || answer.includes('id="image-occlusion-svg"');
-    if (isIo) {
-        editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
-        editIo.hidden = false;
-    } else {
-        editIo.hidden = true;
-    }
-}
-
-reveal.onclick = () => void run(async () => {
-    if (!card) return;
-    const active = card;
-    const { vals } = await describeNextStates(active.states, readOnly);
-    frame.srcdoc = active.answer;
-    reveal.hidden = true;
-    ratings.replaceChildren();
-    const states = [active.states.again, active.states.hard, active.states.good, active.states.easy];
-    for (const [rating, label] of labels.entries()) {
-        const button = document.createElement("button");
-        button.type = "button";
-        const shortcut = String(rating + 1);
-        button.setAttribute("aria-keyshortcuts", shortcut);
-        button.dataset.rating = shortcut;
-        button.textContent = label;
-        const keyHint = document.createElement("kbd");
-        keyHint.setAttribute("aria-hidden", "true");
-        keyHint.textContent = shortcut;
-        const interval = document.createElement("small");
-        interval.textContent = vals[rating] ?? "";
-        button.append(" ", keyHint, interval);
-        button.onclick = () => void run(async () => {
-            if (!pendingRating) {
-                await answerCard({
-                    cardId: active.id,
-                    currentState: active.states.current,
-                    newState: states[rating],
-                    rating,
-                    answeredAtMillis: BigInt(Date.now()),
-                    millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - active.startedAt)),
-                }, readOnly);
-                pendingRating = button;
-                button.textContent = `${label} · Retry saving`;
-            }
-            await saveCollection();
-            pendingRating = undefined;
-            collectionDidChange("review");
-            await nextCard();
-            notice.textContent = `Answer saved · ${label}`;
-        });
-        ratings.append(button);
-    }
-    ratings.hidden = false;
+        title.focus();
+    },
+    changed,
 });
 
-function studyShortcut(event: KeyboardEvent): void {
-    const target = event.target as HTMLElement | null;
-    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
-        || target?.isContentEditable || target?.closest?.("input, select, textarea, audio, video")) return;
+const reviewer = createReviewer({
+    run, commit, blocked: () => blocked() || study.hidden,
+    finished: showCompletion,
+    counts: updateCounts,
+    changed: async (notice) => {
+        collectionDidChange("review");
+        await refresh();
+        await reviewer.next();
+        byId("notice").textContent = notice;
+    },
+    updateUndo: async () => {
+        collectionDidChange("review");
+        await updateUndo();
+    },
+    undo: () => undoButton.click(),
+    back: () => void run(async () => {
+        showOverview();
+        title.focus();
+    }),
+    onKeydown: studyShortcut,
+});
 
-    if (event.key === "?") {
-        event.preventDefault();
-        pwa.toggleShortcutsDialog();
-        return;
-    }
-    if (event.shiftKey || study.hidden || !ready || busy || document.querySelector("dialog[open]")) return;
+function updateCounts(newCount: number, learning: number, review: number): void {
+    byId("counts").hidden = false;
+    byId("new-count").textContent = String(newCount);
+    byId("learn-count").textContent = String(learning);
+    byId("review-count").textContent = String(review);
+}
 
-    let button: HTMLButtonElement | null | undefined;
-    if (event.key === " " || event.key === "Enter") {
-        if (target?.closest?.("button, a, summary, [role='button']")) return;
-        if (!reveal.hidden) button = reveal;
-        else if (!ratings.hidden) button = pendingRating ?? ratings.querySelector('button[data-rating="3"]');
-    } else if (/^[1-4]$/.test(event.key) && !ratings.hidden) {
-        button = ratings.querySelector(`button[data-rating="${event.key}"]`);
-    }
-    if (button && !button.disabled) {
-        event.preventDefault();
-        button.click();
+async function updateUndo(): Promise<void> {
+    const status = await getUndoStatus({}, readOnly);
+    undoButton.hidden = !status.undo;
+    undoButton.textContent = status.undo ? `Undo · ${status.undo}` : "Undo";
+}
+
+async function refresh(): Promise<void> {
+    current = await getCurrentDeck({}, readOnly);
+    deckOptions.href = routeHref({ page: "deck-options", id: current.id });
+    deckOptions.hidden = current.kind.case !== "normal";
+    await deckHome.refresh(current.id);
+    await updateUndo();
+}
+
+async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
+    await refresh();
+    if ((target ?? view) === "overview") showOverview();
+    else if (target === "home" || (!target && view === "deck-home")) showHome();
+    byId("notice").textContent = notice;
+}
+
+function setView(target: View): void {
+    view = target;
+    viewDeckId = target === "deck-home" ? undefined : current.id;
+    if (!ready || study.hidden) return;
+    shell.replaceStudyRoute(target === "deck-home" ? { page: target } : { page: target, deckId: current.id });
+}
+
+function showSummary(target: View, heading: string, phase: string, subtitle: string, body: string): void {
+    reviewer.clear();
+    setView(target);
+    title.textContent = heading;
+    byId("phase").textContent = phase;
+    byId("summary").hidden = false;
+    byId("empty-title").textContent = subtitle;
+    byId("empty-body").textContent = body;
+    byId("deck-actions").replaceChildren();
+}
+
+function showHome(): void {
+    const hasDecks = deckHome.hasStudyDecks();
+    showSummary("deck-home", "Your collection", "DECK HOME", hasDecks ? "Choose a deck to study" : "Ready when you are",
+        hasDecks ? "Select a deck to see what’s due, manage its cards, or start studying."
+            : "Create a deck or import an Anki package to get started.");
+    byId("counts").hidden = true;
+}
+
+function showOverview(): void {
+    const node = deckHome.get(current.id);
+    const remaining = (node?.newCount ?? 0) + (node?.learnCount ?? 0) + (node?.reviewCount ?? 0);
+    showSummary("overview", current.name, current.kind.case === "filtered" ? "FILTERED DECK" : "DECK OVERVIEW",
+        remaining ? "Ready to study" : "No cards due",
+        remaining ? "Review the cards available now. Anki schedules them using your deck’s settings."
+            : "You’re caught up for now. You can still open the study session to see what’s next.");
+    updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
+    byId("deck-actions").append(action("Study now", () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
+}
+
+async function startReview(): Promise<void> {
+    setView("review");
+    title.textContent = current.name;
+    byId("phase").textContent = "REVIEWER";
+    byId("counts").hidden = true;
+    byId("summary").hidden = true;
+    byId("deck-actions").replaceChildren();
+    study.focus({ preventScroll: true });
+    try {
+        await reviewer.next();
+    } catch (error) {
+        showSummary("overview", current.name, "DECK OVERVIEW", "Study card unavailable",
+            "You can still add or edit notes and manage note types.");
+        byId("deck-actions").append(action("Try again", () => void run(startReview), "primary"));
+        throw error;
     }
 }
 
-document.addEventListener("keydown", studyShortcut);
-frame.addEventListener("load", () => frame.contentDocument?.addEventListener("keydown", studyShortcut));
+function showCompletion(info: CongratsInfoResponse): void {
+    const details = [
+        info.learnRemaining && info.secsUntilNextLearn < 86_400
+            ? `Cards are still learning. The next one will be ready in about ${Math.ceil(info.secsUntilNextLearn / 60)} min.` : "",
+        info.newRemaining ? "You’ve reached today’s new card limit." : "",
+        info.reviewRemaining ? "You’ve reached today’s review limit." : "",
+        info.haveUserBuried || info.haveSchedBuried ? "Some cards are buried." : "",
+    ].filter(Boolean).join(" ");
+    showSummary("congrats", current.name, "SESSION COMPLETE", "No cards due",
+        details || "Congratulations! You’ve finished for now.");
+    const toolbar = byId("deck-actions");
+    toolbar.append(
+        action("Back to overview", () => void run(async () => { showOverview(); title.focus(); }), "primary"),
+        action("Check for cards", () => void run(startReview)),
+    );
+    if (info.haveUserBuried || info.haveSchedBuried) {
+        toolbar.append(action("Unbury cards", () => void run(() => commit(
+            () => unburyDeck({ deckId: current.id }, readOnly), async () => {
+                await refresh();
+                await startReview();
+            },
+        ))));
+    }
+    title.focus();
+}
+
+undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async ({ operation }) => {
+    collectionDidChange("review");
+    await refresh();
+    if (view === "review" || view === "congrats") await startReview();
+    else if (view === "overview") showOverview();
+    else showHome();
+    byId("notice").textContent = `Undid ${operation}`;
+}));
 
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {
@@ -261,14 +325,13 @@ packageInput.onchange = () => {
         const withScheduling = importScheduling.checked;
         const log = await withCollection(async () => {
             const result = await importPackage(file, withScheduling);
+            pwa.acknowledgeCollection();
             collectionDidChange("import");
             await (await mountedEditor)?.collectionChanged();
             return result;
         });
-        await refreshDecks();
-        await nextCard();
+        await changed(`Imported ${file.name}`, "home");
         if (!study.hidden) study.focus({ preventScroll: true });
-        notice.textContent = `Imported ${file.name}`;
         const existing = log ? log.duplicate.length + log.updated.length + log.conflicting.length : 0;
         if (withScheduling && existing) {
             const notes = existing === 1 ? "note already existed" : "notes already existed";
@@ -278,27 +341,34 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    const detail = (event as CustomEvent<string>).detail;
-    if (detail === "browser") {
+    const detail = (event as CustomEvent<CollectionChange>).detail;
+    if (detail === "browser" || detail === "deck-options") {
         collectionChanged = true;
         refreshStudyIfNeeded();
     } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
         collectionChanged = true;
     }
 });
-function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
+
+function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
+    requestedView = undefined;
+    const studying = isStudyRoute(route);
     const editing = route?.page === "add-note" || route?.page === "note-types";
-    study.hidden = route?.page !== "study";
+    study.hidden = !studying;
     editorPanel.hidden = !editing;
+    deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
     panelLifetime?.abort();
     editorPanel.replaceChildren();
     mountedEditor = undefined;
     activeEditor = undefined;
-    if (!editing) {
-        if (!study.hidden) refreshStudyIfNeeded();
+    if (studying) {
+        if (route.page !== "study") requestedView = route;
+        else if (view !== "deck-home") setView(view);
+        refreshStudyIfNeeded();
         return;
     }
+    if (!editing) return;
     const editorRoute = route;
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
@@ -342,7 +412,23 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     void mountPanel();
 }
 
-const opened = startShell({
+function studyShortcut(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (event.key === "?" && !event.ctrlKey && !event.metaKey
+        && !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+        && !document.querySelector("dialog[open]:not(#shortcuts-dialog)")) {
+        event.preventDefault();
+        pwa.toggleShortcutsDialog();
+        return;
+    }
+    if (!ready || study.hidden || target?.closest?.("audio, video") || document.querySelector("dialog[open]")) return;
+    reviewer.shortcuts(event);
+}
+
+document.addEventListener("keydown", studyShortcut);
+
+const shell = startShell({
     canLeave: () => !activeEditor?.isDirty() || confirm("Discard your unsaved changes?"),
     onRoute: renderCollectionRoute,
 });
@@ -354,18 +440,14 @@ window.addEventListener("beforeunload", (event) => {
 });
 void run(async () => {
     try {
-        await opened;
+        await pwa.collectionOpened(await shell.opened);
+        await refresh();
+        deckControls.hidden = false;
+        showHome();
+        ready = true;
     } catch (error) {
-        showEmpty("Collection unavailable", "Reload this page to try again.");
+        showSummary("deck-home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
         pwa.notifyBootFailure();
-        throw error;
-    }
-    ready = true;
-    try {
-        await refreshDecks();
-        await nextCard();
-    } catch (error) {
-        showEmpty("Study card unavailable", "You can still add or edit notes and manage note types.");
         throw error;
     }
 });
