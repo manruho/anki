@@ -300,7 +300,7 @@ function pruneOldBackups(module: CoreModule, keepPaths: Set<string>): boolean {
     return removed;
 }
 
-async function createFullSafetyBackup(module: CoreModule): Promise<void> {
+async function createFullSafetyBackup(module: CoreModule): Promise<string> {
     ensureDir(module, backupsDir);
     ensureDir(module, mediaFolderPath);
     const outPath = nextBackupPath(module);
@@ -320,14 +320,13 @@ async function createFullSafetyBackup(module: CoreModule): Promise<void> {
         unsaved = false;
         throw error;
     }
-    if (pruneOldBackups(module, new Set([outPath]))) {
-        await save(module);
-    }
+    return outPath;
 }
 
 async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
+    let safetyPath: string | null = null;
     if (backupBefore) {
-        await createFullSafetyBackup(module);
+        safetyPath = await createFullSafetyBackup(module);
     }
     const stageDir = makeTempPath("colpkg-stage");
     const stageCol = `${stageDir}/collection.anki2`;
@@ -407,6 +406,9 @@ async function importColpkgFromPath(module: CoreModule, backupPath: string, back
     } finally {
         removeTree(module, stageDir);
         removeTree(module, rollbackDir);
+    }
+    if (safetyPath && pruneOldBackups(module, new Set([safetyPath]))) {
+        await save(module);
     }
 }
 
