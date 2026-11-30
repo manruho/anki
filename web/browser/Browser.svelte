@@ -119,28 +119,47 @@
         await refreshResults(preserve);
     }
 
+    async function reloadCollection() {
+        const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
+        columns = available.columns;
+        notesMode = mode.val;
+        const activeSort = columns.find(({ key }) => key === sort);
+        if (!activeSort || !defaultSort(activeSort)) { sort = "noteFld"; reverse = false; }
+        await loadColumns(notesMode);
+        await refreshCollection(false);
+    }
+
+    let pendingImportRefresh = false;
+
     async function run(task: () => Promise<void>) {
         if (busy || !alive) return;
         busy = true;
         error = "";
         try { await task(); }
         catch (reason) { error = message(reason); }
-        finally { busy = false; }
+        finally {
+            busy = false;
+            if (pendingImportRefresh && alive) {
+                pendingImportRefresh = false;
+                void run(reloadCollection);
+            }
+        }
     }
 
     onMount(() => {
         const changed = (event: Event) => {
-            if ((event as CustomEvent).detail === "import") void run(() => refreshCollection(true));
+            if ((event as CustomEvent).detail !== "import") return;
+            selected = new Set();
+            focused = undefined;
+            anchor = undefined;
+            operation = undefined;
+            previewVersion++;
+            if (busy) pendingImportRefresh = true;
+            else void run(reloadCollection);
         };
         collectionChanges.addEventListener("change", changed);
         busy = false;
-        void run(async () => {
-            const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
-            columns = available.columns;
-            notesMode = mode.val;
-            await loadColumns(notesMode);
-            await refreshCollection();
-        });
+        void run(reloadCollection);
         return () => { alive = false; collectionChanges.removeEventListener("change", changed); };
     });
 
@@ -274,6 +293,7 @@
     $effect(() => {
         const id = cardId;
         const back = answer;
+        previewVersion;
         let active = true;
         preview = "";
         if (id !== undefined) {
