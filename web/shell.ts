@@ -27,7 +27,7 @@ export function routeHref(route: Route): string {
 }
 
 function readRoute(): Route | undefined {
-    if (location.hash === "" || location.hash === "#study") return { page: "study" };
+    if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
     if (location.hash === "#image-occlusion") return { page: "image-occlusion" };
     const ioId = /^#image-occlusion\/(\d+)$/.exec(location.hash)?.[1];
@@ -133,7 +133,10 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
-        if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
+        if (moveFocus) {
+            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
         return;
     }
     screenTitle.textContent = route?.page === "stats" ? "Statistics"

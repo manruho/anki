@@ -2,11 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#2d55d9">
+  <meta name="description" content="Offline-capable spaced-repetition study powered by Anki’s Rust core in WebAssembly.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Anki">
   <title>Anki Study Room</title>
+  <link rel="manifest" href="./manifest.webmanifest" vite-ignore>
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" vite-ignore>
+  <link rel="apple-touch-icon" href="./icons/icon-180.png" vite-ignore>
 </head>
 <body>
+  <a class="skip-link" href="#study-section">Skip to study card</a>
   <header class="top">
     <a class="brand" href="#study"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
     <nav class="shell-nav" aria-label="Collection">
@@ -21,7 +30,35 @@
         <option value="dark">Dark</option>
       </select>
     </label>
+    <div class="top-controls">
+      <span id="connection-status" class="local" data-state="local" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Local collection</span></span>
+      <button id="install-app" class="ghost-button" type="button" hidden>Install app</button>
+      <button id="storage-trigger" class="ghost-button" type="button" aria-haspopup="dialog" aria-controls="storage-dialog">Offline &amp; storage</button>
+      <button id="shortcuts-trigger" class="ghost-button icon-button" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+    </div>
   </header>
+  <div class="banners">
+    <div id="update-banner" class="banner banner-info" role="status" aria-live="polite" hidden>
+      <span>A new version of Anki Study Room is ready.</span>
+      <div class="banner-actions">
+        <button id="update-now" class="primary small-button" type="button">Update now</button>
+        <button id="update-dismiss" class="ghost-button small-button" type="button">Later</button>
+      </div>
+    </div>
+    <div id="eviction-banner" class="banner banner-warn" role="status" aria-live="polite" hidden>
+      <span>Your browser appears to have cleared local collection storage. Re-import your .apkg backup and enable persistent storage to help prevent eviction.</span>
+      <div class="banner-actions">
+        <button id="eviction-persist" class="outlined small-button" type="button">Protect storage</button>
+        <button id="eviction-dismiss" class="ghost-button small-button" type="button">Dismiss</button>
+      </div>
+    </div>
+    <div id="storage-warning" class="banner banner-warn" role="status" aria-live="polite" hidden>
+      <span id="storage-warning-text"></span>
+      <div class="banner-actions">
+        <button id="storage-warning-open" class="outlined small-button" type="button">Manage storage</button>
+      </div>
+    </div>
+  </div>
   <main id="study-view">
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
@@ -32,7 +69,7 @@
         <a href="./sample.apkg" download>Download a sample deck</a>
       </div>
     </aside>
-    <section class="study" aria-labelledby="deck-title" aria-busy="true">
+    <section id="study-section" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
       <header class="study-heading">
         <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>
@@ -49,12 +86,12 @@
         <iframe id="card-content" title="Study card" sandbox="allow-same-origin" referrerpolicy="no-referrer" hidden></iframe>
       </div>
       <div class="study-actions">
-        <button id="reveal" class="primary" type="button" hidden>Show answer</button>
+        <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter" hidden>Show answer <kbd aria-hidden="true">Space</kbd></button>
         <div id="ratings" hidden></div>
         <a id="edit-io" hidden>Edit occlusions</a>
         <a id="card-info" hidden>Card info</a>
       </div>
-      <p id="notice" role="status"></p>
+      <p id="notice" role="status" aria-live="polite"></p>
     </section>
   </main>
   <main id="workspace" aria-labelledby="screen-title" hidden>
@@ -69,6 +106,58 @@
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
+
+
+  <dialog id="storage-dialog" class="pwa-dialog" aria-labelledby="storage-dialog-title">
+    <div class="pwa-dialog-header">
+      <h2 id="storage-dialog-title">Offline &amp; storage</h2>
+      <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close offline and storage dialog">✕</button>
+    </div>
+    <div class="pwa-dialog-body">
+      <div class="setting-block">
+        <h3>Disk-eviction protection</h3>
+        <p id="persist-status" class="muted">Checking browser storage persistence…</p>
+        <button id="request-persist" class="outlined" type="button" hidden>Keep data persistent</button>
+      </div>
+      <div class="setting-block">
+        <h3>Storage usage</h3>
+        <p id="quota-summary" class="muted">Estimating storage usage…</p>
+        <div id="quota-bar" class="quota-bar" role="progressbar" aria-label="Browser storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="quota-bar-fill" class="quota-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+      <div class="setting-block">
+        <h3>Offline app cache</h3>
+        <p class="muted">Version: <strong id="sw-version">Checking…</strong></p>
+        <p id="sw-cache-status" class="muted">Checking offline cache…</p>
+        <div class="pwa-dialog-actions">
+          <button id="check-update" class="outlined" type="button">Check for updates</button>
+          <button id="rollback-version" class="outlined" type="button" hidden>Roll back to previous version</button>
+          <button id="reset-cache" class="ghost-button" type="button">Reset app cache (keeps decks)</button>
+        </div>
+      </div>
+      <p id="storage-feedback" class="muted" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <dialog id="shortcuts-dialog" class="pwa-dialog" aria-labelledby="shortcuts-dialog-title">
+    <div class="pwa-dialog-header">
+      <h2 id="shortcuts-dialog-title">Keyboard shortcuts</h2>
+      <button class="ghost-button icon-button" type="button" data-close-dialog aria-label="Close keyboard shortcuts dialog">✕</button>
+    </div>
+    <div class="pwa-dialog-body">
+      <dl class="shortcuts-list">
+        <div><dt><kbd>Space</kbd> / <kbd>Enter</kbd></dt><dd>Show answer, or rate Good</dd></div>
+        <div><dt><kbd>1</kbd></dt><dd>Rate Again</dd></div>
+        <div><dt><kbd>2</kbd></dt><dd>Rate Hard</dd></div>
+        <div><dt><kbd>3</kbd></dt><dd>Rate Good</dd></div>
+        <div><dt><kbd>4</kbd></dt><dd>Rate Easy</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>Toggle this shortcuts help</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close open dialog</dd></div>
+      </dl>
+    </div>
+  </dialog>
+
   <script type="module" src="./app.ts"></script>
 </body>
 </html>
