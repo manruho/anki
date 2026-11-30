@@ -5,8 +5,8 @@ import { mount, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "card-info"; id: bigint };
-export type CollectionChange = "current-deck" | "import" | "review";
+export type Route = { page: "study" } | { page: "stats" } | { page: "browse" } | { page: "card-info"; id: bigint };
+export type CollectionChange = "current-deck" | "import" | "review" | "browser";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -17,6 +17,7 @@ export function routeHref(route: Route): string {
     switch (route.page) {
         case "study": return "#study";
         case "stats": return "#stats";
+        case "browse": return "#browse";
         case "card-info": return `#card-info/${route.id}`;
     }
 }
@@ -24,6 +25,7 @@ export function routeHref(route: Route): string {
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#browse") return { page: "browse" };
     const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
     if (id) {
         const value = BigInt(id);
@@ -40,6 +42,7 @@ const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
+const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const dialog = document.querySelector<HTMLDialogElement>("#shell-dialog")!;
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
@@ -117,16 +120,18 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
     setCurrent(statsLink, route?.page === "stats");
+    setCurrent(browseLink, route?.page === "browse");
     study.hidden = route?.page !== "study";
     workspace.hidden = route?.page === "study";
     if (workspace.hidden) {
         if (moveFocus) document.querySelector<HTMLElement>("#deck-title")!.focus();
         return;
     }
-    screenTitle.textContent = route?.page === "stats" ? "Statistics" : route?.page === "card-info" ? "Card info" : "Page not found";
+    screenTitle.textContent = route?.page === "stats" ? "Statistics"
+        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info" : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route || route.page === "study") {
-        showScreenError("Select Study or Statistics to continue.");
+        showScreenError("Select Study, Browse or Statistics to continue.");
         return;
     }
     workspace.setAttribute("aria-busy", "true");
@@ -134,6 +139,11 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     try {
         await collection;
         if (request !== navigation) return;
+        if (route.page === "browse") {
+            const { default: Browser } = await import("./browser/Browser.svelte");
+            if (request === navigation) screen = mount(Browser, { target: screenContent });
+            return;
+        }
         screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
