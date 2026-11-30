@@ -95,6 +95,54 @@ test("rolls back an attachment when its storage write exceeds quota", async ({ p
     await expect(front).toHaveValue("Draft survives attachment failure");
 });
 
+test("retries an attachment save with room for only the file not yet stored", async ({ page, context }) => {
+    await page.addInitScript(({ bytes }) => {
+        navigator.storage.estimate = async () => ({
+            quota: 3 * bytes,
+            usage: localStorage.getItem("partial-attachment-save") ? 2 * bytes : 0,
+        });
+    }, { bytes: wave().length });
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+            response,
+            body: `const put = IDBObjectStore.prototype.put;
+                let fail = true;
+                let firstSaved = false;
+                IDBObjectStore.prototype.put = function (value, key) {
+                    if (String(key).endsWith('/first-attachment.wav')) {
+                        this.transaction.addEventListener('complete', () => { firstSaved = true; });
+                    }
+                    if (firstSaved && fail && String(key).endsWith('/second-attachment.wav')) {
+                        fail = false;
+                        throw new DOMException('Test quota failure', 'QuotaExceededError');
+                    }
+                    return put.call(this, value, key);
+                };
+                ${await response.text()}`,
+        });
+    });
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    await front.fill("Partial save ", { timeout: 30_000 });
+    const [picker] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.getByRole("button", { name: "Attach media to Front", exact: true }).click(),
+    ]);
+    await picker.setFiles(["first", "second"].map((name) => ({
+        name: `${name}-attachment.wav`, mimeType: "audio/wav", buffer: wave(),
+    })));
+    const save = page.getByRole("button", { name: "Add note", exact: true });
+    await save.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Could not save the collection to this browser." })).toBeVisible();
+    await page.evaluate(() => localStorage.setItem("partial-attachment-save", "true"));
+    await save.click();
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("button", { name: "Open note", exact: true }).click();
+    await page.reload();
+    await expect(front).toHaveValue("Partial save [sound:first-attachment.wav][sound:second-attachment.wav]");
+});
+
 test("pastes and drops images, attaches audio, and renders stored media after reload", async ({ page }) => {
     await page.goto("./#add-note");
     const front = page.getByLabel("Front", { exact: true });
