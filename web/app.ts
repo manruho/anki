@@ -10,7 +10,7 @@ import { errors, showError, type EditorSession } from "./editor/ui";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
-import { collectionChanges, collectionDidChange, isStudyRoute, startShell, type Route, type StudyRoute } from "./shell";
+import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, type CollectionChange, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
 import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
@@ -30,6 +30,7 @@ const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const undoButton = byId<HTMLButtonElement>("undo");
+const deckOptions = byId<HTMLAnchorElement>("deck-options");
 
 let view: View = "deck-home";
 let viewDeckId: bigint | undefined;
@@ -62,6 +63,7 @@ function setBusy(value: boolean): void {
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = !ready || blocked();
     importScheduling.disabled = importButton.disabled;
+    deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
         "#study-view aside button:not(#import), #study-section button, #study-section select, #deck-dialog button",
     )) {
@@ -209,6 +211,8 @@ async function updateUndo(): Promise<void> {
 
 async function refresh(): Promise<void> {
     current = await getCurrentDeck({}, readOnly);
+    deckOptions.href = routeHref({ page: "deck-options", id: current.id });
+    deckOptions.hidden = current.kind.case !== "normal";
     await deckHome.refresh(current.id);
     await updateUndo();
 }
@@ -334,8 +338,8 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    const detail = (event as CustomEvent<string>).detail;
-    if (detail === "browser") {
+    const detail = (event as CustomEvent<CollectionChange>).detail;
+    if (detail === "browser" || detail === "deck-options") {
         collectionChanged = true;
         refreshStudyIfNeeded();
     } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
