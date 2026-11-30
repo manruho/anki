@@ -709,3 +709,63 @@ test("clears browser selection/preview and queues refresh on collection replacem
 
     await context.close();
 });
+
+test("invalidates an open Image Occlusion editor on backup restore and requires reload before saving", async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await waitForReady(page);
+
+    // 1. Create an Image Occlusion note with one mask
+    await page.locator("#io-link").click();
+    await expect(page.locator("#io-sample-image")).toBeVisible({ timeout: 20_000 });
+    await page.locator("#io-sample-image").click();
+    await expect(page.locator(".io-editor-stage[data-loaded='true']")).toBeVisible({ timeout: 20_000 });
+
+    const canvas = page.locator(".io-editor-stage canvas.upper-canvas");
+    const box = (await canvas.boundingBox())!;
+    await page.locator(".io-editor-stage .tool-bar-container button").nth(1).click();
+    await page.mouse.move(box.x + box.width * 0.30, box.y + box.height * 0.34);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.44, box.y + box.height * 0.41, { steps: 6 });
+    await page.mouse.up();
+
+    await page.locator("#io-save-btn").click();
+    await expect(page.locator("#io-status")).toContainText("Added image occlusion note", { timeout: 20_000 });
+
+    // 2. Create a backup capturing the saved IO note
+    await page.click("#open-backups");
+    await page.click("#backup-create");
+    await expect(page.locator(".backup-item")).toHaveCount(1);
+    const backupName = (await page.locator(".backup-item strong").first().textContent())!;
+    await page.click("#tools-dialog-close");
+
+    // 3. Open the IO note in edit mode
+    const existingSelect = page.locator("#io-existing-select");
+    await expect(existingSelect).toBeVisible({ timeout: 20_000 });
+    const noteOptionValue = await existingSelect.locator("option").nth(1).getAttribute("value");
+    expect(noteOptionValue).toBeTruthy();
+    await existingSelect.selectOption(noteOptionValue!);
+    await expect(page.locator(".io-editor-stage[data-loaded='true']")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#io-save-btn")).toHaveText("Update note");
+    await expect(page.locator("#io-save-btn")).toBeEnabled();
+
+    // 4. Restore the backup while the IO editor is open
+    await page.click("#open-backups");
+    const targetRow = page.locator(".backup-item", { hasText: backupName });
+    await targetRow.locator("button", { hasText: "Restore" }).click();
+    await targetRow.locator("button", { hasText: "Confirm restore" }).click();
+    await expect(page.locator("#tools-dialog-status")).toContainText("Restored collection");
+    await page.click("#tools-dialog-close");
+
+    // 5. The open IO editor must be marked stale and prevent overwriting the restored note
+    await expect(page.locator("#io-stale-banner")).toBeVisible();
+    await expect(page.locator("#io-save-btn")).toBeDisabled();
+
+    // 6. Reloading the note from the restored collection clears stale state and re-enables saving
+    await page.locator("#io-reload-btn").click();
+    await expect(page.locator("#io-stale-banner")).toHaveCount(0);
+    await expect(page.locator(".io-editor-stage[data-loaded='true']")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("#io-save-btn")).toBeEnabled();
+
+    await context.close();
+});

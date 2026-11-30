@@ -35,7 +35,7 @@
         parseShapePropertiesFromCss,
         sanitizeNoteHtml,
     } from "./io-review";
-    import { collectionDidChange, routeHref } from "./shell";
+    import { collectionChanges, collectionDidChange, routeHref } from "./shell";
 
     interface Props {
         initialNoteId?: bigint;
@@ -76,6 +76,10 @@
 
     let fileInput: HTMLInputElement | undefined;
     let occludeInactive = $state(true);
+    let stale = $state(false);
+    let ignoringOwnChange = false;
+    let pendingCollectionRefresh = false;
+    let alive = true;
 
     const unsubHide = hideAllGuessOne.subscribe((value) => {
         occludeInactive = value;
@@ -167,7 +171,41 @@
         }
     }
 
+    async function refreshAfterCollectionChange(): Promise<void> {
+        try {
+            await loadDecksAndNotes();
+        } catch (err) {
+            errorMessage = err instanceof Error ? err.message : String(err);
+        }
+    }
+
+    async function reloadFromCollection(): Promise<void> {
+        if (busy) return;
+        stale = false;
+        clearMessages();
+        await refreshAfterCollectionChange();
+        if (mode?.kind === "edit") {
+            const targetId = BigInt(mode.noteId);
+            if (existingNoteIds.includes(targetId)) {
+                await openExistingNote(targetId);
+            } else {
+                mode = undefined;
+                selectedNoteId = "";
+                imageLoaded = false;
+                previewOpen = false;
+                statusMessage = "The previously open note is no longer in the collection.";
+            }
+        } else if (mode?.kind === "add") {
+            await releaseStagedImage();
+            mode = undefined;
+            selectedNoteId = "";
+            imageLoaded = false;
+            previewOpen = false;
+        }
+    }
+
     async function startWithImage(file: Blob, name: string): Promise<void> {
+        stale = false;
         clearMessages();
         savedCardCount = 0;
         previewOpen = false;
@@ -188,10 +226,15 @@
             errorMessage = err instanceof Error ? err.message : String(err);
         } finally {
             busy = false;
+            if (pendingCollectionRefresh && alive) {
+                pendingCollectionRefresh = false;
+                void refreshAfterCollectionChange();
+            }
         }
     }
 
     async function openExistingNote(noteId: bigint): Promise<void> {
+        stale = false;
         clearMessages();
         savedCardCount = 0;
         previewOpen = false;
@@ -422,7 +465,7 @@
     }
 
     async function saveNote(): Promise<void> {
-        if (!mode || busy) return;
+        if (!mode || busy || stale) return;
         clearMessages();
         const { clozes, noteCount } = exportShapesToClozeDeletions(occludeInactive);
         if (noteCount === 0) {
@@ -459,19 +502,40 @@
                 savedCardCount = noteCount;
                 statusMessage = `Added image occlusion note (${noteCount} card${noteCount === 1 ? "" : "s"}).`;
             }
-            collectionDidChange("import");
+            ignoringOwnChange = true;
+            try {
+                collectionDidChange("import");
+            } finally {
+                ignoringOwnChange = false;
+            }
             await loadDecksAndNotes();
         } catch (err) {
             errorMessage = err instanceof Error ? err.message : String(err);
         } finally {
             busy = false;
+            if (pendingCollectionRefresh && alive) {
+                pendingCollectionRefresh = false;
+                void refreshAfterCollectionChange();
+            }
         }
+    }
+
+    function onCollectionChange(event: Event): void {
+        if (ignoringOwnChange) return;
+        if ((event as CustomEvent<string>).detail !== "import") return;
+        if (mode) {
+            stale = true;
+            previewOpen = false;
+        }
+        if (busy) pendingCollectionRefresh = true;
+        else void refreshAfterCollectionChange();
     }
 
     onMount(() => {
         ioMaskEditorVisible.set(true);
         textEditingState.set(false);
         window.addEventListener("paste", handlePaste);
+        collectionChanges.addEventListener("change", onCollectionChange);
         void loadDecksAndNotes().then(() => {
             if (initialNoteId !== undefined) {
                 void openExistingNote(initialNoteId);
@@ -480,10 +544,12 @@
     });
 
     onDestroy(() => {
+        alive = false;
         unsubHide();
         unsubNotes();
         cleanupCanvasSync?.();
         window.removeEventListener("paste", handlePaste);
+        collectionChanges.removeEventListener("change", onCollectionChange);
         void releaseStagedImage();
     });
 </script>
@@ -584,7 +650,7 @@
                     type="button"
                     class="io-btn"
                     onclick={togglePreview}
-                    disabled={busy || !imageLoaded}
+                    disabled={busy || !imageLoaded || stale}
                 >
                     {previewOpen ? "Close preview" : "Preview cards"}
                 </button>
@@ -593,13 +659,22 @@
                     type="button"
                     class="io-btn io-btn-primary"
                     onclick={saveNote}
-                    disabled={busy || !imageLoaded}
+                    disabled={busy || !imageLoaded || stale}
                 >
                     {mode.kind === "edit" ? "Update note" : "Add cards"}
                 </button>
             </div>
         {/if}
     </div>
+
+    {#if stale}
+        <div id="io-stale-banner" class="io-banner io-banner-error" role="alert">
+            <span>The collection changed while this image occlusion editor was open. Reload before saving.</span>
+            <button id="io-reload-btn" type="button" class="io-btn" onclick={() => void reloadFromCollection()} disabled={busy}>
+                {mode?.kind === "edit" ? "Reload note" : "Reload"}
+            </button>
+        </div>
+    {/if}
 
     {#if errorMessage}
         <div id="io-error" class="io-banner io-banner-error" role="alert">{errorMessage}</div>

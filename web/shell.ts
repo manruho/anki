@@ -247,7 +247,8 @@ export function startShell({ canLeave, onRoute }: {
     });
     window.addEventListener("hashchange", () => navigate(true));
     collectionChanges.addEventListener("change", () => {
-        if (activeHash === "#stats") void renderRoute({ page: "stats" }, false);
+        const current = readRoute();
+        if (current?.page === "stats" || current?.page === "card-info") void renderRoute(current, false);
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
