@@ -110,6 +110,7 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     await page.screenshot({ path: testInfo.outputPath("card-info-history.png"), fullPage: true });
 
     await nav.getByRole("link", { name: "Study" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect(page.frameLocator('iframe[title="Study card"]').getByText("Alpha new card")).toBeVisible();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();

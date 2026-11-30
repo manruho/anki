@@ -10,7 +10,14 @@ type WorkerAction =
     | { action: "stage-image"; name: string; bytes: Uint8Array }
     | { action: "unstage-image"; path: string };
 
-type WorkerResult = Uint8Array | null | undefined;
+export interface CollectionStorageIdentity {
+    id: string;
+    hadCollection: boolean;
+    hadMarker: boolean;
+}
+
+type BinaryResult = Uint8Array | null | undefined;
+type WorkerResult = BinaryResult | CollectionStorageIdentity;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean; unsaved: boolean };
 export class RpcSaveError extends Error {}
 const pending = new Map<number, {
@@ -32,6 +39,8 @@ export function hasUnsavedCollectionChanges(): boolean {
     return unsaved;
 }
 
+function send(input: Extract<WorkerAction, { action: "init" }>): Promise<CollectionStorageIdentity>;
+function send(input: Exclude<WorkerAction, { action: "init" }>, transfer?: Transferable[]): Promise<BinaryResult>;
 function send(input: WorkerAction, transfer: Transferable[] = []): Promise<WorkerResult> {
     if (fatal) return Promise.reject(fatal);
     if (!worker) {
@@ -134,8 +143,8 @@ export async function postProto<T>(
     }
 }
 
-export async function openCollection(languages: readonly string[], profileId: string): Promise<void> {
-    await send({ action: "init", languages, profileId });
+export function openCollection(languages: readonly string[], profileId: string): Promise<CollectionStorageIdentity> {
+    return send({ action: "init", languages, profileId });
 }
 
 export async function saveCollection(): Promise<void> {

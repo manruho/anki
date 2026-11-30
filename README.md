@@ -1,10 +1,10 @@
 # Anki Study Room
 
-A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG decks, study and rate cards locally, and open Anki’s Statistics and Card Info screens. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
+A browser port using [Anki’s Rust core and Svelte UI](https://github.com/ankitects/anki/tree/25.09.4), not a reimplementation of its scheduler. Import APKG files, manage a hierarchy of decks, use filtered decks and custom study, review with Anki’s scheduling and answer intervals, and open Anki’s Statistics and Card Info screens. There is no login or server yet. See the [roadmap](docs/ROADMAP.md) for remaining features.
 
 ## Use it
 
-Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck, reveal the answer, and rate the card. The app saves the import or rating to IndexedDB before reporting success.
+Download the sample deck from the site, select **Import .apkg**, and choose that file (or an Anki deck of your own). Select the deck to see its overview and due counts, then select **Study now**. Press **Space** or **Enter** to reveal the answer, and **1–4** to rate from Again to Easy. The reviewer also shows shortcuts for undo, replay, burying, suspending, and flagging. The app saves changes to IndexedDB before reporting success.
 
 Use **Statistics** to view the active deck or collection and **Card Info** beneath a study card to see its review history. Selecting a linked category in a chart opens matching cards in a browser dialog. The **Theme** control can follow the system or override it; upstream screens use Anki’s Fluent translations for the browser’s preferred languages and right-to-left layout where applicable. The legacy study text remains English.
 

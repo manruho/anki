@@ -1,0 +1,276 @@
+import {
+    answerCard, buryOrSuspendCards, congratsInfo, describeNextStates, getQueuedCards, renderExistingCard, setFlag,
+} from "../.build/generated/backend";
+import type { Card } from "../.build/generated/anki/cards_pb";
+import {
+    BuryOrSuspendCardsRequest_Mode, CardAnswer_Rating, type CongratsInfoResponse, type SchedulingStates,
+} from "../.build/generated/anki/scheduler_pb";
+import { renderCardContent } from "./card-content";
+import { routeHref } from "./shell";
+import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
+
+interface ReviewerOptions extends StudyActions {
+    finished: (info: CongratsInfoResponse) => void;
+    counts: (newCount: number, learning: number, review: number) => void;
+    showIntervals: () => boolean;
+    changed: (notice: string) => Promise<void>;
+    updateUndo: () => Promise<void>;
+    undo: () => void;
+    back: () => void;
+    onKeydown: (event: KeyboardEvent) => void;
+}
+
+const flags = ["No flag", "Red", "Orange", "Green", "Blue", "Pink", "Turquoise", "Purple"];
+const reviews = [
+    { name: "Again", state: "again", rating: CardAnswer_Rating.AGAIN },
+    { name: "Hard", state: "hard", rating: CardAnswer_Rating.HARD },
+    { name: "Good", state: "good", rating: CardAnswer_Rating.GOOD },
+    { name: "Easy", state: "easy", rating: CardAnswer_Rating.EASY },
+] as const;
+
+interface ActiveCard {
+    card: Card;
+    states: SchedulingStates;
+    renderAnswer: (provided: string) => Promise<string>;
+    startedAt: number;
+}
+
+function hiddenByDetails(player: HTMLMediaElement): boolean {
+    const closedDetails = "details:not([open])";
+    for (let details = player.closest(closedDetails); details;
+        details = details.parentElement?.closest(closedDetails) ?? null) {
+        if (!details.querySelector(":scope > summary")?.contains(player)) return true;
+    }
+    return false;
+}
+
+export function createReviewer({ run, commit, blocked, finished, counts, showIntervals, changed, updateUndo, undo, back, onKeydown }: ReviewerOptions) {
+    const reviewer = byId("reviewer");
+    let frame = byId<HTMLIFrameElement>("card-content");
+    const reveal = byId<HTMLButtonElement>("reveal");
+    const editNote = byId<HTMLAnchorElement>("edit-note");
+    const editIo = byId<HTMLAnchorElement>("edit-io");
+    const cardInfo = byId<HTMLAnchorElement>("card-info");
+    const ratings = byId("ratings");
+    const typedLabel = byId("typed-label");
+    const typed = byId<HTMLInputElement>("typed-answer");
+    const tools = byId("review-tools");
+    const shortcutHelp = byId("review-shortcuts");
+    const undoButton = byId<HTMLButtonElement>("undo");
+    let active: ActiveCard | undefined;
+    let answerShown = false;
+    let replayButton: HTMLButtonElement;
+    let flagMenu: HTMLSelectElement;
+    let replayGeneration = 0;
+
+    function replaceFrame(source?: string): void {
+        const replacement = frame.cloneNode(false) as HTMLIFrameElement;
+        if (source === undefined) replacement.removeAttribute("srcdoc");
+        else replacement.srcdoc = source;
+        replacement.addEventListener("load", () => {
+            const doc = replacement.contentDocument;
+            if (frame !== replacement || !active || doc?.URL !== "about:srcdoc") return;
+            doc.addEventListener("keydown", onKeydown);
+            if (doc.querySelector("svg#image-occlusion-svg")) {
+                editIo.href = routeHref({ page: "image-occlusion", noteId: active.card.noteId });
+                editIo.hidden = false;
+            }
+            replayButton.hidden = !players().length;
+        });
+        frame.replaceWith(replacement);
+        frame = replacement;
+    }
+
+    function players(): HTMLMediaElement[] {
+        return Array.from(frame.contentDocument?.querySelectorAll<HTMLMediaElement>("audio[src], video[src], audio:has(source[src]), video:has(source[src])") ?? []);
+    }
+
+    function stopReplay(): void {
+        replayGeneration++;
+        for (const player of players()) player.pause();
+    }
+
+    function replay(): void {
+        if (!active || blocked()) return;
+        stopReplay();
+        const playlist = players();
+        const generation = replayGeneration;
+        function play(index: number): void {
+            if (generation !== replayGeneration) return;
+            let player = playlist[index];
+            while (player && hiddenByDetails(player)) player = playlist[++index];
+            if (!player) return;
+            player.currentTime = 0;
+            const next = () => play(index + 1);
+            player.addEventListener("ended", next, { once: true });
+            void player.play().catch(() => {
+                player.removeEventListener("ended", next);
+                next();
+            });
+        }
+        play(0);
+    }
+
+    function clear(): void {
+        active = undefined;
+        answerShown = false;
+        stopReplay();
+        if (frame.hasAttribute("srcdoc")) replaceFrame();
+        reviewer.hidden = true;
+        reveal.hidden = true;
+        editNote.hidden = true;
+        editIo.hidden = true;
+        cardInfo.hidden = true;
+        typedLabel.hidden = true;
+        typed.value = "";
+        ratings.hidden = true;
+        ratings.replaceChildren();
+        tools.replaceChildren();
+    }
+
+    async function next(): Promise<void> {
+        clear();
+        reviewer.hidden = false;
+        tools.append(action("Back to overview", back));
+        shortcutHelp.textContent = "";
+        const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
+        counts(queued.newCount, queued.learningCount, queued.reviewCount);
+        const item = queued.cards[0];
+        if (!item?.card || !item.states) {
+            finished(await congratsInfo({}, readOnly));
+            return;
+        }
+        const card = item.card;
+        const rendered = await renderExistingCard({ cardId: card.id }, readOnly);
+        const { question, requiresTyping, renderAnswer } = await renderCardContent(rendered, card.templateIdx, card.noteId);
+        active = { card, states: item.states, renderAnswer, startedAt: performance.now() };
+        showTools(card.flags & 7);
+        replaceFrame(question);
+        reveal.hidden = false;
+        editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
+        editNote.hidden = false;
+        cardInfo.href = routeHref({ page: "card-info", id: card.id });
+        cardInfo.hidden = false;
+        typedLabel.hidden = !requiresTyping;
+        if (requiresTyping) typed.focus();
+    }
+
+    async function revealAnswer(): Promise<void> {
+        if (!active || answerShown) return;
+        const { card, states, renderAnswer, startedAt } = active;
+        const [intervals, source] = await Promise.all([
+            showIntervals() ? describeNextStates(states, readOnly) : undefined, renderAnswer(typed.value),
+        ]);
+        stopReplay();
+        replaceFrame(source);
+        answerShown = true;
+        reveal.hidden = true;
+        typedLabel.hidden = true;
+        ratings.replaceChildren();
+        for (const [index, { name, state, rating }] of reviews.entries()) {
+            const button = action(name, () => void run(() => commit(() => answerCard({
+                cardId: card.id,
+                currentState: states.current,
+                newState: states[state],
+                rating,
+                answeredAtMillis: BigInt(Date.now()),
+                millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - startedAt)),
+            }, readOnly), async () => changed(`Answer saved · ${name}`), button)), "rating");
+            const shortcut = String(index + 1);
+            button.setAttribute("aria-keyshortcuts", shortcut);
+            const keyHint = element("kbd", shortcut);
+            keyHint.setAttribute("aria-hidden", "true");
+            button.append(" ", keyHint);
+            if (intervals) button.append(element("small", intervals.vals[index] ?? ""));
+            ratings.append(button);
+        }
+        ratings.hidden = false;
+        ratings.focus();
+    }
+
+    function mark(actionName: "Bury" | "Suspend", scope: "card" | "note", button?: HTMLButtonElement): void {
+        if (!active) return;
+        const { id, noteId } = active.card;
+        void run(() => commit(() => buryOrSuspendCards({
+            cardIds: scope === "card" ? [id] : [],
+            noteIds: scope === "note" ? [noteId] : [],
+            mode: actionName === "Bury" ? BuryOrSuspendCardsRequest_Mode.BURY_USER : BuryOrSuspendCardsRequest_Mode.SUSPEND,
+        }, readOnly), async () => changed(`${scope === "card" ? "Card" : "Note"} ${actionName === "Bury" ? "buried" : "suspended"}`), button));
+    }
+
+    function flag(index: number): void {
+        if (!active || blocked()) return;
+        const card = active.card;
+        void run(() => commit(() => setFlag({ cardIds: [card.id], flag: index }, readOnly), async () => {
+            card.flags = (card.flags & ~7) | index;
+            flagMenu.value = String(index);
+            byId("notice").textContent = index ? `${flags[index]} flag set` : "Flag cleared";
+            await updateUndo();
+        }));
+    }
+
+    function showTools(flagIndex: number): void {
+        replayButton = action("Replay audio", replay);
+        replayButton.hidden = true;
+        flagMenu = element("select");
+        for (const [i, label] of flags.entries()) {
+            const option = element("option", label);
+            option.value = String(i);
+            flagMenu.append(option);
+        }
+        flagMenu.value = String(flagIndex);
+        flagMenu.onchange = () => flag(Number(flagMenu.value));
+        const flagLabel = element("label", "Flag");
+        flagLabel.className = "flag-control";
+        flagLabel.append(flagMenu);
+        const more = element("details");
+        more.className = "review-menu";
+        more.append(element("summary", "Bury or suspend"));
+        const menu = element("div");
+        for (const operation of ["Bury", "Suspend"] as const) {
+            for (const scope of ["card", "note"] as const) {
+                const button = action(`${operation} ${scope}`, () => mark(operation, scope, button));
+                menu.append(button);
+            }
+        }
+        more.append(menu);
+        tools.append(replayButton, flagLabel, more);
+        shortcutHelp.textContent = "Space / Enter: reveal or rate Good · 1–4: rate · Z: undo · R: replay"
+            + " · − / =: bury card / note · @ / !: suspend card / note · Ctrl+1–7: flag";
+    }
+
+    function shortcuts(event: KeyboardEvent): void {
+        if (blocked()) return;
+        const target = event.target as Element | null;
+        const editing = target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+        const key = event.key.toLowerCase();
+        const control = event.ctrlKey || event.metaKey;
+        const flagCode = /^Digit([1-7])$/.exec(event.code)?.[1];
+        let invoke: (() => void) | undefined;
+        if (key === "z" && !event.shiftKey && !editing && !undoButton.hidden) invoke = undo;
+        else if (!active) return;
+        else if (key === "enter" && target === typed && !control) invoke = () => reveal.click();
+        else if (editing) return;
+        else if (control && !event.shiftKey && /^[1-7]$/.test(flagCode ?? key)) {
+            const index = Number(flagCode ?? key);
+            invoke = () => { if (active) flag((active.card.flags & 7) === index ? 0 : index); };
+        } else if (!control) {
+            if ((key === " " || key === "enter") && !event.shiftKey
+                && !target?.closest?.("button, a, summary, audio, video, [role='button']")) {
+                invoke = () => answerShown ? (ratings.children[2] as HTMLButtonElement).click() : reveal.click();
+            } else if (answerShown && /^[1-4]$/.test(key)) invoke = () => (ratings.children[Number(key) - 1] as HTMLButtonElement).click();
+            else if (key === "-") invoke = () => mark("Bury", "card");
+            else if (key === "=") invoke = () => mark("Bury", "note");
+            else if (key === "@") invoke = () => mark("Suspend", "card");
+            else if (key === "!") invoke = () => mark("Suspend", "note");
+            else if (key === "r" && !event.shiftKey && !replayButton.hidden) invoke = replay;
+        }
+        if (invoke) {
+            event.preventDefault();
+            invoke();
+        }
+    }
+
+    reveal.onclick = () => void run(revealAnswer);
+    return { next, clear, shortcuts };
+}

@@ -34,6 +34,8 @@ test("persists scheduling and reviewer preferences and applies them to study", a
     await expect(intervals).not.toBeChecked();
     await screenshot(page, "preferences.png");
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(page.getByRole("button", { name: "Good" })).toBeVisible();
     await expect(page.locator("#counts")).toBeHidden();
@@ -181,6 +183,7 @@ test("blocks profile changes until a failed review save is retried", async ({ pa
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
@@ -198,6 +201,7 @@ test("blocks profile changes until a failed review save is retried", async ({ pa
     await page.getByRole("link", { name: "Profiles", exact: true }).click();
     await page.getByRole("combobox", { name: "Profiles" }).selectOption({ label: "Default" });
     await page.getByRole("button", { name: "Open", exact: true }).click();
+    await page.getByRole("button", { name: "Sample · Geography" }).click({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 });
 
