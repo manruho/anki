@@ -14,7 +14,11 @@ export async function storeAttachment(file: File): Promise<string> {
         : isFieldMedia(declared) && extension ? `${file.name || "attachment"}.${extension}` : undefined;
     if (!name) throw new Error("Choose a supported image or audio file.");
     const { val } = await addMediaFile({ desiredName: name, data: new Uint8Array(await file.arrayBuffer()) });
-    if (mediaType(name)?.startsWith("audio/")) return `[sound:${val}]`;
+    if (mediaType(name)?.startsWith("audio/")) {
+        const text = element("span");
+        text.textContent = val;
+        return `[sound:${text.innerHTML}]`;
+    }
     const image = element("img");
     image.setAttribute("src", val);
     return image.outerHTML;

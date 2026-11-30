@@ -83,8 +83,8 @@ test("pastes and drops images, attaches audio, and renders stored media after re
         page.waitForEvent("filechooser"),
         page.getByRole("button", { name: "Attach media to Back", exact: true }).click(),
     ]);
-    await picker.setFiles({ name: "bell[1].wav", mimeType: "audio/wav", buffer: wave() });
-    await expect(back).toHaveValue("Audio answer [sound:bell1.wav]");
+    await picker.setFiles({ name: "bell[1]&amp;.wav", mimeType: "audio/wav", buffer: wave() });
+    await expect(back).toHaveValue("Audio answer [sound:bell1&amp;amp;.wav]");
     await screenshot(page, "editor-attachments.png");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
@@ -92,7 +92,7 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await page.goto(`./#edit-note/${noteId}`);
     await page.reload();
     await expect(front).toHaveValue(canonical, { timeout: 30_000 });
-    await expect(back).toHaveValue("Audio answer [sound:bell1.wav]");
+    await expect(back).toHaveValue("Audio answer [sound:bell1&amp;amp;.wav]");
     await expect(images).toHaveCount(2);
     await expect(images.first()).toHaveJSProperty("naturalWidth", 240);
 
@@ -103,6 +103,7 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await expect(card.locator("img").last()).toHaveJSProperty("naturalWidth", 240);
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(card.getByText("Audio answer")).toBeVisible();
+    await expect(card.locator("audio")).toHaveAttribute("aria-label", "bell1&amp;.wav");
     await expect(card.locator("audio")).toHaveJSProperty("duration", 0.5);
     await screenshot(page, "study-media.png");
 
