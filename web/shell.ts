@@ -1,7 +1,7 @@
 import { cardStats, searchCards } from "@generated/backend";
 import {
     actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
-    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, statisticsTitle,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, qtMiscBrowse, statisticsTitle,
 } from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
 import { mount, tick, unmount } from "svelte";
@@ -185,7 +185,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse"
+        : route?.page === "browse" ? browseLink.textContent
         : route?.page === "card-info" ? "Card info"
         : route?.page === "image-occlusion" ? "Image Occlusion"
         : route?.page === "deck-options" ? "Deck options"
@@ -232,6 +232,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
             return;
         }
         if (route.page === "browse") {
+            screenTitle.textContent = qtMiscBrowse();
             const { default: Browser } = await import("./browser/Browser.svelte");
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
@@ -337,6 +338,7 @@ export function startShell({ canLeave, onRoute }: {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
         ioLink.textContent = notetypesImageOcclusionName();
+        browseLink.textContent = qtMiscBrowse();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
         document.querySelector("#deck-options")!.textContent = deckConfigTitle();
