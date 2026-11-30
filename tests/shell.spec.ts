@@ -42,6 +42,31 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     expect(errors).toEqual([]);
 });
 
+test("removes the Statistics tooltip when going back and recreates it on return", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+
+    const statistics = page.getByRole("link", { name: "Statistics", exact: true });
+    const reviewedDay = page.locator(".graphs-container g.days rect.graph-element-clickable").first();
+    const tooltip = page.locator("body > div > .tooltip");
+    await statistics.click();
+    await reviewedDay.hover();
+    await expect(tooltip).toHaveCSS("opacity", "1");
+
+    await page.goBack();
+    await expect(page.getByRole("link", { name: "Study", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(tooltip).toHaveCount(0);
+
+    await statistics.click();
+    await reviewedDay.hover();
+    await expect(tooltip).toHaveCSS("opacity", "1");
+});
+
 test("applies a chart category to every branch of a Statistics search", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
