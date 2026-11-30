@@ -12,7 +12,7 @@ import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initImportExportUI } from "./import-export";
 import { initPwa } from "./pwa";
-import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, type CollectionChange, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -29,6 +29,7 @@ const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
+const deckOptions = byId<HTMLAnchorElement>("deck-options");
 const editIo = byId<HTMLAnchorElement>("edit-io");
 const errorBox = byId("error");
 const notice = byId("notice");
@@ -75,6 +76,7 @@ function setBusy(value: boolean): void {
     openImportButton.disabled = toolsDisabled;
     openExportButton.disabled = toolsDisabled;
     openBackupsButton.disabled = toolsDisabled;
+    deckOptions.inert = value || !!pendingRating;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -146,6 +148,8 @@ async function refreshDecks(): Promise<void> {
         decks.append(button);
     }
     byId("deck-title").textContent = current.name;
+    deckOptions.href = routeHref({ page: "deck-options", id: current.id });
+    deckOptions.hidden = current.kind.case !== "normal";
     pwa.recordCollectionState(entries.length);
 }
 
@@ -304,8 +308,8 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    const detail = (event as CustomEvent<string>).detail;
-    if (detail === "browser") {
+    const detail = (event as CustomEvent<CollectionChange>).detail;
+    if (detail === "browser" || detail === "deck-options") {
         collectionChanged = true;
         refreshStudyIfNeeded();
     } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {

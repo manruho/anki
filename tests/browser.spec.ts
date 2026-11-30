@@ -184,7 +184,7 @@ test("retries only persistence when a bulk edit has already run", async ({ page,
 test("repositions only when the selection contains new cards", async ({ page }) => {
     await importFixtures(page);
     await page.getByRole("link", { name: "Study", exact: true }).click();
-    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.locator("#decks").getByRole("button", { name: "Sample · Geography", exact: true }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
