@@ -151,13 +151,51 @@ async function hasAllBlobs(map: AssetMap | undefined): Promise<boolean> {
     return hashes.size > 0;
 }
 
+async function readLegacyActiveVersion(): Promise<string | null> {
+    const cache = await caches.open(metaCacheName());
+    const response = await cache.match(metaUrl());
+    if (!response) return null;
+    try {
+        const parsed = (await response.json()) as { activeVersion?: string };
+        return typeof parsed.activeVersion === "string" ? parsed.activeVersion : null;
+    } catch {
+        return null;
+    }
+}
+
+async function hashResponse(response: Response): Promise<string> {
+    const bytes = await response.clone().arrayBuffer();
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest).slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function migrateLegacyCache(legacyKey: string): Promise<AssetMap> {
+    const legacyCache = await caches.open(legacyKey);
+    const blobCache = await caches.open(blobCacheName());
+    const requests = await legacyCache.keys();
+    const map: AssetMap = {};
+    for (const req of requests) {
+        const response = await legacyCache.match(req);
+        if (!response) continue;
+        const hash = await hashResponse(response);
+        const target = blobUrl(hash);
+        if (!(await blobCache.match(target))) {
+            await blobCache.put(target, response);
+        }
+        map[req.url] = hash;
+    }
+    return map;
+}
+
 self.addEventListener("install", (event) => {
     event.waitUntil((async () => {
         const existingMeta = await readMeta(true);
+        const legacyPrefix = legacyCachePrefix();
+        const hasLegacy = (await caches.keys()).some((key) => key.startsWith(legacyPrefix));
         await precacheBlobs(BUILD_MANIFEST.assets);
         // Activate immediately on first install so the first visit is offline-ready;
-        // on updates, wait for the user's "Update now" confirmation to avoid disrupting study.
-        if (!existingMeta) {
+        // on updates (including upgrades from legacy caches), wait for user confirmation.
+        if (!existingMeta && !hasLegacy) {
             await self.skipWaiting();
         }
     })());
@@ -167,6 +205,9 @@ self.addEventListener("activate", (event) => {
     event.waitUntil((async () => {
         const existingMeta = await readMeta(true);
         const currentMap = await precacheBlobs(BUILD_MANIFEST.assets);
+        const legacyPrefix = legacyCachePrefix();
+        const allKeys = await caches.keys();
+        const legacyKeys = allKeys.filter((key) => key.startsWith(legacyPrefix));
 
         let previousVersion: string | null = null;
         const versions: Record<string, AssetMap> = {
@@ -180,6 +221,19 @@ self.addEventListener("activate", (event) => {
         ) {
             previousVersion = existingMeta.activeVersion;
             versions[previousVersion] = existingMeta.versions[previousVersion];
+        } else if (!existingMeta && legacyKeys.length > 0) {
+            const legacyActive = await readLegacyActiveVersion();
+            const activeLegacyKey = legacyActive
+                ? legacyKeys.find((k) => k === `${legacyPrefix}${legacyActive}`) ?? legacyKeys[0]
+                : legacyKeys[0];
+            const legacyVer = activeLegacyKey.slice(legacyPrefix.length);
+            if (legacyVer && legacyVer !== BUILD_MANIFEST.version) {
+                const migratedMap = await migrateLegacyCache(activeLegacyKey);
+                if (Object.keys(migratedMap).length > 0) {
+                    previousVersion = legacyVer;
+                    versions[previousVersion] = migratedMap;
+                }
+            }
         }
 
         await writeMeta({
@@ -192,12 +246,8 @@ self.addEventListener("activate", (event) => {
 
         await pruneUnreferencedBlobs(versions);
 
-        // Clean up legacy per-version caches from earlier builds so unchanged assets are not stored twice.
-        const legacyPrefix = legacyCachePrefix();
-        const allKeys = await caches.keys();
-        await Promise.all(
-            allKeys.filter((key) => key.startsWith(legacyPrefix)).map((key) => caches.delete(key)),
-        );
+        // Clean up legacy per-version caches after migrating the active legacy version for rollback.
+        await Promise.all(legacyKeys.map((key) => caches.delete(key)));
 
         await self.clients.claim();
     })());
