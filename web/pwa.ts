@@ -1,0 +1,504 @@
+export interface SwStatus {
+    version: string;
+    activeVersion: string;
+    previousVersion: string | null;
+    rolledBackFrom: string | null;
+    assetCount: number;
+}
+
+interface BeforeInstallPromptEvent extends Event {
+    prompt(): Promise<void>;
+    userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+interface CollectionSentinel {
+    hadDecks: boolean;
+    deckCount: number;
+    updatedAt: number;
+}
+
+export interface PwaController {
+    recordCollectionState(deckCount: number): void;
+    notifyQuotaError(): void;
+    notifyBootFailure(): void;
+    openStorageDialog(): void;
+    toggleShortcutsDialog(): void;
+    getSwStatus(): Promise<SwStatus | null>;
+}
+
+const LOW_SPACE_RATIO = 0.8;
+
+function byId<T extends HTMLElement = HTMLElement>(id: string): T | null {
+    return document.getElementById(id) as T | null;
+}
+
+function formatBytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit++;
+    }
+    return `${value >= 10 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
+
+function sentinelKey(): string {
+    const scope = new URL(".", window.location.href).pathname;
+    return `anki:collection-meta:${scope}`;
+}
+
+function readSentinel(): CollectionSentinel | null {
+    try {
+        const raw = localStorage.getItem(sentinelKey());
+        return raw ? (JSON.parse(raw) as CollectionSentinel) : null;
+    } catch {
+        return null;
+    }
+}
+
+function writeSentinel(value: CollectionSentinel | null): void {
+    try {
+        if (!value) localStorage.removeItem(sentinelKey());
+        else localStorage.setItem(sentinelKey(), JSON.stringify(value));
+    } catch {
+        // Ignore storage errors in restricted private browsing modes.
+    }
+}
+
+function sendSwMessage<T>(worker: ServiceWorker, message: Record<string, unknown>, timeoutMs = 4000): Promise<T | null> {
+    return new Promise((resolve) => {
+        const channel = new MessageChannel();
+        const timer = window.setTimeout(() => resolve(null), timeoutMs);
+        channel.port1.onmessage = (event) => {
+            window.clearTimeout(timer);
+            resolve((event.data ?? null) as T | null);
+        };
+        try {
+            worker.postMessage(message, [channel.port2]);
+        } catch {
+            window.clearTimeout(timer);
+            resolve(null);
+        }
+    });
+}
+
+function isStandalone(): boolean {
+    return window.matchMedia("(display-mode: standalone)").matches
+        || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function setupDialogClose(dialog: HTMLDialogElement | null): void {
+    if (!dialog) return;
+    dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+    });
+    const closeButtons = dialog.querySelectorAll<HTMLButtonElement>("[data-close-dialog]");
+    for (const btn of closeButtons) {
+        btn.addEventListener("click", () => dialog.close());
+    }
+}
+
+export function initPwa(options: { announce?: (text: string) => void } = {}): PwaController {
+    const announce = options.announce ?? (() => {});
+
+    const connectionStatus = byId("connection-status");
+    const connectionLabel = byId("connection-label");
+    const installButton = byId<HTMLButtonElement>("install-app");
+    const storageTrigger = byId<HTMLButtonElement>("storage-trigger");
+    const shortcutsTrigger = byId<HTMLButtonElement>("shortcuts-trigger");
+    const storageDialog = byId<HTMLDialogElement>("storage-dialog");
+    const shortcutsDialog = byId<HTMLDialogElement>("shortcuts-dialog");
+
+    const updateBanner = byId("update-banner");
+    const updateNowButton = byId<HTMLButtonElement>("update-now");
+    const updateDismissButton = byId<HTMLButtonElement>("update-dismiss");
+
+    const evictionBanner = byId("eviction-banner");
+    const evictionPersistButton = byId<HTMLButtonElement>("eviction-persist");
+    const evictionDismissButton = byId<HTMLButtonElement>("eviction-dismiss");
+
+    const storageWarning = byId("storage-warning");
+    const storageWarningText = byId("storage-warning-text");
+    const storageWarningOpen = byId<HTMLButtonElement>("storage-warning-open");
+
+    const persistStatusEl = byId("persist-status");
+    const requestPersistButton = byId<HTMLButtonElement>("request-persist");
+    const quotaSummaryEl = byId("quota-summary");
+    const quotaBarEl = byId("quota-bar");
+    const quotaBarFillEl = byId("quota-bar-fill");
+    const swVersionEl = byId("sw-version");
+    const swCacheStatusEl = byId("sw-cache-status");
+    const checkUpdateButton = byId<HTMLButtonElement>("check-update");
+    const rollbackButton = byId<HTMLButtonElement>("rollback-version");
+    const resetCacheButton = byId<HTMLButtonElement>("reset-cache");
+    const storageFeedbackEl = byId("storage-feedback");
+
+    setupDialogClose(storageDialog);
+    setupDialogClose(shortcutsDialog);
+
+    let deferredPrompt: BeforeInstallPromptEvent | null = null;
+    let swRegistration: ServiceWorkerRegistration | null = null;
+    let swReady = false;
+    let pendingUserUpdate = false;
+    let reloadingForSw = false;
+
+    function updateConnectionIndicator(): void {
+        if (!connectionStatus || !connectionLabel) return;
+        const online = navigator.onLine;
+        connectionStatus.dataset.state = !online ? "offline" : swReady ? "ready" : "local";
+        connectionLabel.textContent = !online
+            ? "Offline mode"
+            : swReady
+                ? "Offline ready"
+                : "Local collection";
+    }
+
+    window.addEventListener("online", () => {
+        updateConnectionIndicator();
+        announce("Back online.");
+    });
+    window.addEventListener("offline", () => {
+        updateConnectionIndicator();
+        announce("You are offline. Cached decks and reviews still work locally.");
+    });
+    updateConnectionIndicator();
+
+    // Install prompt handling
+    window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        deferredPrompt = event as BeforeInstallPromptEvent;
+        if (installButton && !isStandalone()) {
+            installButton.hidden = false;
+        }
+    });
+
+    window.addEventListener("appinstalled", () => {
+        deferredPrompt = null;
+        if (installButton) installButton.hidden = true;
+        announce("Anki Study Room installed.");
+    });
+
+    installButton?.addEventListener("click", async () => {
+        if (!deferredPrompt) return;
+        installButton.disabled = true;
+        try {
+            await deferredPrompt.prompt();
+            const choice = await deferredPrompt.userChoice;
+            if (choice.outcome === "accepted") {
+                installButton.hidden = true;
+                announce("Installing Anki Study Room…");
+            }
+        } finally {
+            deferredPrompt = null;
+            installButton.disabled = false;
+        }
+    });
+
+    async function getActiveWorker(): Promise<ServiceWorker | null> {
+        if (!("serviceWorker" in navigator)) return null;
+        if (navigator.serviceWorker.controller) return navigator.serviceWorker.controller;
+        if (swRegistration?.active) return swRegistration.active;
+        try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            return reg?.active ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    async function getSwStatus(): Promise<SwStatus | null> {
+        const worker = await getActiveWorker();
+        if (!worker) return null;
+        return sendSwMessage<SwStatus>(worker, { type: "GET_STATUS" });
+    }
+
+    function showUpdateBanner(): void {
+        if (!updateBanner) return;
+        updateBanner.hidden = false;
+        announce("A new version of Anki Study Room is ready.");
+    }
+
+    async function refreshSwUi(): Promise<SwStatus | null> {
+        const status = await getSwStatus();
+        if (swVersionEl) {
+            if (!("serviceWorker" in navigator)) {
+                swVersionEl.textContent = "Unavailable";
+            } else if (status) {
+                const suffix = status.rolledBackFrom ? ` (rolled back from ${status.rolledBackFrom})` : "";
+                swVersionEl.textContent = `v${status.activeVersion}${suffix}`;
+            } else {
+                swVersionEl.textContent = "Installing…";
+            }
+        }
+        if (swCacheStatusEl) {
+            if (!("serviceWorker" in navigator)) {
+                swCacheStatusEl.textContent = "Service workers are not supported in this browser.";
+            } else if (status) {
+                swCacheStatusEl.textContent = `${status.assetCount} app files cached for offline launch.`;
+            } else {
+                swCacheStatusEl.textContent = "Preparing offline cache…";
+            }
+        }
+        if (rollbackButton) {
+            rollbackButton.hidden = !status?.previousVersion;
+            if (status?.previousVersion) {
+                rollbackButton.textContent = `Roll back to v${status.previousVersion}`;
+            }
+        }
+        return status;
+    }
+
+    async function refreshStorageUi(): Promise<void> {
+        if (!navigator.storage) {
+            if (persistStatusEl) persistStatusEl.textContent = "Browser Storage API unavailable.";
+            if (requestPersistButton) requestPersistButton.hidden = true;
+            if (quotaSummaryEl) quotaSummaryEl.textContent = "Storage quota estimate unavailable.";
+            return;
+        }
+
+        try {
+            const persisted = typeof navigator.storage.persisted === "function"
+                ? await navigator.storage.persisted()
+                : false;
+            if (persistStatusEl) {
+                persistStatusEl.textContent = persisted
+                    ? "Protected from automatic eviction."
+                    : "Best-effort storage (browser may clear data when disk space is low).";
+            }
+            if (requestPersistButton) {
+                requestPersistButton.hidden = persisted || typeof navigator.storage.persist !== "function";
+            }
+        } catch {
+            if (persistStatusEl) persistStatusEl.textContent = "Could not check persistence status.";
+        }
+
+        try {
+            if (typeof navigator.storage.estimate === "function") {
+                const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+                const ratio = quota > 0 ? Math.min(1, usage / quota) : 0;
+                const percent = Math.round(ratio * 100);
+                if (quotaSummaryEl) {
+                    quotaSummaryEl.textContent = quota > 0
+                        ? `${formatBytes(usage)} used of ${formatBytes(quota)} (${percent}%)`
+                        : `${formatBytes(usage)} used`;
+                }
+                if (quotaBarEl) {
+                    quotaBarEl.setAttribute("aria-valuenow", String(percent));
+                }
+                if (quotaBarFillEl) {
+                    quotaBarFillEl.style.width = `${percent}%`;
+                    quotaBarFillEl.dataset.level = ratio >= LOW_SPACE_RATIO ? "high" : "normal";
+                }
+                if (ratio >= LOW_SPACE_RATIO && storageWarning && storageWarningText) {
+                    storageWarningText.textContent = `Browser storage is ${percent}% full (${formatBytes(usage)} of ${formatBytes(quota)}). Free space or keep an .apkg backup to avoid data loss.`;
+                    storageWarning.hidden = false;
+                }
+            }
+        } catch {
+            if (quotaSummaryEl) quotaSummaryEl.textContent = "Could not estimate browser storage.";
+        }
+    }
+
+    async function requestPersistence(): Promise<void> {
+        if (!navigator.storage?.persist) return;
+        if (storageFeedbackEl) storageFeedbackEl.textContent = "";
+        try {
+            const granted = await navigator.storage.persist();
+            await refreshStorageUi();
+            const message = granted
+                ? "Persistent storage enabled. Your browser will not automatically evict your collection."
+                : "Browser kept best-effort storage. Installing the app or keeping an .apkg backup helps protect your decks.";
+            if (storageFeedbackEl) storageFeedbackEl.textContent = message;
+            announce(message);
+        } catch {
+            if (storageFeedbackEl) storageFeedbackEl.textContent = "Could not request persistent storage.";
+        }
+    }
+
+    requestPersistButton?.addEventListener("click", () => void requestPersistence());
+    evictionPersistButton?.addEventListener("click", () => {
+        storageDialog?.showModal();
+        void refreshStorageUi();
+        void refreshSwUi();
+        void requestPersistence();
+    });
+    evictionDismissButton?.addEventListener("click", () => {
+        if (evictionBanner) evictionBanner.hidden = true;
+        writeSentinel(null);
+    });
+    storageWarningOpen?.addEventListener("click", () => openStorageDialog());
+
+    function openStorageDialog(): void {
+        if (!storageDialog) return;
+        if (storageFeedbackEl) storageFeedbackEl.textContent = "";
+        if (!storageDialog.open) storageDialog.showModal();
+        void refreshStorageUi();
+        void refreshSwUi();
+    }
+
+    function toggleShortcutsDialog(): void {
+        if (!shortcutsDialog) return;
+        if (shortcutsDialog.open) shortcutsDialog.close();
+        else shortcutsDialog.showModal();
+    }
+
+    storageTrigger?.addEventListener("click", openStorageDialog);
+    shortcutsTrigger?.addEventListener("click", toggleShortcutsDialog);
+
+    updateNowButton?.addEventListener("click", () => {
+        const waiting = swRegistration?.waiting;
+        if (!waiting) {
+            window.location.reload();
+            return;
+        }
+        updateNowButton.disabled = true;
+        pendingUserUpdate = true;
+        waiting.postMessage({ type: "SKIP_WAITING" });
+    });
+
+    updateDismissButton?.addEventListener("click", () => {
+        if (updateBanner) updateBanner.hidden = true;
+    });
+
+    checkUpdateButton?.addEventListener("click", async () => {
+        if (!swRegistration) return;
+        checkUpdateButton.disabled = true;
+        if (storageFeedbackEl) storageFeedbackEl.textContent = "Checking for updates…";
+        try {
+            await swRegistration.update();
+            if (swRegistration.waiting) {
+                showUpdateBanner();
+                if (storageFeedbackEl) storageFeedbackEl.textContent = "A new version is ready to install.";
+            } else {
+                if (storageFeedbackEl) storageFeedbackEl.textContent = "You are on the latest cached version.";
+            }
+        } catch {
+            if (storageFeedbackEl) storageFeedbackEl.textContent = "Could not check for updates right now (offline or unreachable).";
+        } finally {
+            checkUpdateButton.disabled = false;
+        }
+    });
+
+    rollbackButton?.addEventListener("click", async () => {
+        const worker = await getActiveWorker();
+        if (!worker) return;
+        rollbackButton.disabled = true;
+        const result = await sendSwMessage<{ ok: boolean; activeVersion?: string; reason?: string }>(worker, { type: "ROLLBACK" });
+        if (result?.ok) {
+            announce(`Rolled back to version ${result.activeVersion}. Reloading…`);
+            window.location.reload();
+        } else {
+            rollbackButton.disabled = false;
+            if (storageFeedbackEl) storageFeedbackEl.textContent = result?.reason ?? "Rollback unavailable.";
+        }
+    });
+
+    resetCacheButton?.addEventListener("click", async () => {
+        resetCacheButton.disabled = true;
+        const worker = await getActiveWorker();
+        if (worker) {
+            await sendSwMessage(worker, { type: "CLEAR_CACHES" });
+        }
+        if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(
+                keys.filter((key) => key.startsWith("anki-app-") || key === "anki-sw-meta").map((key) => caches.delete(key)),
+            );
+        }
+        if (swRegistration) {
+            await swRegistration.unregister();
+        }
+        announce("App cache cleared. Your decks are kept in browser storage. Reloading…");
+        window.location.reload();
+    });
+
+    // Register Service Worker
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+            if (reloadingForSw) return;
+            if (pendingUserUpdate) {
+                reloadingForSw = true;
+                window.location.reload();
+                return;
+            }
+            swReady = true;
+            updateConnectionIndicator();
+            void refreshSwUi();
+        });
+
+        void (async () => {
+            try {
+                const reg = await navigator.serviceWorker.register("./sw.js", {
+                    scope: "./",
+                    updateViaCache: "none",
+                });
+                swRegistration = reg;
+
+                if (reg.waiting && navigator.serviceWorker.controller) {
+                    showUpdateBanner();
+                }
+
+                reg.addEventListener("updatefound", () => {
+                    const installing = reg.installing;
+                    if (!installing) return;
+                    installing.addEventListener("statechange", () => {
+                        if (installing.state === "installed") {
+                            if (navigator.serviceWorker.controller) {
+                                showUpdateBanner();
+                            } else {
+                                swReady = true;
+                                updateConnectionIndicator();
+                                void refreshSwUi();
+                            }
+                        }
+                    });
+                });
+
+                await navigator.serviceWorker.ready;
+                swReady = true;
+                updateConnectionIndicator();
+                await refreshSwUi();
+            } catch {
+                // Keep working cleanly when SW registration is unavailable or blocked.
+                updateConnectionIndicator();
+            }
+        })();
+    }
+
+    void refreshStorageUi();
+
+    return {
+        recordCollectionState(deckCount: number): void {
+            const previous = readSentinel();
+            if (deckCount > 0) {
+                if (evictionBanner) evictionBanner.hidden = true;
+                writeSentinel({ hadDecks: true, deckCount, updatedAt: Date.now() });
+            } else if (previous?.hadDecks && evictionBanner) {
+                evictionBanner.hidden = false;
+                announce("Your browser cleared local collection storage. Re-import a backup or enable persistent storage.");
+            }
+            void refreshStorageUi();
+        },
+        notifyQuotaError(): void {
+            if (storageWarning && storageWarningText) {
+                storageWarningText.textContent = "Browser storage is full or blocked. Free up space, enable persistent storage, and retry saving.";
+                storageWarning.hidden = false;
+            }
+            void refreshStorageUi();
+        },
+        notifyBootFailure(): void {
+            void (async () => {
+                const status = await refreshSwUi();
+                if (status?.previousVersion && storageWarning && storageWarningText) {
+                    storageWarningText.textContent = `App version v${status.activeVersion} could not open your collection. Open Offline & storage to roll back to v${status.previousVersion}.`;
+                    storageWarning.hidden = false;
+                }
+            })();
+        },
+        openStorageDialog,
+        toggleShortcutsDialog,
+        getSwStatus,
+    };
+}
