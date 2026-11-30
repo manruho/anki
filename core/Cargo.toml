@@ -1,0 +1,20 @@
+[package]
+name = "web-anki-core"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anki.workspace = true
+
+[build-dependencies]
+anki_proto.workspace = true
+anki_proto_gen.workspace = true
+inflections.workspace = true
+prost-reflect.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "web-anki-core"
+path = "main.rs"

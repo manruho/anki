@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+root=$PWD
+cache="$root/.build"
+upstream="$cache/anki"
+generated="$cache/generated"
+anki_release=25.09.4
+anki_commit=d52ca669f6deac5966b1c5035bc2dc77c78d3260
+fsrs_version=5.1.0
+fsrs_sha256=04954cc67c3c11ee342a2ee1f5222bf76d73f7772df08d37dc9a6cdd73c467eb
+target=wasm32-unknown-emscripten
+
+for tool in emcc emar protoc cargo git curl patch; do
+  command -v "$tool" >/dev/null || { echo "Required tool not found: $tool" >&2; exit 1; }
+done
+mkdir -p "$cache" "$generated" dist
+if [[ ! -d "$upstream/.git" ]]; then
+  git clone --branch "$anki_release" --depth 1 --recurse-submodules \
+    https://github.com/ankitects/anki.git "$upstream"
+fi
+test "$(git -C "$upstream" rev-parse HEAD)" = "$anki_commit"
+# Reuse the patched checkout and compiled dependencies on subsequent builds.
+if git -C "$upstream" apply --reverse --check "$root/patches/anki-emscripten.patch" 2>/dev/null; then
+  :
+else
+  git -C "$upstream" apply "$root/patches/anki-emscripten.patch"
+fi
+bridge="$upstream/web-anki-core"
+mkdir -p "$bridge"
+cp core/{build.rs,Cargo.toml,main.rs} "$bridge/"
+if [[ ! -f "$bridge/fsrs/Cargo.toml" ]]; then
+  archive="$cache/fsrs-${fsrs_version}.crate"
+  curl --fail --silent --show-error --location \
+    "https://static.crates.io/crates/fsrs/fsrs-${fsrs_version}.crate" --output "$archive"
+  printf '%s  %s\n' "$fsrs_sha256" "$archive" | sha256sum --check --status
+  mkdir -p "$bridge/fsrs"
+  tar -xzf "$archive" --strip-components=1 -C "$bridge/fsrs"
+  patch --directory="$bridge/fsrs" --strip=1 < "$root/patches/fsrs-emscripten.patch"
+fi
+
+(
+  cd "$upstream"
+  export PROTOC_BINARY="$(command -v protoc)"
+  export CC_wasm32_unknown_emscripten=emcc AR_wasm32_unknown_emscripten=emar
+  export LIBSQLITE3_FLAGS="-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
+  export CARGO_TERM_COLOR=never
+  cargo rustc --locked --release --target "$target" -p web-anki-core -- \
+    -C link-arg=-O3 \
+    -C link-arg=-g2 \
+    -C link-arg=-sMODULARIZE=1 \
+    -C link-arg=-sEXPORT_ES6=1 \
+    -C link-arg=-sENVIRONMENT=worker \
+    -C link-arg=-sALLOW_MEMORY_GROWTH=1 \
+    -C link-arg=-sSTACK_SIZE=2097152 \
+    -C link-arg=-sSTACK_OVERFLOW_CHECK=2 \
+    -C link-arg=-sFORCE_FILESYSTEM=1 \
+    -C link-arg=-lidbfs.js \
+    '-C' 'link-arg=-sEXPORTED_FUNCTIONS=["_main","_core_init","_core_input","_core_call","_core_output","_core_output_len"]' \
+    '-C' 'link-arg=-sEXPORTED_RUNTIME_METHODS=["FS","IDBFS","HEAPU8"]'
+)
+product="$upstream/target/$target/release"
+cp "$product/web-anki-core.js" dist/core.mjs
+cp "$product/web_anki_core.wasm" dist/
+cp "$upstream/out/ts/lib/generated/"{backend.ts,rpc.json} "$generated/"
+cp web/post.ts "$generated/post.ts"
+protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
+  --plugin=protoc-gen-es="$root/node_modules/.bin/protoc-gen-es" \
+  --es_out="$generated" --es_opt=target=ts "$upstream"/proto/anki/*.proto
+node_modules/.bin/esbuild web/app.ts web/core-worker.ts --bundle --format=esm \
+  --target=es2022 --outdir=dist --external:./core.mjs --minify
+cp web/{index.html,style.css} LICENSE dist/
+cp fixtures/sample.apkg dist/

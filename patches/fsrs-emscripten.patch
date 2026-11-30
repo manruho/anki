@@ -1,0 +1,172 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -71,9 +71,9 @@
+ version = "0.17.1"
+ features = [
+     "std",
+-    "train",
++    "autodiff",
++    "dataset",
+     "ndarray",
+-    "metrics",
+ ]
+ default-features = false
+
+--- a/src/training.rs
++++ b/src/training.rs
+@@ -18,8 +18,6 @@
+ use burn::optim::{AdamConfig, GradientsParams};
+ use burn::tensor::backend::Backend;
+ use burn::tensor::{Int, Tensor};
+-use burn::train::TrainingInterrupter;
+-use burn::train::renderer::{MetricState, MetricsRenderer, TrainingProgress};
+ use burn::{config::Config, tensor::backend::AutodiffBackend};
+ use core::marker::PhantomData;
+ use log::info;
+@@ -151,7 +149,6 @@
+ #[derive(Clone)]
+ pub struct ProgressCollector {
+     pub state: Arc<Mutex<CombinedProgressState>>,
+-    pub interrupter: TrainingInterrupter,
+     /// The index of the split we should update.
+     pub index: usize,
+ }
+@@ -160,7 +157,6 @@
+     pub fn new(state: Arc<Mutex<CombinedProgressState>>, index: usize) -> Self {
+         Self {
+             state,
+-            interrupter: Default::default(),
+             index,
+         }
+     }
+@@ -176,24 +172,17 @@
+     }
+ }
+
+-impl MetricsRenderer for ProgressCollector {
+-    fn update_train(&mut self, _state: MetricState) {}
+-
+-    fn update_valid(&mut self, _state: MetricState) {}
+-
+-    fn render_train(&mut self, item: TrainingProgress) {
++impl ProgressCollector {
++    fn render_train(&self, item: ProgressState) -> bool {
+         let mut info = self.state.lock().unwrap();
+         let split = &mut info.splits[self.index];
+         split.epoch = item.epoch;
+         split.epoch_total = item.epoch_total;
+-        split.items_processed = item.progress.items_processed;
+-        split.items_total = item.progress.items_total;
+-        if info.want_abort {
+-            self.interrupter.stop();
+-        }
++        split.items_processed = item.items_processed;
++        split.items_total = item.items_total;
++        info.want_abort
+     }
+
+-    fn render_valid(&mut self, _item: TrainingProgress) {}
+ }
+
+ #[derive(Config)]
+@@ -403,7 +392,7 @@
+     test_set: Vec<WeightedFSRSItem>,
+     config: &TrainingConfig,
+     device: B::Device,
+-    progress: Option<ProgressCollector>,
++    progress_collector: Option<ProgressCollector>,
+ ) -> Result<Model<B>> {
+     B::seed(config.seed);
+
+@@ -425,14 +414,7 @@
+     let dataloader_valid = ShuffleDataLoader::new(batch_dataset, config.seed);
+
+     let mut lr_scheduler = CosineAnnealingLR::init(iterations as f64, config.learning_rate);
+-    let interrupter = TrainingInterrupter::new();
+-    let mut renderer: Box<dyn MetricsRenderer> = match progress {
+-        Some(mut progress) => {
+-            progress.interrupter = interrupter.clone();
+-            Box::new(progress)
+-        }
+-        None => Box::new(NoProgress {}),
+-    };
++    let mut interrupted = false;
+
+     let mut model: Model<B> = config.model.init();
+     let init_w = model.w.val();
+@@ -443,9 +425,7 @@
+     let mut best_model = model.clone();
+     for epoch in 1..=config.num_epochs {
+         let mut iterator = dataloader_train.iter();
+-        let mut iteration = 0;
+         while let Some(item) = iterator.next() {
+-            iteration += 1;
+             let real_batch_size = item.delta_ts.shape().dims[0];
+             let lr = LrScheduler::step(&mut lr_scheduler);
+             let progress = iterator.progress();
+@@ -478,20 +458,21 @@
+                 config.model.num_relearning_steps,
+                 !config.model.freeze_short_term_stability,
+             );
+-            // info!("epoch: {:?} iteration: {:?} lr: {:?}", epoch, iteration, lr);
+-            renderer.render_train(TrainingProgress {
+-                progress,
+-                epoch,
+-                epoch_total: config.num_epochs,
+-                iteration,
++            interrupted = progress_collector.as_ref().is_some_and(|collector| {
++                collector.render_train(ProgressState {
++                    epoch,
++                    epoch_total: config.num_epochs,
++                    items_processed: progress.items_processed,
++                    items_total: progress.items_total,
++                })
+             });
+
+-            if interrupter.should_stop() {
++            if interrupted {
+                 break;
+             }
+         }
+
+-        if interrupter.should_stop() {
++        if interrupted {
+             break;
+         }
+
+@@ -518,7 +499,7 @@
+             let penalty = penalty.into_scalar().to_f64();
+             loss_valid += loss + penalty;
+
+-            if interrupter.should_stop() {
++            if interrupted {
+                 break;
+             }
+         }
+@@ -532,25 +513,13 @@
+
+     info!("best_loss: {:?}", best_loss);
+
+-    if interrupter.should_stop() {
++    if interrupted {
+         return Err(FSRSError::Interrupted);
+     }
+
+     Ok(best_model)
+ }
+
+-struct NoProgress {}
+-
+-impl MetricsRenderer for NoProgress {
+-    fn update_train(&mut self, _state: MetricState) {}
+-
+-    fn update_valid(&mut self, _state: MetricState) {}
+-
+-    fn render_train(&mut self, _item: TrainingProgress) {}
+-
+-    fn render_valid(&mut self, _item: TrainingProgress) {}
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use std::fs::create_dir_all;

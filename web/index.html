@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Anki Study Room</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
+    <span class="local"><span></span> Local collection</span>
+  </header>
+  <main>
+    <aside aria-labelledby="decks-title">
+      <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
+      <div id="decks"></div>
+      <div class="import-area">
+        <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
+        <input id="package" type="file" accept=".apkg" hidden>
+        <a href="./sample.apkg" download>Download a sample deck</a>
+      </div>
+    </aside>
+    <section class="study" aria-labelledby="deck-title" aria-busy="true">
+      <header class="study-heading">
+        <div><div class="eyebrow">STUDY SESSION</div><h1 id="deck-title">Your collection</h1></div>
+        <div id="counts" hidden>
+          <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
+        </div>
+      </header>
+      <div id="error" role="alert" hidden></div>
+      <div class="card">
+        <div id="empty" role="status">
+          <div class="empty-mark" aria-hidden="true">✧</div>
+          <h2 id="empty-title">Opening your collection…</h2>
+          <p id="empty-body">Starting the Anki engine in your browser.</p>
+        </div>
+        <iframe id="card-content" title="Study card" sandbox referrerpolicy="no-referrer" hidden></iframe>
+      </div>
+      <div class="study-actions">
+        <button id="reveal" class="primary" type="button" hidden>Show answer</button>
+        <div id="ratings" hidden></div>
+      </div>
+      <p id="notice" role="status"></p>
+    </section>
+  </main>
+  <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a></footer>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
