@@ -109,6 +109,10 @@ let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
 let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
 let closeDeckOptionsModals: (() => Promise<void>) | undefined;
 
+export function upstreamReady(): Promise<void> {
+    return collection;
+}
+
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }

@@ -55,6 +55,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         ]);
     };
     await loadType(note.notetypeId);
+    const { mountSurface } = await import("./surface");
     if (loadedNote) idInput.value = String(note.id);
     const choices = names.entries.map(({ id, name }) => ({ value: String(id), name }));
     const typeSelect = select(choices, String(note.notetypeId));
@@ -66,10 +67,11 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const conversion = element("div");
     const tags = element("input");
     tags.placeholder = "Separate tags with spaces";
+    const tagControl = label("Tags", tags);
     const submit = collectionWrite(element("button", loadedNote ? "Save changes" : "Add note"));
     submit.className = "primary";
     controls.append(row(label(loadedNote ? "Change note type" : "Note type", typeSelect),
-        ...(!loadedNote ? [label("Deck", deckSelect)] : [])), conversion, fields, label("Tags", tags), submit);
+        ...(!loadedNote ? [label("Deck", deckSelect)] : [])), conversion, fields, submit);
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
@@ -77,6 +79,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     container.append(form);
 
     let editors: HTMLTextAreaElement[] = [];
+    let readDraft: () => Pick<Note, "fields" | "tags">;
     let pending: (() => void | Promise<void>) | undefined;
     let conversionOpen = false;
     let addFields: string[] = [];
@@ -126,25 +129,25 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
 
     function draft(): Note {
         const copy = note.clone();
-        copy.fields = editors.map((editor) => editor.value);
-        copy.tags = tags.value.trim().split(/\s+/).filter(Boolean);
+        Object.assign(copy, readDraft());
         return copy;
     }
 
     function renderFields(values = note.fields, tagValues = note.tags) {
         fieldLifetime.abort();
         fieldLifetime = new AbortController();
-        if (deps.signal.aborted) fieldLifetime.abort();
+        if (deps.signal.aborted) return;
         typeSelect.value = String(note.notetypeId);
         tags.value = tagValues.join(" ");
         editors = type.fields.map((field, index) => {
             const input = element("textarea");
+            input.setAttribute("aria-label", field.name);
             input.rows = 3;
             input.dir = field.config?.rtl ? "rtl" : "auto";
             input.value = values[index] ?? "";
             return input;
         });
-        fields.replaceChildren(...editors.map((input, index) => {
+        const views = editors.map((input, index) => {
             const field = type.fields[index];
             const group = element("div");
             const surround = (before: string, after: string) => {
@@ -154,6 +157,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 input.setRangeText(before + selection + after, start, end, "end");
                 input.focus();
                 if (!selection) input.setSelectionRange(start + before.length, start + before.length);
+                input.dispatchEvent(new Event("input", { bubbles: true }));
             };
             const toolbar = row(
                 button("Bold", () => surround("<b>", "</b>")),
@@ -180,10 +184,17 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 }).then(() => { if (canEdit()) input.focus(); });
             }
             bindAttachments(input, toolbar, field.name, canEdit, attach);
-            toolbar.append(recorder.control(field.name, canEdit, (file) => attach([file])));
-            group.append(label(field.name, input), toolbar, fieldImages(input, fieldLifetime.signal));
+            toolbar.append(recorder.control(index, field.name, canEdit, (file) => attach([file])));
+            group.append(input, toolbar, fieldImages(input, fieldLifetime.signal));
             return group;
-        }));
+        });
+        readDraft = mountSurface(fields, views, editors, tags, tagControl, {
+            fields: type.fields.map(({ name }, index) => [name, values[index] ?? ""]),
+            cloze: type.fields.map((_, index) => clozeFields.includes(index)),
+            rtl: type.fields.map((field) => !!field.config?.rtl),
+            tags: tagValues,
+            canCollapseField: (index) => !recorder.isRecordingField(index),
+        }, fieldLifetime.signal);
     }
     renderFields();
 

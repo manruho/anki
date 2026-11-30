@@ -2,6 +2,35 @@ import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 
+test("keeps the Image Occlusion note tabs usable after visiting Add note", async ({ page }) => {
+    await page.goto("./#add-note");
+    await expect(page.locator(".note-editor").getByRole("textbox", { name: "Front", exact: true })).toBeVisible();
+    await page.locator("#io-link").click();
+    await page.locator("#io-sample-image").click();
+    const stage = page.locator(".io-editor-stage[data-loaded='true']");
+    const mask = stage.getByRole("button", { name: "Mask", exact: true });
+    const note = stage.getByRole("button", { name: "Note", exact: true });
+    await expect(mask).toBeVisible();
+    await note.click();
+
+    const header = stage.locator("#header--div");
+    const backExtra = stage.locator("#back-extra--div");
+    const tags = stage.locator(".tag-input");
+    await header.fill("Diagram header");
+    await backExtra.fill("Diagram explanation");
+    await stage.getByRole("button", { name: /^Add tag/ }).click();
+    await tags.fill("diagram");
+    await tags.press("Enter");
+    const savedTag = stage.getByText("diagram", { exact: true });
+    await expect(savedTag).toBeVisible();
+    await mask.click();
+    await expect(header).toBeHidden();
+    await note.click();
+    await expect(header).toHaveText("Diagram header");
+    await expect(backExtra).toHaveText("Diagram explanation");
+    await expect(savedTag).toBeVisible();
+});
+
 test("creates image occlusion masks (rect, ellipse, polygon, text), previews, saves, and reviews in browser", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
