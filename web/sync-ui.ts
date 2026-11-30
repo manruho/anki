@@ -1,4 +1,5 @@
 import { exportColpkgFile, importColpkgFile } from "@generated/post";
+import { activeProfileId } from "./browser-settings";
 import type { SnapshotMetadata, SyncUser } from "./firebase-sync";
 
 export interface SyncHost {
@@ -36,7 +37,8 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
     const dialog = document.getElementById("sync-dialog") as HTMLDialogElement;
     const dialogBody = document.getElementById("sync-dialog-body") as HTMLElement;
     const closeButton = document.getElementById("sync-dialog-close") as HTMLButtonElement;
-    const slotKey = `anki-web-sync-slot:${new URL(".", document.baseURI).pathname}`;
+    const profileKey = activeProfileId ? `:${activeProfileId}` : "";
+    const slotKey = `anki-web-sync-slot:${new URL(".", document.baseURI).pathname}${profileKey}`;
 
     let service: FirebaseSyncModule | undefined;
     let servicePromise: Promise<FirebaseSyncModule> | undefined;
