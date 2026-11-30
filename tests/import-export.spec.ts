@@ -700,7 +700,7 @@ test("clears browser selection/preview and queues refresh on collection replacem
     await searchInput.press("Enter");
     await page.waitForFunction(() => (window as unknown as { __rowLoadPaused?: boolean }).__rowLoadPaused === true);
 
-    await page.locator('input[type="file"]').setInputFiles(sampleFixture);
+    await page.locator('input[type="file"]').setInputFiles(sampleApkg);
     await expect(page.locator("#notice")).toContainText("Imported sample.apkg", { timeout: 20_000 });
 
     // 6. Release the paused row load: the queued import refresh must run and show the newly imported cards

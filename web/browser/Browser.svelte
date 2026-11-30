@@ -115,6 +115,14 @@
         await refreshResults(preserve);
     }
 
+    async function reloadCollection() {
+        const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
+        columns = available.columns;
+        notesMode = mode.val;
+        await loadColumns(notesMode);
+        await refreshCollection(false);
+    }
+
     let pendingImportRefresh = false;
 
     async function run(task: () => Promise<void>) {
@@ -127,7 +135,7 @@
             busy = false;
             if (pendingImportRefresh && alive) {
                 pendingImportRefresh = false;
-                void run(() => refreshCollection(false));
+                void run(reloadCollection);
             }
         }
     }
@@ -141,17 +149,11 @@
             operation = undefined;
             previewVersion++;
             if (busy) pendingImportRefresh = true;
-            else void run(() => refreshCollection(false));
+            else void run(reloadCollection);
         };
         collectionChanges.addEventListener("change", changed);
         busy = false;
-        void run(async () => {
-            const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
-            columns = available.columns;
-            notesMode = mode.val;
-            await loadColumns(notesMode);
-            await refreshCollection();
-        });
+        void run(reloadCollection);
         return () => { alive = false; collectionChanges.removeEventListener("change", changed); };
     });
 

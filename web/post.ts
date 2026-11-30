@@ -23,7 +23,9 @@ type WorkerAction =
     | { action: "listBackups" }
     | { action: "readBackup"; name: string }
     | { action: "deleteBackup"; name: string }
-    | { action: "restoreBackup"; name: string; backupBefore?: boolean };
+    | { action: "restoreBackup"; name: string; backupBefore?: boolean }
+    | { action: "stage-image"; name: string; bytes: Uint8Array }
+    | { action: "unstage-image"; path: string };
 
 type WorkerResult = unknown;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
@@ -82,10 +84,37 @@ export interface PostProtoOptions {
 }
 
 const readOnlyMethods = new Set([
-    "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
-    "extractAvTags", "getAllConfig", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
-    "getFieldNames", "getGraphPreferences", "getNote", "getNotetypeNames", "getUndoStatus", "graphs",
-    "i18nResources", "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes",
+    "allBrowserColumns",
+    "allTags",
+    "browserRowForId",
+    "buildSearchString",
+    "cardStats",
+    "cardsOfNote",
+    "completeTag",
+    "extractAvTags",
+    "findNotes",
+    "getAllConfig",
+    "getCard",
+    "getConfigBool",
+    "getDeckNames",
+    "getEmptyCards",
+    "getFieldNames",
+    "getGraphPreferences",
+    "getImageForOcclusion",
+    "getImageOcclusionFields",
+    "getImageOcclusionNote",
+    "getNote",
+    "getNotetype",
+    "getNotetypeById",
+    "getNotetypeNames",
+    "getUndoStatus",
+    "graphs",
+    "i18nResources",
+    "joinSearchNodes",
+    "renderExistingCard",
+    "renderUncommittedCard",
+    "searchCards",
+    "searchNotes",
     "stripHtml",
 ]);
 
@@ -174,4 +203,16 @@ export async function deleteCollectionBackup(name: string): Promise<BackupInfo[]
 
 export async function restoreCollectionBackup(name: string, backupBefore = true): Promise<void> {
     await send({ action: "restoreBackup", name, backupBefore });
+}
+
+export async function stageImageForOcclusion(file: Blob, filename = "image.png"): Promise<string> {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const encodedPath = await send({ action: "stage-image", name: filename, bytes }, [bytes.buffer]);
+    if (!encodedPath) throw new Error("Could not stage image for occlusion.");
+    return new TextDecoder().decode(encodedPath);
+}
+
+export async function unstageImageForOcclusion(path: string): Promise<void> {
+    await send({ action: "unstage-image", path });
 }

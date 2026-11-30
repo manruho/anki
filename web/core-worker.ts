@@ -61,6 +61,8 @@ type Request = { id: number } & (
     | { action: "readBackup"; name: string }
     | { action: "deleteBackup"; name: string }
     | { action: "restoreBackup"; name: string; backupBefore?: boolean }
+    | { action: "stage-image"; name: string; bytes: Uint8Array }
+    | { action: "unstage-image"; path: string }
 );
 
 type DispatchResult = Uint8Array | string | BackupInfo[] | { created: boolean; backups: BackupInfo[] } | null | undefined;
@@ -564,6 +566,27 @@ async function dispatch(request: Request): Promise<DispatchResult> {
                 await importColpkgFromPath(module, staged, request.backupBefore !== false);
             } finally {
                 safeUnlink(module, staged);
+            }
+            return;
+        }
+        case "stage-image": {
+            const dir = "/tmp/anki/io";
+            if (!module.FS.analyzePath(dir).exists) module.FS.mkdir(dir);
+            const rawName = request.name.split(/[\\/]/).pop() ?? "image.png";
+            const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_") || "image.png";
+            const extMatch = /\.([a-zA-Z0-9]+)$/.exec(safeName);
+            const ext = extMatch?.[1]?.toLowerCase() ?? "";
+            const allowed = new Set(["png", "jpg", "jpeg", "gif", "svg", "webp", "avif"]);
+            const baseName = extMatch ? safeName.slice(0, -extMatch[0].length) : safeName;
+            const finalName = allowed.has(ext) ? `${baseName}.${ext}` : `${safeName}.png`;
+            const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${finalName}`;
+            const path = `${dir}/${uniqueName}`;
+            module.FS.writeFile(path, request.bytes);
+            return new TextEncoder().encode(path);
+        }
+        case "unstage-image": {
+            if (request.path.startsWith("/tmp/anki/io/") && !request.path.includes("..") && module.FS.analyzePath(request.path).exists) {
+                module.FS.unlink(request.path);
             }
             return;
         }
