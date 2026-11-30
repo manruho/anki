@@ -100,8 +100,9 @@ function setupDialogClose(dialog: HTMLDialogElement | null): void {
     }
 }
 
-export function initPwa(options: { announce?: (text: string) => void } = {}): PwaController {
+export function initPwa(options: { announce?: (text: string) => void; canReload?: () => boolean } = {}): PwaController {
     const announce = options.announce ?? (() => {});
+    const canReload = options.canReload ?? (() => true);
 
     const connectionStatus = byId("connection-status");
     const connectionLabel = byId("connection-label");
@@ -348,6 +349,10 @@ export function initPwa(options: { announce?: (text: string) => void } = {}): Pw
     shortcutsTrigger?.addEventListener("click", toggleShortcutsDialog);
 
     updateNowButton?.addEventListener("click", () => {
+        if (!canReload()) {
+            announce("Wait for the current import or save to finish before updating.");
+            return;
+        }
         const waiting = swRegistration?.waiting;
         if (!waiting) {
             window.location.reload();
@@ -382,6 +387,12 @@ export function initPwa(options: { announce?: (text: string) => void } = {}): Pw
     });
 
     rollbackButton?.addEventListener("click", async () => {
+        if (!canReload()) {
+            if (storageFeedbackEl) {
+                storageFeedbackEl.textContent = "Wait for the current import or save to finish before rolling back.";
+            }
+            return;
+        }
         const worker = await getActiveWorker();
         if (!worker) return;
         rollbackButton.disabled = true;
@@ -396,6 +407,12 @@ export function initPwa(options: { announce?: (text: string) => void } = {}): Pw
     });
 
     resetCacheButton?.addEventListener("click", async () => {
+        if (!canReload()) {
+            if (storageFeedbackEl) {
+                storageFeedbackEl.textContent = "Wait for the current import or save to finish before resetting the cache.";
+            }
+            return;
+        }
         if (!navigator.onLine) {
             if (storageFeedbackEl) {
                 storageFeedbackEl.textContent = "Reconnect to the internet before resetting the app cache so the app can reload.";

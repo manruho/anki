@@ -39,6 +39,9 @@ const pwa = initPwa({
     announce(text: string) {
         notice.textContent = text;
     },
+    canReload() {
+        return !busy && !pendingRating;
+    },
 });
 
 function setBusy(value: boolean): void {
