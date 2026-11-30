@@ -130,6 +130,8 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await expect(images.first()).toHaveJSProperty("naturalWidth", 240);
 
     await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
     await expect(card.locator("img")).toHaveCount(2);
     await expect(card.locator("img").first()).toHaveJSProperty("naturalWidth", 240);
@@ -188,6 +190,8 @@ test("records audio into a field and reliably stores its playable bytes", async 
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
     await page.reload();
+    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click({ timeout: 30_000 });
     const player = page.frameLocator('[title="Study card"]').locator("audio");
     await expect(player).toBeVisible();
