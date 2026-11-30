@@ -237,7 +237,10 @@ test("supports service worker updates and rollback without losing collection dat
         await expect(card).toBeVisible();
         await page.getByRole("link", { name: "Study", exact: true }).click();
         await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
-        await page.getByRole("button", { name: "Update now" }).click();
+        await Promise.all([
+            page.waitForEvent("load"),
+            page.getByRole("button", { name: "Update now" }).click(),
+        ]);
 
         // After update reload, verify v2 is active, rollback to v1 is offered, and unchanged blobs (like WASM) are deduplicated.
         await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
