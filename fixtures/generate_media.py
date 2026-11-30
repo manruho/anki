@@ -6,6 +6,7 @@ from math import pi, sin
 from pathlib import Path
 from struct import pack
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZipInfo
 
 import genanki
 
@@ -89,7 +90,12 @@ def main() -> None:
             encoding="utf-8",
         )
         package = genanki.Package(deck, media_files=[str(chart), str(tone), str(latex)])
-        package.write_to_file(str(Path(__file__).parents[1] / "tests" / "media-template.apkg"), timestamp=1764288000)
+        generated = folder / "media-template.apkg"
+        package.write_to_file(str(generated), timestamp=1764288000)
+        output = Path(__file__).parents[1] / "tests" / generated.name
+        with ZipFile(generated) as source, ZipFile(output, "w") as target:
+            for entry in source.namelist():
+                target.writestr(ZipInfo(entry), source.read(entry))
 
 
 if __name__ == "__main__":

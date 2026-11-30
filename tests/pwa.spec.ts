@@ -1,0 +1,293 @@
+import { expect, test } from "@playwright/test";
+import { createServer } from "node:http";
+import { readFileSync, statSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const distDir = fileURLToPath(new URL("../dist", import.meta.url));
+
+const contentTypes: Record<string, string> = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".wasm": "application/wasm",
+    ".json": "application/json; charset=utf-8",
+    ".webmanifest": "application/manifest+json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".txt": "text/plain; charset=utf-8",
+    ".apkg": "application/octet-stream",
+};
+
+async function waitForSwReady(page: import("@playwright/test").Page): Promise<void> {
+    await expect(page.locator("#connection-label")).toHaveText("Offline ready", { timeout: 30_000 });
+    await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+    });
+}
+
+test("serves a valid installable web app manifest and all icons", async ({ page }) => {
+    await page.goto("./");
+    const manifestHref = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(manifestHref).toBe("./manifest.webmanifest");
+
+    const manifestUrl = new URL(manifestHref!, page.url()).href;
+    const response = await page.request.get(manifestUrl);
+    expect(response.ok()).toBe(true);
+    const manifest = await response.json();
+
+    expect(manifest.name).toBe("Anki Study Room");
+    expect(manifest.short_name).toBe("Anki");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.start_url).toBe("./");
+    expect(manifest.scope).toBe("./");
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(4);
+
+    for (const icon of manifest.icons as Array<{ src: string }>) {
+        const iconResp = await page.request.get(new URL(icon.src, manifestUrl).href);
+        expect(iconResp.ok(), `icon ${icon.src} should be served`).toBe(true);
+        expect((await iconResp.body()).length).toBeGreaterThan(100);
+    }
+
+    // Verify beforeinstallprompt surfaces the Install app button and calls prompt().
+    const installButton = page.getByRole("button", { name: "Install app" });
+    await expect(installButton).toBeHidden();
+    await page.evaluate(() => {
+        const event = new Event("beforeinstallprompt", { cancelable: true }) as Event & {
+            prompt: () => Promise<void>;
+            userChoice: Promise<{ outcome: string; platform: string }>;
+        };
+        (window as unknown as { __installPrompted?: boolean }).__installPrompted = false;
+        event.prompt = async () => {
+            (window as unknown as { __installPrompted?: boolean }).__installPrompted = true;
+        };
+        event.userChoice = Promise.resolve({ outcome: "accepted", platform: "web" });
+        window.dispatchEvent(event);
+    });
+    await expect(installButton).toBeVisible();
+    await installButton.click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __installPrompted?: boolean }).__installPrompted)).toBe(true);
+    await expect(installButton).toBeHidden();
+});
+
+test("launches, studies, and persists reviews while completely offline", async ({ page, context }, testInfo) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await waitForSwReady(page);
+
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await expect(page.frameLocator('iframe[title="Study card"]').getByText("What is the capital of Japan?")).toBeVisible();
+
+    // Go completely offline and relaunch from Service Worker cache.
+    await context.setOffline(true);
+    await page.reload();
+
+    await expect(page.locator("#connection-label")).toHaveText("Offline mode", { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+    const card = page.frameLocator('iframe[title="Study card"]');
+    await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
+
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await expect(card.getByText("Tokyo")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("offline-study.png") });
+
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
+
+    // Reload again while still offline and confirm the review persisted.
+    await page.reload();
+    await expect(page.locator("#connection-label")).toHaveText("Offline mode", { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
+
+    // Refuses to reset app cache while offline so the user isn't locked out.
+    await page.getByRole("button", { name: "Offline & storage" }).click();
+    await page.getByRole("button", { name: "Reset app cache (keeps decks)" }).click();
+    await expect(page.locator("#storage-feedback")).toContainText("Reconnect to the internet");
+    await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+
+    // Direct navigation to cached footer documents still serves the document, not index.html.
+    await page.getByRole("link", { name: "Third-party notices" }).click();
+    await expect(page.locator("body")).toContainText("Third-party notices");
+    await expect(page.locator("body")).toContainText("Buf Technologies, Inc.");
+
+    await context.setOffline(false);
+});
+
+test("supports service worker updates and rollback without losing collection data", async ({ page }, testInfo) => {
+    const manifest = JSON.parse(readFileSync(join(distDir, "sw-manifest.json"), "utf8")) as { version: string };
+    const v1 = manifest.version;
+    const v2 = "v2test000001";
+    const swV1 = readFileSync(join(distDir, "sw.js"), "utf8");
+    const swV2 = swV1.replace(`"version":"${v1}"`, `"version":"${v2}"`);
+    expect(swV2).not.toBe(swV1);
+
+    let serveV2 = false;
+    const server = createServer((req, res) => {
+        const reqPath = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+        if (!reqPath.startsWith("/anki/")) {
+            res.writeHead(404).end("Not found");
+            return;
+        }
+        const rel = reqPath.slice("/anki/".length) || "index.html";
+        if (rel === "sw.js") {
+            res.writeHead(200, {
+                "content-type": "application/javascript; charset=utf-8",
+                "cache-control": "no-cache",
+            });
+            res.end(serveV2 ? swV2 : swV1);
+            return;
+        }
+        const filePath = resolve(distDir, rel);
+        if (!filePath.startsWith(distDir)) {
+            res.writeHead(403).end("Forbidden");
+            return;
+        }
+        try {
+            if (!statSync(filePath).isFile()) {
+                res.writeHead(404).end("Not found");
+                return;
+            }
+            const mime = contentTypes[extname(filePath)] ?? "application/octet-stream";
+            res.writeHead(200, { "content-type": mime, "cache-control": "no-cache" });
+            res.end(readFileSync(filePath));
+        } catch {
+            res.writeHead(404).end("Not found");
+        }
+    });
+
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", () => resolveListen()));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const baseUrl = `http://127.0.0.1:${port}/anki/`;
+
+    try {
+        await page.goto(baseUrl);
+        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await waitForSwReady(page);
+
+        await page.locator('input[type="file"]').setInputFiles(sample);
+        await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+
+        // Read initial SW version from Offline & storage dialog.
+        await page.getByRole("button", { name: "Offline & storage" }).click();
+        const versionEl = page.locator("#sw-version");
+        await expect(versionEl).toHaveText(`v${v1}`);
+        await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+
+        // Flip server to serve v2 and trigger update check.
+        serveV2 = true;
+        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await page.getByRole("button", { name: "Check for updates" }).click();
+        await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+
+        await expect(page.locator("#update-banner")).toBeVisible({ timeout: 15_000 });
+        await page.getByRole("button", { name: "Update now" }).click();
+
+        // After update reload, verify v2 is active and rollback to v1 is offered.
+        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
+        const rollbackBtn = page.getByRole("button", { name: `Roll back to v${v1}` });
+        await expect(rollbackBtn).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath("storage-rollback.png") });
+
+        // Trigger rollback and verify v1 is restored while the imported deck stays intact.
+        await rollbackBtn.click();
+        await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await expect(versionEl).toHaveText(`v${v1} (rolled back from ${v2})`, { timeout: 15_000 });
+    } finally {
+        await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    }
+});
+
+test("detects disk eviction and displays storage persistence controls", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+
+    // Check storage dialog shows persistence info and quota progressbar.
+    await page.getByRole("button", { name: "Offline & storage" }).click();
+    await expect(page.getByRole("progressbar", { name: "Browser storage usage" })).toBeVisible();
+    await expect(page.locator("#quota-summary")).toContainText("used");
+    await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
+
+    // Simulate a previous session that had decks, while IndexedDB is now empty (evicted).
+    await page.evaluate(() => {
+        const scope = new URL(".", window.location.href).pathname;
+        localStorage.setItem(`anki:collection-meta:${scope}`, JSON.stringify({
+            hadDecks: true,
+            deckCount: 1,
+            updatedAt: Date.now() - 60_000,
+        }));
+    });
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    const evictionBanner = page.locator("#eviction-banner");
+    await expect(evictionBanner).toBeVisible();
+    await expect(evictionBanner).toContainText("cleared local collection storage");
+
+    await evictionBanner.getByRole("button", { name: "Dismiss" }).click();
+    await expect(evictionBanner).toBeHidden();
+});
+
+test("supports keyboard shortcuts and accessibility landmarks", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+
+    // Skip link points to main study section.
+    await expect(page.locator("a.skip-link")).toHaveAttribute("href", "#study-section");
+
+    // '?' opens the Keyboard shortcuts dialog and Escape closes it.
+    await page.keyboard.press("?");
+    const shortcutsDialog = page.locator("#shortcuts-dialog");
+    await expect(shortcutsDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(shortcutsDialog).toBeHidden();
+
+    // Study a card completely via keyboard: Space to reveal, 4 to rate Easy.
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.locator("#study-section").focus();
+
+    const card = page.frameLocator('iframe[title="Study card"]');
+    await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(card.getByText("Tokyo")).toBeVisible();
+    // Repeated keydown events from holding Space must not auto-rate the card.
+    await page.evaluate(() => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: " ", repeat: true, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByRole("button", { name: /^Good/ })).toBeVisible();
+    await page.keyboard.press("4");
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
+});
+
+test("renders cleanly with touch-friendly targets on mobile viewports", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(overflow).toBe(false);
+
+    const revealBox = await page.getByRole("button", { name: "Show answer" }).boundingBox();
+    expect(revealBox!.height).toBeGreaterThanOrEqual(44);
+
+    await page.getByRole("button", { name: "Show answer" }).click();
+    const goodBox = await page.getByRole("button", { name: /^Good/ }).boundingBox();
+    expect(goodBox!.height).toBeGreaterThanOrEqual(44);
+
+    await page.screenshot({ path: testInfo.outputPath("mobile-study.png") });
+});
