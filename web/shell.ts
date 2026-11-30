@@ -57,6 +57,7 @@ let navigation = 0;
 let dialogRequest = 0;
 let renderedHash = "";
 let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
+let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -230,8 +231,15 @@ export function startShell(): Promise<void> {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
     window.addEventListener("hashchange", () => void changeRoute());
+    screenContent.addEventListener("focusin", ({ target }) => {
+        focusedDeckInput = deckOptions && (target instanceof HTMLTextAreaElement ||
+            (target instanceof HTMLInputElement && (target.type === "text" || target.type === "number")))
+            ? { element: target, value: target.value } : undefined;
+    });
     window.addEventListener("beforeunload", (event) => {
-        if (deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges())) {
+        const uncommittedInput = focusedDeckInput && focusedDeckInput.element === document.activeElement &&
+            focusedDeckInput.value !== focusedDeckInput.element.value;
+        if (deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges() || uncommittedInput)) {
             event.preventDefault();
             event.returnValue = "";
         }

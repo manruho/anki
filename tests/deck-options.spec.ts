@@ -114,6 +114,24 @@ test("saves preset limits, steps, leech and bury options and confirms before dis
     await expect(newLimit).toHaveValue("13");
 });
 
+test("prompts before reloading with an uncommitted learning step edit", async ({ page }) => {
+    await page.goto("./");
+    await page.getByRole("link", { name: "Deck Options" }).click();
+    const steps = setting(page, "Learning steps", 'input[type="text"]');
+    const original = await steps.inputValue();
+    await steps.fill("2m 12m");
+    await expect(steps).toBeFocused();
+
+    const prompt = page.waitForEvent("dialog").then(async (dialog) => {
+        expect(dialog.type()).toBe("beforeunload");
+        await dialog.dismiss();
+    });
+    await page.evaluate(() => setTimeout(() => location.reload(), 0));
+    await prompt;
+    await expect(steps).toHaveValue("2m 12m");
+    expect(original).not.toBe("2m 12m");
+});
+
 test("enables FSRS, optimizes, evaluates, and simulates from deck options", async ({ page }) => {
     await seedReviewHistory(page);
     await page.goto("./");
