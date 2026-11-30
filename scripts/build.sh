@@ -69,7 +69,7 @@ protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
   --plugin=protoc-gen-es="$root/node_modules/.bin/protoc-gen-es" \
   --es_out="$generated" --es_opt=target=ts "$upstream"/proto/anki/*.proto
 node_modules/.bin/esbuild web/app.ts web/core-worker.ts --bundle --format=esm \
-  --target=es2022 --outdir=dist --external:./core.mjs --minify
+  --target=es2022 --outdir=dist --external:./core.mjs --minify --metafile="$cache/web-bundle.json"
 cp web/{index.html,style.css} LICENSE dist/
 cp fixtures/sample.apkg dist/
 (
@@ -84,8 +84,6 @@ test -s "$cache/wasm-licenses.txt"
   cat "$upstream/LICENSE" "$upstream/CONTRIBUTORS"
   printf '\nFSRS %s (BSD-3-Clause), modified by patches/fsrs-emscripten.patch for Emscripten.\n\n' "$fsrs_version"
   cat "$bridge/fsrs/LICENSE"
-  printf '\nKaTeX (MIT), version pinned in package-lock.json:\n'
-  cat node_modules/katex/LICENSE
   printf '\nBundled SQLite is in the public domain. See https://www.sqlite.org/copyright.html.\n'
   printf '\nBundled Zstandard 1.5.7 (BSD-3-Clause):\n\n'
   cat "$root/scripts/zstd-LICENSE"
@@ -94,5 +92,6 @@ test -s "$cache/wasm-licenses.txt"
   cat "$emscripten_dir/LICENSE" "$emscripten_dir/AUTHORS"
   printf '\n'
   cat "$cache/wasm-licenses.txt"
+  node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/
