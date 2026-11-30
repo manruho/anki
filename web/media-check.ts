@@ -1,6 +1,8 @@
 import { checkMedia, emptyTrash, restoreTrash, trashMediaFiles } from "../.build/generated/backend";
 
-export function initMediaCheck(run: (action: () => Promise<void>) => Promise<void>) {
+export function initMediaCheck(
+    run: (action: () => Promise<void>) => Promise<void>, checked: () => Promise<void>,
+) {
     const dialog = document.querySelector<HTMLDialogElement>("#media-dialog")!;
     const report = dialog.querySelector<HTMLElement>("pre")!;
     const error = dialog.querySelector<HTMLElement>("[role='alert']")!;
@@ -25,6 +27,7 @@ export function initMediaCheck(run: (action: () => Promise<void>) => Promise<voi
     async function refresh() {
         trash.hidden = restore.hidden = remove.hidden = true;
         const result = await checkMedia({});
+        await checked();
         unused = result.unused;
         trash.hidden = !result.unused.length;
         restore.hidden = remove.hidden = !result.haveTrash;

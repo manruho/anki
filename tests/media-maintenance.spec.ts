@@ -129,6 +129,35 @@ test("keeps both media files when two unused files have the same name in trash",
     await expect(check.locator("pre")).toContainText(/duplicate-[0-9a-f]{40}\.svg/);
 });
 
+test("keeps media-check repairs and other unsaved fields in an open editor", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Edit note" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
+    const front = editor.getByLabel("Front", { exact: true });
+    const back = editor.getByLabel("Back", { exact: true });
+    const save = editor.getByRole("button", { name: "Save changes" });
+    await front.fill('Question <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">');
+    await save.click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await back.fill("Unsaved answer alongside the repair");
+
+    const check = page.getByRole("dialog", { name: "Media check" });
+    await page.getByRole("button", { name: "Check media" }).click();
+    await expect(check).toBeVisible();
+    await check.getByRole("button", { name: "Close media check" }).click();
+    await expect(front).toHaveValue(/^Question <img src="[^:"]+\.gif">$/);
+    const repaired = await front.inputValue();
+    await expect(back).toHaveValue("Unsaved answer alongside the repair");
+    await save.click();
+    await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
+    await page.reload();
+    await expect(front).toHaveValue(repaired, { timeout: 30_000 });
+    await expect(back).toHaveValue("Unsaved answer alongside the repair");
+});
+
 test("keeps a pasted draft when quota is low and saves it after space is freed", async ({ page }, testInfo) => {
     await page.addInitScript(() => {
         navigator.storage.estimate = async () => ({

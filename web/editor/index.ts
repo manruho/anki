@@ -253,5 +253,19 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             editors[0]?.focus();
         }, true);
     };
-    return { ...watcher.session, dispose: media.stop };
+    return {
+        ...watcher.session,
+        dispose: media.stop,
+        async mediaChecked() {
+            if (!loadedNote || watcher.isStale()) return;
+            const refreshed = await getNote({ nid: note.id }, readOnly);
+            if (!container.isConnected) return;
+            for (const [index, input] of editors.entries()) {
+                if (input.value === note.fields[index] && input.value !== refreshed.fields[index]) {
+                    input.value = refreshed.fields[index];
+                }
+            }
+            note = refreshed;
+        },
+    };
 }

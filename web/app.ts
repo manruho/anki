@@ -64,7 +64,9 @@ const pwa = initPwa({
         return !busy && !pendingRating && collectionActions === 0 && !activeEditor?.isDirty();
     },
 });
-initMediaCheck((action) => run(() => withCollection(action)));
+initMediaCheck((action) => run(() => withCollection(action)), async () => {
+    await (await mountedEditor)?.mediaChecked?.();
+});
 
 function setBusy(value: boolean): void {
     busy = value;
