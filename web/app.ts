@@ -5,6 +5,7 @@ import {
 import type { RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { importPackage, openCollection, readMedia, saveCollection } from "../.build/generated/post";
+import { initImportExportUI } from "./import-export";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -13,6 +14,9 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 const decks = byId("decks");
 const study = document.querySelector(".study")!;
 const importButton = byId<HTMLButtonElement>("import");
+const openImportButton = byId<HTMLButtonElement>("open-import");
+const openExportButton = byId<HTMLButtonElement>("open-export");
+const openBackupsButton = byId<HTMLButtonElement>("open-backups");
 const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
@@ -38,7 +42,11 @@ let pendingRating: HTMLButtonElement | undefined;
 function setBusy(value: boolean): void {
     busy = value;
     study.setAttribute("aria-busy", String(value));
-    importButton.disabled = value || !ready || !!pendingRating;
+    const toolsDisabled = value || !ready || !!pendingRating;
+    importButton.disabled = toolsDisabled;
+    openImportButton.disabled = toolsDisabled;
+    openExportButton.disabled = toolsDisabled;
+    openBackupsButton.disabled = toolsDisabled;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -230,6 +238,19 @@ reveal.onclick = () => void run(async () => {
     }
     ratings.hidden = false;
 });
+
+const toolsUI = initImportExportUI({
+    async onCollectionChanged(noticeText: string): Promise<void> {
+        await refreshDecks();
+        await nextCard();
+        notice.textContent = noticeText;
+    },
+    isReady: () => ready && !pendingRating,
+    isBusy: () => busy,
+});
+openImportButton.onclick = () => toolsUI.openImportDialog();
+openExportButton.onclick = () => toolsUI.openExportDialog();
+openBackupsButton.onclick = () => toolsUI.openBackupsDialog();
 
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {

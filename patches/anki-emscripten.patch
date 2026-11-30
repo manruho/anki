@@ -591,17 +591,115 @@ index 6861df7..bafc395 100644
      writeln!(
          buf,
 diff --git a/rslib/src/backend/collection.rs b/rslib/src/backend/collection.rs
-index 5cef743..d29b0fd 100644
+index 5cef743..dea45ba 100644
 --- a/rslib/src/backend/collection.rs
 +++ b/rslib/src/backend/collection.rs
 @@ -39,6 +39,7 @@ impl BackendCollectionService for Backend {
              None
          };
-
+ 
 +        #[cfg(not(target_os = "emscripten"))]
          self.abort_media_sync_and_wait();
          let mut guard = self.lock_open_collection()?;
          let col_inner = guard.take().unwrap();
+@@ -57,24 +58,32 @@ impl BackendCollectionService for Backend {
+         // lock collection
+         let mut col_lock = self.lock_open_collection()?;
+         let col = col_lock.as_mut().unwrap();
+-        // await any previous backup first
+-        let mut task_lock = self.backup_task.lock().unwrap();
+-        if let Some(task) = task_lock.take() {
+-            task.join().unwrap()?;
++        #[cfg(target_os = "emscripten")]
++        {
++            let created = col.maybe_backup_sync(input.backup_folder, input.force)?;
++            return Ok(created.into());
+         }
+-        // start the new backup
+-        let created = if let Some(task) = col.maybe_backup(input.backup_folder, input.force)? {
+-            if input.wait_for_completion {
+-                drop(col_lock);
++        #[cfg(not(target_os = "emscripten"))]
++        {
++            // await any previous backup first
++            let mut task_lock = self.backup_task.lock().unwrap();
++            if let Some(task) = task_lock.take() {
+                 task.join().unwrap()?;
+-            } else {
+-                *task_lock = Some(task);
+             }
+-            true
+-        } else {
+-            false
+-        };
+-        Ok(created.into())
++            // start the new backup
++            let created = if let Some(task) = col.maybe_backup(input.backup_folder, input.force)? {
++                if input.wait_for_completion {
++                    drop(col_lock);
++                    task.join().unwrap()?;
++                } else {
++                    *task_lock = Some(task);
++                }
++                true
++            } else {
++                false
++            };
++            Ok(created.into())
++        }
+     }
+ 
+     fn await_backup_completion(&self) -> Result<()> {
+diff --git a/rslib/src/collection/backup.rs b/rslib/src/collection/backup.rs
+index a2e6bcc..884fdc1 100644
+--- a/rslib/src/collection/backup.rs
++++ b/rslib/src/collection/backup.rs
+@@ -46,6 +46,29 @@ impl Collection {
+             })))
+         }
+     }
++
++    /// Create a backup synchronously (for platforms without OS threads such as Emscripten).
++    #[cfg(target_os = "emscripten")]
++    pub fn maybe_backup_sync(
++        &mut self,
++        backup_folder: impl AsRef<Path>,
++        force: bool,
++    ) -> Result<bool> {
++        if !self.changed_since_last_backup()? {
++            return Ok(false);
++        }
++        let limits = self.get_backup_limits();
++        if should_skip_backup(force, limits.minimum_interval_mins, backup_folder.as_ref())? {
++            Ok(false)
++        } else {
++            let tr = self.tr.clone();
++            self.storage.checkpoint()?;
++            let col_data = read_locked_db_file(&self.col_path)?;
++            self.update_last_backup_timestamp()?;
++            backup_inner(&col_data, &backup_folder, limits, &tr)?;
++            Ok(true)
++        }
++    }
+ }
+ 
+ fn should_skip_backup(
+@@ -67,12 +90,12 @@ fn has_recent_backup(backup_folder: &Path, recent_mins: u32) -> Result<bool> {
+         .filter_map(|res| res.ok())
+         .filter_map(|entry| entry.metadata().ok())
+         .filter_map(|meta| {
+-            // created time unsupported on Android
+-            #[cfg(target_os = "android")]
++            // created time unsupported on Android and Emscripten
++            #[cfg(any(target_os = "android", target_os = "emscripten"))]
+             {
+                 meta.modified().ok()
+             }
+-            #[cfg(not(target_os = "android"))]
++            #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
+             {
+                 meta.created().ok()
+             }
 diff --git a/rslib/src/backend/import_export.rs b/rslib/src/backend/import_export.rs
 index 6b2a6cb..906c249 100644
 --- a/rslib/src/backend/import_export.rs

@@ -1,10 +1,21 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
-import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
-import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
+import { CloseCollectionRequest, CreateBackupRequest, OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
+import { Bool } from "../.build/generated/anki/generic_pb";
+import {
+    ExportCollectionPackageRequest,
+    ImportAnkiPackageRequest,
+    ImportCollectionPackageRequest,
+} from "../.build/generated/anki/import_export_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
 type SyncCallback = (error?: unknown) => void;
+
+export interface BackupInfo {
+    name: string;
+    size: number;
+    mtimeMs: number;
+}
 
 interface CoreModule {
     HEAPU8: Uint8Array;
@@ -14,6 +25,8 @@ interface CoreModule {
         syncfs(populate: boolean, callback: (error: unknown) => void): void;
         writeFile(path: string, bytes: Uint8Array): void;
         readFile(path: string): Uint8Array;
+        readdir(path: string): string[];
+        stat(path: string): { size: number; mtime: Date | number };
         unlink(path: string): void;
         analyzePath(path: string): { exists: boolean };
         utime(path: string, atime: number, mtime: number): void;
@@ -35,15 +48,32 @@ type Request = { id: number } & (
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
+    | { action: "stageFile"; name: string; bytes: Uint8Array }
+    | { action: "allocTempPath"; name: string }
+    | { action: "readTempFile"; path: string; remove?: boolean }
+    | { action: "removeTempFile"; path: string }
+    | { action: "exportColpkg"; includeMedia: boolean; legacy: boolean }
+    | { action: "importColpkg"; bytes: Uint8Array; backupBefore?: boolean }
+    | { action: "createBackup"; force: boolean }
+    | { action: "listBackups" }
+    | { action: "readBackup"; name: string }
+    | { action: "deleteBackup"; name: string }
+    | { action: "restoreBackup"; name: string; backupBefore?: boolean }
 );
+
+type DispatchResult = Uint8Array | string | BackupInfo[] | { created: boolean; backups: BackupInfo[] } | null | undefined;
 
 const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
 const collectionPath = root + "/collection.anki2";
 const mediaFolderPath = root + "/collection.media";
 const mediaDbPath = root + "/collection.media.db";
+const backupsDir = root + "/backups";
+const tempDir = "/tmp/anki";
+
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
+let tempSequence = 0;
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -95,6 +125,55 @@ function abortOnWriteError(store: IDBObjectStore, operation: (done: SyncCallback
     }
 }
 
+function ensureDir(module: CoreModule, path: string): void {
+    if (!module.FS.analyzePath(path).exists) module.FS.mkdir(path);
+}
+
+function safeUnlink(module: CoreModule, path: string): void {
+    if (module.FS.analyzePath(path).exists) module.FS.unlink(path);
+}
+
+function makeTempPath(name: string): string {
+    const base = name.split(/[/\\]/).pop() || "file.tmp";
+    const clean = base.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "file.tmp";
+    return `${tempDir}/${++tempSequence}-${clean}`;
+}
+
+function assertTempPath(path: string): void {
+    if (!path.startsWith(tempDir + "/") || path.includes("..") || path.includes("\0")) {
+        throw new Error("Invalid temporary file path.");
+    }
+}
+
+function assertBackupName(name: string): string {
+    if (!name || /[/\\\0]/.test(name) || name === "." || name === ".." || !name.endsWith(".colpkg")) {
+        throw new Error("Invalid backup filename.");
+    }
+    return `${backupsDir}/${name}`;
+}
+
+function openBackendCollection(module: CoreModule): void {
+    call(module, "openCollection", new OpenCollectionRequest({
+        collectionPath,
+        mediaFolderPath,
+        mediaDbPath,
+    }).toBinary());
+}
+
+function listBackupEntries(module: CoreModule): BackupInfo[] {
+    ensureDir(module, backupsDir);
+    const entries: BackupInfo[] = [];
+    for (const name of module.FS.readdir(backupsDir)) {
+        if (!name.endsWith(".colpkg")) continue;
+        const fullPath = `${backupsDir}/${name}`;
+        const stat = module.FS.stat(fullPath);
+        const mtimeMs = stat.mtime instanceof Date ? stat.mtime.getTime() : Number(stat.mtime) * 1000;
+        entries.push({ name, size: stat.size, mtimeMs });
+    }
+    entries.sort((a, b) => b.name.localeCompare(a.name) || b.mtimeMs - a.mtimeMs);
+    return entries;
+}
+
 async function save(module: CoreModule): Promise<void> {
     unsaved = true;
     // IDBFS reconciles by mtime. Always advance database mtimes even if
@@ -130,14 +209,11 @@ async function open(languages: string[]): Promise<void> {
                 module.FS.mkdir(root);
                 module.FS.mount(module.IDBFS, {}, root);
                 await sync(module, true);
-                module.FS.mkdir("/tmp/anki");
+                ensureDir(module, backupsDir);
+                ensureDir(module, tempDir);
                 copyInput(module, new BackendInit({ preferredLangs: languages }).toBinary());
                 if (module._core_init()) throw new Error(new TextDecoder().decode(copyOutput(module)));
-                call(module, "openCollection", new OpenCollectionRequest({
-                    collectionPath,
-                    mediaFolderPath,
-                    mediaDbPath,
-                }).toBinary());
+                openBackendCollection(module);
                 await save(module);
                 core = module;
                 resolve();
@@ -150,7 +226,30 @@ async function open(languages: string[]): Promise<void> {
     });
 }
 
-async function dispatch(request: Request): Promise<Uint8Array | null | undefined> {
+async function importColpkgFromPath(module: CoreModule, backupPath: string, backupBefore: boolean): Promise<void> {
+    if (backupBefore) {
+        ensureDir(module, backupsDir);
+        call(module, "createBackup", new CreateBackupRequest({
+            backupFolder: backupsDir,
+            force: true,
+            waitForCompletion: true,
+        }).toBinary());
+    }
+    call(module, "closeCollection", new CloseCollectionRequest({ downgradeToSchema11: false }).toBinary());
+    try {
+        call(module, "importCollectionPackage", new ImportCollectionPackageRequest({
+            colPath: collectionPath,
+            backupPath,
+            mediaFolder: mediaFolderPath,
+            mediaDb: mediaDbPath,
+        }).toBinary());
+    } finally {
+        openBackendCollection(module);
+    }
+    await save(module);
+}
+
+async function dispatch(request: Request): Promise<DispatchResult> {
     if (request.action === "init") {
         if (!core) await open(request.languages);
         return;
@@ -169,20 +268,108 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             return result;
         }
         case "import": {
-            const packagePath = "/tmp/anki/import.apkg";
+            const packagePath = `${tempDir}/import.apkg`;
             module.FS.writeFile(packagePath, request.bytes);
             try {
                 call(module, "importAnkiPackage", new ImportAnkiPackageRequest({ packagePath }).toBinary());
                 await save(module);
             } finally {
-                module.FS.unlink(packagePath);
+                safeUnlink(module, packagePath);
             }
             return;
         }
         case "media": {
-            if (!request.name || /[\/\\\0]/.test(request.name) || [".", ".."].includes(request.name)) return null;
+            if (!request.name || /[/\\\0]/.test(request.name) || [".", ".."].includes(request.name)) return null;
             const path = `${mediaFolderPath}/${request.name}`;
             return module.FS.analyzePath(path).exists ? module.FS.readFile(path) : null;
+        }
+        case "stageFile": {
+            ensureDir(module, tempDir);
+            const path = makeTempPath(request.name);
+            module.FS.writeFile(path, request.bytes);
+            return path;
+        }
+        case "allocTempPath": {
+            ensureDir(module, tempDir);
+            return makeTempPath(request.name);
+        }
+        case "readTempFile": {
+            assertTempPath(request.path);
+            const data = module.FS.readFile(request.path);
+            if (request.remove !== false) safeUnlink(module, request.path);
+            return data;
+        }
+        case "removeTempFile": {
+            assertTempPath(request.path);
+            safeUnlink(module, request.path);
+            return;
+        }
+        case "exportColpkg": {
+            ensureDir(module, tempDir);
+            const outPath = makeTempPath("collection.colpkg");
+            let data: Uint8Array;
+            try {
+                call(module, "exportCollectionPackage", new ExportCollectionPackageRequest({
+                    outPath,
+                    includeMedia: request.includeMedia,
+                    legacy: request.legacy,
+                }).toBinary());
+                data = module.FS.readFile(outPath);
+            } finally {
+                safeUnlink(module, outPath);
+                openBackendCollection(module);
+            }
+            await save(module);
+            return data;
+        }
+        case "importColpkg": {
+            ensureDir(module, tempDir);
+            const packagePath = makeTempPath("import.colpkg");
+            module.FS.writeFile(packagePath, request.bytes);
+            try {
+                await importColpkgFromPath(module, packagePath, request.backupBefore !== false);
+            } finally {
+                safeUnlink(module, packagePath);
+            }
+            return;
+        }
+        case "createBackup": {
+            ensureDir(module, backupsDir);
+            const out = call(module, "createBackup", new CreateBackupRequest({
+                backupFolder: backupsDir,
+                force: request.force,
+                waitForCompletion: true,
+            }).toBinary());
+            const created = Bool.fromBinary(out).val;
+            if (created) await save(module);
+            return { created, backups: listBackupEntries(module) };
+        }
+        case "listBackups": {
+            return listBackupEntries(module);
+        }
+        case "readBackup": {
+            const path = assertBackupName(request.name);
+            if (!module.FS.analyzePath(path).exists) throw new Error(`Backup not found: ${request.name}`);
+            return module.FS.readFile(path);
+        }
+        case "deleteBackup": {
+            const path = assertBackupName(request.name);
+            safeUnlink(module, path);
+            await save(module);
+            return listBackupEntries(module);
+        }
+        case "restoreBackup": {
+            const path = assertBackupName(request.name);
+            if (!module.FS.analyzePath(path).exists) throw new Error(`Backup not found: ${request.name}`);
+            ensureDir(module, tempDir);
+            const staged = makeTempPath(request.name);
+            module.FS.writeFile(staged, module.FS.readFile(path));
+            try {
+                await importColpkgFromPath(module, staged, request.backupBefore !== false);
+            } finally {
+                safeUnlink(module, staged);
+            }
+            return;
         }
     }
 }
@@ -192,7 +379,7 @@ self.onmessage = ({ data }: MessageEvent<Request>) => {
     queue = queue.then(async () => {
         try {
             const result = await dispatch(data);
-            const transfer = result ? [result.buffer] : [];
+            const transfer = result instanceof Uint8Array ? [result.buffer] : [];
             self.postMessage({ id: data.id, data: result }, { transfer });
         } catch (error) {
             if (error instanceof WebAssembly.RuntimeError) console.error(error);
