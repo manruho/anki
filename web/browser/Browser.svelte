@@ -119,6 +119,8 @@
         const [available, mode] = await Promise.all([allBrowserColumns({}, localErrors), getConfigBool({ key: modeKey }, localErrors)]);
         columns = available.columns;
         notesMode = mode.val;
+        const activeSort = columns.find(({ key }) => key === sort);
+        if (!activeSort || !defaultSort(activeSort)) { sort = "noteFld"; reverse = false; }
         await loadColumns(notesMode);
         await refreshCollection(false);
     }
