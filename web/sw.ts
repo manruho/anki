@@ -145,13 +145,6 @@ self.addEventListener("fetch", (event) => {
         const activeVersion = meta?.activeVersion ?? BUILD_MANIFEST.version;
         const cache = await caches.open(cacheName(activeVersion));
 
-        if (request.mode === "navigate") {
-            const indexUrl = new URL("./index.html", self.registration.scope).href;
-            const cachedIndex = await cache.match(indexUrl);
-            if (cachedIndex) return cachedIndex;
-            return fetch(request);
-        }
-
         const cached = await cache.match(request);
         if (cached) return cached;
 
@@ -160,6 +153,16 @@ self.addEventListener("fetch", (event) => {
             const cleanUrl = `${url.origin}${url.pathname}`;
             const cachedClean = await cache.match(cleanUrl);
             if (cachedClean) return cachedClean;
+        }
+
+        if (request.mode === "navigate") {
+            const scopePath = new URL(self.registration.scope).pathname;
+            if (url.pathname === scopePath || url.pathname === `${scopePath}index.html` || !url.pathname.slice(scopePath.length).includes(".")) {
+                const indexUrl = new URL("./index.html", self.registration.scope).href;
+                const cachedIndex = await cache.match(indexUrl);
+                if (cachedIndex) return cachedIndex;
+            }
+            return fetch(request);
         }
 
         return fetch(request);
