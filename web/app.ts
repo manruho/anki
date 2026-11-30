@@ -241,13 +241,13 @@ reveal.onclick = () => void run(async () => {
     ratings.hidden = false;
 });
 
-document.addEventListener("keydown", (event) => {
+function studyShortcut(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
     if (byId("study-view").hidden || busy || event.defaultPrevented || event.repeat || event.isComposing
         || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || document.querySelector("dialog[open]")
-        || (event.target instanceof HTMLElement
-            && (event.target.isContentEditable || event.target.closest("input, select, textarea")))) return;
-    const button = event.key === " " && !reveal.hidden && !(event.target instanceof Element && event.target.closest("button, a")) ? reveal
+        || target?.isContentEditable || target?.closest?.("input, select, textarea, audio, video")) return;
+    const button = event.key === " " && !reveal.hidden && !target?.closest?.("button, a, summary") ? reveal
         : /^[1-4]$/.test(event.key) && !ratings.hidden
         ? ratings.querySelectorAll<HTMLButtonElement>("button")[Number(event.key) - 1]
         : undefined;
@@ -255,7 +255,10 @@ document.addEventListener("keydown", (event) => {
         event.preventDefault();
         button.click();
     }
-});
+}
+
+document.addEventListener("keydown", studyShortcut);
+frame.addEventListener("load", () => frame.contentDocument?.addEventListener("keydown", studyShortcut));
 
 importButton.onclick = () => packageInput.click();
 packageInput.onchange = () => {

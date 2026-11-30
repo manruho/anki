@@ -83,6 +83,19 @@ test("supports study shortcuts without dispatching them from shell controls", as
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
 });
 
+test("supports study shortcuts while the card frame is focused", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    const card = page.frameLocator('iframe[title="Study card"]');
+    await card.getByText("What is the capital of Japan?").click();
+    await page.keyboard.press("Space");
+    await card.getByText("Tokyo").click();
+    await page.keyboard.press("4");
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+});
+
 test.describe("right-to-left locale", () => {
     test.use({ locale: "ar" });
 
