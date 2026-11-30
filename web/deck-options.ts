@@ -47,6 +47,7 @@ export async function loadDeckOptions(id: bigint, host: DeckOptionsHost) {
     class BrowserDeckOptionsState extends DeckOptionsState {
         override readonly canPollProgress = false;
         busy = false;
+        stale = false;
 
         override async runWithProgress(operation: () => Promise<void>): Promise<void> {
             if (this.busy) return;
@@ -63,6 +64,10 @@ export async function loadDeckOptions(id: bigint, host: DeckOptionsHost) {
         }
 
         override async save(mode: UpdateDeckConfigsMode): Promise<void> {
+            if (this.stale) {
+                host.onError(new Error("The collection changed while Deck options was open. Reload before saving."));
+                return;
+            }
             await this.runWithProgress(async () => {
                 await super.save(mode);
                 await host.onSaved();

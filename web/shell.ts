@@ -316,9 +316,26 @@ export function startShell({ canLeave, onRoute }: {
     collectionChanges.addEventListener("change", (event) => {
         const detail = (event as CustomEvent<CollectionChange>).detail;
         const current = readRoute();
-        if (current?.page === "stats" || current?.page === "card-info"
-            || (detail === "import" && current?.page === "deck-options")) {
+        if (current?.page === "stats" || current?.page === "card-info") {
             void renderRoute(current, false);
+        } else if (detail === "import" && current?.page === "deck-options") {
+            const dirty = deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges()
+                || (focusedDeckInput && focusedDeckInput.element === document.activeElement
+                    && focusedDeckInput.value !== focusedDeckInput.element.value));
+            if (dirty && deckOptions) {
+                deckOptions.state.stale = true;
+                screenError.replaceChildren(
+                    document.createTextNode("The collection changed while Deck options was open. Reload before saving. "),
+                    Object.assign(document.createElement("button"), {
+                        type: "button",
+                        textContent: "Reload",
+                        onclick: () => void renderRoute(current, false),
+                    }),
+                );
+                screenError.hidden = false;
+            } else {
+                void renderRoute(current, false);
+            }
         }
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
