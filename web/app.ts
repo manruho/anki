@@ -5,9 +5,11 @@ import {
 import type { SchedulingStates } from "../.build/generated/anki/scheduler_pb";
 import { ConfigKey_Bool } from "../.build/generated/anki/config_pb";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
-import { renderCardContent } from "./card-content";
+import { renderCardContent, renderCardSide } from "./card-content";
+import { mount as mountEditor, type AddSelection } from "./editor";
+import { mount as mountNotetypes } from "./notetypes";
+import { errors, showError, type EditorSession } from "./editor/ui";
 import { initMediaCheck } from "./media-check";
-import { initMediaEditor } from "./media-editor";
 import { initPwa } from "./pwa";
 import { createReviewerAudio } from "./reviewer-audio";
 
@@ -16,38 +18,53 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 const decks = byId("decks");
-const study = document.querySelector(".study")!;
+const study = byId("study-section");
 const importButton = byId<HTMLButtonElement>("import");
 const packageInput = byId<HTMLInputElement>("package");
 const reveal = byId<HTMLButtonElement>("reveal");
 const replay = byId<HTMLButtonElement>("replay");
-const edit = byId<HTMLButtonElement>("edit-note");
 const mediaCheck = byId<HTMLButtonElement>("check-media");
 const ratings = byId("ratings");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
 const frame = byId<HTMLIFrameElement>("card-content");
+const editNote = byId<HTMLAnchorElement>("edit-note");
+const workspace = byId("workspace");
 const readOnly = { persist: false };
 const labels = ["Again", "Hard", "Good", "Easy"] as const;
 
 let card: Awaited<ReturnType<typeof renderCardContent>> & {
-    id: bigint; noteId: bigint; states: SchedulingStates; startedAt: number; autoplay: boolean; replayQuestion: boolean;
+    id: bigint; states: SchedulingStates; startedAt: number; autoplay: boolean; replayQuestion: boolean;
 } | undefined;
 const audio = createReviewerAudio();
 let ready = false;
 let busy = false;
 let pendingRating: HTMLButtonElement | undefined;
+let collectionChanged = false;
+let mountedEditor: Promise<EditorSession | undefined> | undefined;
+let activeEditor: EditorSession | undefined;
+let activeHash: string | undefined;
+let activeHistoryIndex = 0;
+let collectionQueue = Promise.resolve();
+let collectionActions = 0;
+
+function withCollection<T>(action: () => Promise<T>): Promise<T> {
+    collectionActions++;
+    const result = collectionQueue.then(action).finally(() => { collectionActions--; });
+    collectionQueue = result.then(() => undefined, () => undefined);
+    return result;
+}
+
 const pwa = initPwa({
     announce(text: string) {
         notice.textContent = text;
     },
     canReload() {
-        return !busy && !pendingRating && editor.canReload();
+        return !busy && !pendingRating && collectionActions === 0 && !activeEditor?.isDirty();
     },
 });
-const editor = initMediaEditor(run, nextCard);
-initMediaCheck(run);
+initMediaCheck((action) => run(() => withCollection(action)));
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -75,12 +92,23 @@ async function run(action: () => Promise<void>): Promise<void> {
         }
     } finally {
         setBusy(false);
+        refreshStudyIfNeeded();
     }
+}
+
+function refreshStudyIfNeeded(): void {
+    if (!collectionChanged || study.hidden || busy || pendingRating) return;
+    collectionChanged = false;
+    void run(async () => {
+        await refreshDecks();
+        await nextCard();
+    });
 }
 
 function showEmpty(title: string, description: string): void {
     audio.stop();
     card = undefined;
+    editNote.hidden = true;
     frame.hidden = true;
     frame.removeAttribute("srcdoc");
     empty.hidden = false;
@@ -88,7 +116,6 @@ function showEmpty(title: string, description: string): void {
     byId("empty-body").textContent = description;
     reveal.hidden = true;
     replay.hidden = true;
-    edit.hidden = true;
     ratings.hidden = true;
 }
 
@@ -109,6 +136,7 @@ async function refreshDecks(): Promise<void> {
             await setCurrentDeck({ did: deck.id });
             await refreshDecks();
             await nextCard();
+            study.focus({ preventScroll: true });
         });
         decks.append(button);
     }
@@ -140,22 +168,17 @@ async function nextCard(): Promise<void> {
     const config = deck.kind.case === "normal"
         ? (await getDeckConfig({ dcid: deck.kind.value.configId }, readOnly)).config : undefined;
     const content = await renderCardContent(rendered, next.card.templateIdx, hideButtons.val);
-    card = { ...content, id, noteId: next.card.noteId, states: next.states, startedAt: performance.now(),
+    card = { ...content, id, states: next.states, startedAt: performance.now(),
         autoplay: !config?.disableAutoplay, replayQuestion: !config?.skipQuestionWhenReplayingAnswer };
+    editNote.href = `#edit-note/${next.card.noteId}`;
+    editNote.hidden = false;
     frame.srcdoc = card.question;
     frame.hidden = false;
     empty.hidden = true;
     reveal.hidden = false;
     replay.hidden = !card.questionAudio.length;
-    edit.hidden = false;
-    if (card.autoplay) audio.play(card.questionAudio);
+    if (card.autoplay && !study.hidden) audio.play(card.questionAudio);
 }
-
-edit.onclick = () => void run(async () => {
-    if (!card) return;
-    audio.stop();
-    await editor.open(card.noteId);
-});
 
 replay.onclick = () => {
     if (!card) return;
@@ -217,12 +240,84 @@ packageInput.onchange = () => {
     if (!file) return;
     void run(async () => {
         if (!file.name.toLowerCase().endsWith(".apkg")) throw new Error("Choose an Anki .apkg package.");
-        await importPackage(file);
+        await withCollection(async () => {
+            await importPackage(file);
+            await (await mountedEditor)?.collectionChanged();
+        });
         await refreshDecks();
         await nextCard();
+        study.focus({ preventScroll: true });
         notice.textContent = `Imported ${file.name}`;
     });
 };
+
+function route(): void {
+    const { hash } = location;
+    if (hash === activeHash) return;
+    const historyIndex: number | undefined = history.state?.ankiRouteIndex;
+    if (activeEditor?.isDirty() && !confirm("Discard your unsaved changes?")) {
+        history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
+        return;
+    }
+    activeHistoryIndex = historyIndex ?? activeHistoryIndex + 1;
+    if (historyIndex === undefined) {
+        history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
+    }
+    activeHash = hash;
+    const noteId = /^#edit-note\/([1-9]\d*)$/.exec(hash)?.[1];
+    const page = hash === "#note-types" ? "note-types" : hash === "#add-note" || noteId ? "add-note" : "study";
+    if (page !== "study") audio.stop();
+    activeEditor?.dispose?.();
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(".app-nav a")) {
+        if (link.hash === `#${page}`) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    }
+    study.toggleAttribute("hidden", page !== "study");
+    workspace.hidden = page === "study";
+    workspace.replaceChildren();
+    mountedEditor = undefined;
+    activeEditor = undefined;
+    if (page === "study") {
+        study.append(notice);
+        if (hash === "#study-section") study.focus();
+        refreshStudyIfNeeded();
+        return;
+    }
+    function mountPanel(selection?: AddSelection) {
+        const panel = document.createElement("div");
+        activeEditor?.dispose?.();
+        workspace.replaceChildren(panel, notice);
+        activeEditor = undefined;
+        const changed = () => {
+            collectionChanged = true;
+            refreshStudyIfNeeded();
+        };
+        const deps = { changed, withCollection };
+        const mounted = page === "note-types" ? mountNotetypes(panel, {
+            ...deps,
+            renderPreview: renderCardSide,
+        }) : mountEditor(panel, {
+            ...deps,
+            noteId: noteId === undefined ? undefined : BigInt(noteId),
+            selection,
+            refresh: async (selection) => {
+                if (panel.isConnected) await mountPanel(selection);
+            },
+        });
+        mountedEditor = mounted.then((session) => {
+            if (panel.isConnected) activeEditor = session;
+            else session.dispose?.();
+            return session;
+        }, (err) => {
+            const error = errors();
+            panel.append(error);
+            showError(error, err);
+            return undefined;
+        });
+        return mountedEditor;
+    }
+    void mountPanel();
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -240,7 +335,7 @@ document.addEventListener("keydown", (event) => {
     }
 
     if (document.querySelector("dialog[open]")) return;
-    if (!ready || busy) return;
+    if (!ready || busy || study.hidden) return;
 
     if (event.key.toLowerCase() === "r" && !replay.hidden && !replay.disabled) {
         event.preventDefault();
@@ -280,12 +375,25 @@ document.addEventListener("keydown", (event) => {
 void run(async () => {
     try {
         await openCollection();
-        ready = true;
-        await refreshDecks();
-        await nextCard();
     } catch (error) {
         showEmpty("Collection unavailable", "Reload this page to try again.");
         pwa.notifyBootFailure();
+        throw error;
+    }
+    ready = true;
+    window.addEventListener("hashchange", route);
+    window.addEventListener("beforeunload", (event) => {
+        if (activeEditor?.isDirty()) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+    });
+    route();
+    try {
+        await refreshDecks();
+        await nextCard();
+    } catch (error) {
+        showEmpty("Study card unavailable", "You can still add or edit notes and manage note types.");
         throw error;
     }
 });

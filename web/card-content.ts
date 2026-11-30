@@ -214,18 +214,31 @@ async function frameSource(
     return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>html{font-family:system-ui,sans-serif}body{margin:18px}img,video,audio{max-width:100%}${safeCss}</style></head><body class="card card${ordinal + 1}">${template.innerHTML}</body></html>`;
 }
 
-export async function renderCardContent(card: RenderCardResponse, ordinal: number, hideButtons: boolean) {
-    const resolveMedia = createMediaResolver();
+async function prepareSides(card: RenderCardResponse, resolveMedia: ResolveMedia, includeAnswer = true) {
     const front = await extractAvTags({ text: renderNodes(card.questionNodes), questionSide: true }, readOnly);
-    const back = await extractAvTags({ text: renderNodes(card.answerNodes, front.text), questionSide: false }, readOnly);
+    const back = includeAnswer
+        ? await extractAvTags({ text: renderNodes(card.answerNodes, front.text), questionSide: false }, readOnly)
+        : undefined;
     const [questionAudio, answerAudio] = await Promise.all([
         resolvePlayback(front.avTags, resolveMedia),
-        resolvePlayback(back.avTags, resolveMedia),
+        back ? resolvePlayback(back.avTags, resolveMedia) : [],
     ]);
+    return { front: front.text, back: back?.text ?? "", questionAudio, answerAudio };
+}
+
+export async function renderCardContent(card: RenderCardResponse, ordinal: number, hideButtons: boolean) {
+    const resolveMedia = createMediaResolver();
+    const { front, back, questionAudio, answerAudio } = await prepareSides(card, resolveMedia);
     const [question, answer] = await Promise.all([
-        frameSource(front.text, card, ordinal, resolveMedia, questionAudio, [], hideButtons),
-        frameSource(back.text, card, ordinal, resolveMedia, questionAudio, answerAudio, hideButtons),
+        frameSource(front, card, ordinal, resolveMedia, questionAudio, [], hideButtons),
+        frameSource(back, card, ordinal, resolveMedia, questionAudio, answerAudio, hideButtons),
     ]);
     const defined = (entry: Playback | undefined): entry is Playback => entry !== undefined;
     return { question, answer, questionAudio: questionAudio.filter(defined), answerAudio: answerAudio.filter(defined) };
+}
+
+export async function renderCardSide(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string> {
+    const resolveMedia = createMediaResolver();
+    const { front, back, questionAudio, answerAudio } = await prepareSides(card, resolveMedia, !questionSide);
+    return frameSource(questionSide ? front : back, card, ordinal, resolveMedia, questionAudio, answerAudio, false);
 }

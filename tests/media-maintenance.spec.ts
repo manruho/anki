@@ -19,8 +19,8 @@ test("pastes and records media into a note, then checks missing and unused media
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     const card = page.frameLocator("#card-content");
-    await page.getByRole("button", { name: "Edit note" }).click();
-    const editor = page.getByRole("dialog", { name: "Edit note" });
+    await page.getByRole("link", { name: "Edit note" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
     const field = editor.getByLabel("Front", { exact: true });
     await field.evaluate((input: HTMLTextAreaElement) => {
         const data = new DataTransfer();
@@ -37,14 +37,18 @@ test("pastes and records media into a note, then checks missing and unused media
     await editor.getByRole("button", { name: "Stop recording" }).click();
     await expect(editor.getByRole("status")).toContainText("Attached recording-");
     await page.screenshot({ path: testInfo.outputPath("h2-paste.png") });
-    await editor.getByRole("button", { name: "Save note" }).click();
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study" }).click();
     await expect(editor).not.toBeVisible();
     await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 24);
     await expect(card.locator("audio")).toHaveAttribute("src", /^data:audio\//);
 
-    await page.getByRole("button", { name: "Edit note" }).click();
+    await page.getByRole("link", { name: "Edit note" }).click();
     await field.fill('Missing image <img src="not-present.png">');
-    await editor.getByRole("button", { name: "Save note" }).click();
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study" }).click();
     await page.getByRole("button", { name: "Check media" }).click();
     const check = page.getByRole("dialog", { name: "Media check" });
     await expect(check.locator("pre")).toContainText("not-present.png");
@@ -67,8 +71,8 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await page.getByRole("button", { name: "Edit note" }).click();
-    const editor = page.getByRole("dialog", { name: "Edit note" });
+    await page.getByRole("link", { name: "Edit note" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
     await editor.getByLabel("Front", { exact: true }).evaluate((input) => {
         const data = new DataTransfer();
         data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'],
@@ -76,11 +80,13 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
         input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
         localStorage.setItem("low-space", "true");
     });
-    await editor.getByRole("button", { name: "Save note" }).click();
-    await expect(editor.getByRole("status")).toContainText("Browser storage quota is too low");
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor.getByRole("alert")).toContainText("Browser storage quota is too low");
     await expect(editor.getByLabel("Front", { exact: true })).toHaveValue(/media draft/);
     await page.screenshot({ path: testInfo.outputPath("h2-quota.png") });
     await page.evaluate(() => localStorage.removeItem("low-space"));
-    await editor.getByRole("button", { name: "Save note" }).click();
+    await editor.getByRole("button", { name: "Save changes" }).click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study" }).click();
     await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
 });
