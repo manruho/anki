@@ -9,8 +9,10 @@ export type Route =
     | { page: "study" }
     | { page: "stats" }
     | { page: "card-info"; id: bigint }
-    | { page: "image-occlusion"; noteId?: bigint };
-export type CollectionChange = "current-deck" | "import" | "review";
+    | { page: "image-occlusion"; noteId?: bigint }
+    | { page: "add-note"; noteId?: bigint }
+    | { page: "note-types" };
+export type CollectionChange = "current-deck" | "import" | "review" | "edit";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -23,6 +25,8 @@ export function routeHref(route: Route): string {
         case "stats": return "#stats";
         case "card-info": return `#card-info/${route.id}`;
         case "image-occlusion": return route.noteId !== undefined ? `#image-occlusion/${route.noteId}` : "#image-occlusion";
+        case "add-note": return route.noteId === undefined ? "#add-note" : `#edit-note/${route.noteId}`;
+        case "note-types": return "#note-types";
     }
 }
 
@@ -34,6 +38,13 @@ function readRoute(): Route | undefined {
     if (ioId) {
         const value = BigInt(ioId);
         if (BigInt.asIntN(64, value) === value) return { page: "image-occlusion", noteId: value };
+    }
+    if (location.hash === "#add-note") return { page: "add-note" };
+    if (location.hash === "#note-types") return { page: "note-types" };
+    const noteId = /^#edit-note\/([1-9]\d*)$/.exec(location.hash)?.[1];
+    if (noteId) {
+        const value = BigInt(noteId);
+        if (BigInt.asIntN(64, value) === value) return { page: "add-note", noteId: value };
     }
     const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
     if (id) {
@@ -52,6 +63,8 @@ const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
 const ioLink = document.querySelector<HTMLAnchorElement>("#io-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
+const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
+const noteTypesLink = document.querySelector<HTMLAnchorElement>("#note-types-link")!;
 const theme = document.querySelector<HTMLSelectElement>("#theme")!;
 const dialog = document.querySelector<HTMLDialogElement>("#shell-dialog")!;
 const dialogTitle = document.querySelector<HTMLElement>("#dialog-title")!;
@@ -117,9 +130,8 @@ function setCurrent(link: HTMLAnchorElement, current: boolean): void {
     else link.removeAttribute("aria-current");
 }
 
-async function renderRoute(moveFocus: boolean): Promise<void> {
+async function renderRoute(route: Route | undefined, moveFocus: boolean): Promise<void> {
     const request = ++navigation;
-    const route = readRoute();
     if (screen) {
         void unmount(screen);
         screen = undefined;
@@ -130,22 +142,19 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     setCurrent(studyLink, route?.page === "study");
     setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
-    study.hidden = route?.page !== "study";
-    workspace.hidden = route?.page === "study";
-    if (workspace.hidden) {
-        if (moveFocus) {
-            const target = location.hash === "#study-section" ? "#study-section" : "#deck-title";
-            document.querySelector<HTMLElement>(target)!.focus();
-        }
-        return;
-    }
+    setCurrent(addNoteLink, route?.page === "add-note");
+    setCurrent(noteTypesLink, route?.page === "note-types");
+    const collectionPage = route?.page === "study" || route?.page === "add-note" || route?.page === "note-types";
+    study.hidden = !collectionPage;
+    workspace.hidden = collectionPage;
+    if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
         : route?.page === "card-info" ? "Card info"
         : route?.page === "image-occlusion" ? "Image Occlusion"
         : "Page not found";
     if (moveFocus) screenTitle.focus();
-    if (!route || route.page === "study") {
-        showScreenError("Select Study, Image Occlusion, or Statistics to continue.");
+    if (!route) {
+        showScreenError("Select a page from the navigation to continue.");
         return;
     }
     workspace.setAttribute("aria-busy", "true");
@@ -177,7 +186,33 @@ async function renderRoute(moveFocus: boolean): Promise<void> {
     }
 }
 
-export function startShell(): Promise<void> {
+export function startShell({ canLeave, onRoute }: {
+    canLeave: () => boolean;
+    onRoute: (route: Route | undefined, moveFocus: boolean, opened: Promise<void>) => void;
+}): Promise<void> {
+    let activeHash: string | undefined;
+    let activeHistoryIndex = 0;
+    function navigate(moveFocus: boolean): void {
+        const { hash } = location;
+        if (hash === activeHash) return;
+        const historyIndex: number | undefined = history.state?.ankiRouteIndex;
+        if (!canLeave()) {
+            history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
+            return;
+        }
+        activeHistoryIndex = historyIndex ?? activeHistoryIndex + 1;
+        if (historyIndex === undefined) {
+            history.replaceState({ ...history.state, ankiRouteIndex: activeHistoryIndex }, "");
+        }
+        activeHash = hash;
+        const route = readRoute();
+        void renderRoute(route, moveFocus);
+        onRoute(route, moveFocus, opened);
+        if (moveFocus && route?.page === "study") {
+            const target = hash === "#study-section" ? "#study-section" : "#deck-title";
+            document.querySelector<HTMLElement>(target)!.focus();
+        }
+    }
     try {
         const saved = localStorage.getItem("anki-web-theme");
         if (saved === "light" || saved === "dark") theme.value = saved;
@@ -199,9 +234,9 @@ export function startShell(): Promise<void> {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    window.addEventListener("hashchange", () => void renderRoute(true));
+    window.addEventListener("hashchange", () => navigate(true));
     collectionChanges.addEventListener("change", () => {
-        if (readRoute()?.page === "stats") void renderRoute(false);
+        if (activeHash === "#stats") void renderRoute({ page: "stats" }, false);
     });
     dialog.addEventListener("close", () => { dialogRequest++; });
 
@@ -218,6 +253,6 @@ export function startShell(): Promise<void> {
     const opened = collection;
     collection = translations;
     void translations.catch(() => {});
-    void renderRoute(false);
+    navigate(false);
     return opened;
 }
