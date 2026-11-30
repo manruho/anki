@@ -11,7 +11,7 @@ import { mount as mountEditor, type AddSelection } from "./editor";
 import { mount as mountNotetypes } from "./notetypes";
 import { errors, showError, type EditorSession } from "./editor/ui";
 import { initPwa } from "./pwa";
-import { collectionChanges, collectionDidChange, routeHref, startShell, type Route } from "./shell";
+import { collectionChanges, collectionDidChange, routeHref, startShell, type CollectionChange, type Route } from "./shell";
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
     return document.getElementById(id) as T;
@@ -25,6 +25,8 @@ const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const reveal = byId<HTMLButtonElement>("reveal");
 const ratings = byId("ratings");
 const cardInfo = byId<HTMLAnchorElement>("card-info");
+const deckOptions = byId<HTMLAnchorElement>("deck-options");
+const editIo = byId<HTMLAnchorElement>("edit-io");
 const errorBox = byId("error");
 const notice = byId("notice");
 const empty = byId("empty");
@@ -65,6 +67,7 @@ function setBusy(value: boolean): void {
     study.setAttribute("aria-busy", String(value));
     importButton.disabled = value || !ready || !!pendingRating;
     importScheduling.disabled = importButton.disabled;
+    deckOptions.inert = value || !!pendingRating;
     for (const button of document.querySelectorAll<HTMLButtonElement>("#decks button, .study-actions button")) {
         button.disabled = value || (!!pendingRating && button !== pendingRating);
     }
@@ -110,6 +113,7 @@ function showEmpty(title: string, description: string): void {
     reveal.hidden = true;
     ratings.hidden = true;
     cardInfo.hidden = true;
+    editIo.hidden = true;
 }
 
 async function refreshDecks(): Promise<void> {
@@ -135,6 +139,8 @@ async function refreshDecks(): Promise<void> {
         decks.append(button);
     }
     byId("deck-title").textContent = current.name;
+    deckOptions.href = routeHref({ page: "deck-options", id: current.id });
+    deckOptions.hidden = current.kind.case !== "normal";
     pwa.recordCollectionState(entries.length);
 }
 
@@ -165,6 +171,13 @@ async function nextCard(): Promise<void> {
     reveal.hidden = false;
     cardInfo.href = routeHref({ page: "card-info", id });
     cardInfo.hidden = false;
+    const isIo = question.includes('id="image-occlusion-svg"') || answer.includes('id="image-occlusion-svg"');
+    if (isIo) {
+        editIo.href = routeHref({ page: "image-occlusion", noteId: next.card.noteId });
+        editIo.hidden = false;
+    } else {
+        editIo.hidden = true;
+    }
 }
 
 reveal.onclick = () => void run(async () => {
@@ -268,11 +281,14 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    if ((event as CustomEvent).detail !== "browser") return;
-    collectionChanged = true;
-    refreshStudyIfNeeded();
+    const detail = (event as CustomEvent<CollectionChange>).detail;
+    if (detail === "browser" || detail === "deck-options") {
+        collectionChanged = true;
+        refreshStudyIfNeeded();
+    } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
+        collectionChanged = true;
+    }
 });
-
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<void>): void {
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = route?.page !== "study";
@@ -335,7 +351,6 @@ window.addEventListener("beforeunload", (event) => {
         event.returnValue = "";
     }
 });
-
 void run(async () => {
     try {
         await opened;

@@ -1,0 +1,288 @@
+diff --git a/ts/routes/deck-options/FsrsOptions.svelte b/ts/routes/deck-options/FsrsOptions.svelte
+index 4812477..606e827 100644
+--- a/ts/routes/deck-options/FsrsOptions.svelte
++++ b/ts/routes/deck-options/FsrsOptions.svelte
+@@ -15,7 +15,6 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         setWantsAbort,
+     } from "@generated/backend";
+     import * as tr from "@generated/ftl";
+-    import { runWithBackendProgress } from "@tslib/progress";
+
+     import SettingTitle from "$lib/components/SettingTitle.svelte";
+     import SwitchRow from "$lib/components/SwitchRow.svelte";
+@@ -188,7 +187,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+     async function computeParams(): Promise<void> {
+         if (computingParams) {
+-            await setWantsAbort({});
++            if (state.canPollProgress) await setWantsAbort({});
+             return;
+         }
+         if (state.presetAssignmentsChanged()) {
+@@ -198,7 +197,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         computingParams = true;
+         computeParamsProgress = undefined;
+         try {
+-            await runWithBackendProgress(
++            await state.runWithProgress(
+                 async () => {
+                     const params = fsrsParams($config);
+                     const RelearningSteps = $config.relearnSteps;
+@@ -271,7 +270,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+     async function checkParams(): Promise<void> {
+         if (checkingParams) {
+-            await setWantsAbort({});
++            if (state.canPollProgress) await setWantsAbort({});
+             return;
+         }
+         if (state.presetAssignmentsChanged()) {
+@@ -281,7 +280,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         checkingParams = true;
+         computeParamsProgress = undefined;
+         try {
+-            await runWithBackendProgress(
++            await state.runWithProgress(
+                 async () => {
+                     const search = $config.paramSearch
+                         ? $config.paramSearch
+@@ -336,7 +335,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+     async function computeAllParams(): Promise<void> {
+         await commitEditing();
+-        state.save(UpdateDeckConfigsMode.COMPUTE_ALL_PARAMS);
++        await state.save(UpdateDeckConfigsMode.COMPUTE_ALL_PARAMS);
+     }
+
+     function showSimulatorModal(modal: Modal) {
+@@ -421,11 +420,11 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     </SwitchRow>
+
+     <button
+-        class="btn {computingParams ? 'btn-warning' : 'btn-primary'}"
+-        disabled={!computingParams && computing}
++        class="btn {state.canPollProgress && computingParams ? 'btn-warning' : 'btn-primary'}"
++        disabled={computing && !(state.canPollProgress && computingParams)}
+         on:click={() => computeParams()}
+     >
+-        {#if computingParams}
++        {#if state.canPollProgress && computingParams}
+             {tr.actionsCancel()}
+         {:else}
+             {tr.deckConfigOptimizeButton()}
+@@ -433,11 +432,11 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     </button>
+     {#if state.legacyEvaluate}
+         <button
+-            class="btn {checkingParams ? 'btn-warning' : 'btn-primary'}"
+-            disabled={!checkingParams && computing}
++            class="btn {state.canPollProgress && checkingParams ? 'btn-warning' : 'btn-primary'}"
++            disabled={computing && !(state.canPollProgress && checkingParams)}
+             on:click={() => checkParams()}
+         >
+-            {#if checkingParams}
++            {#if state.canPollProgress && checkingParams}
+                 {tr.actionsCancel()}
+             {:else}
+                 {tr.deckConfigEvaluateButton()}
+diff --git a/ts/routes/deck-options/SaveButton.svelte b/ts/routes/deck-options/SaveButton.svelte
+index d46b1a7..f867ec8 100644
+--- a/ts/routes/deck-options/SaveButton.svelte
++++ b/ts/routes/deck-options/SaveButton.svelte
+@@ -55,7 +55,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+     async function save(mode: UpdateDeckConfigsMode): Promise<void> {
+         await commitEditing();
+-        state.save(mode);
++        await state.save(mode);
+     }
+
+     const saveKeyCombination = "Control+Enter";
+diff --git a/ts/routes/deck-options/SimulatorModal.svelte b/ts/routes/deck-options/SimulatorModal.svelte
+index c60f904..9d19f4e 100644
+--- a/ts/routes/deck-options/SimulatorModal.svelte
++++ b/ts/routes/deck-options/SimulatorModal.svelte
+@@ -26,7 +26,6 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         simulateFsrsReview,
+         simulateFsrsWorkload,
+     } from "@generated/backend";
+-    import { runWithBackendProgress } from "@tslib/progress";
+     import type {
+         ComputeOptimalRetentionResponse,
+         SimulateFsrsReviewRequest,
+@@ -130,7 +129,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         let resp: ComputeOptimalRetentionResponse | undefined;
+         updateRequest();
+         try {
+-            await runWithBackendProgress(
++            await state.runWithProgress(
+                 async () => {
+                     computingRetention = true;
+                     resp = await computeOptimalRetention(simulateFsrsRequest);
+@@ -153,7 +152,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         let resp: SimulateFsrsReviewResponse | undefined;
+         updateRequest();
+         try {
+-            await runWithBackendProgress(
++            await state.runWithProgress(
+                 async () => {
+                     simulating = true;
+                     resp = await simulateFsrsReview(simulateFsrsRequest);
+@@ -195,7 +194,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         let resp: SimulateFsrsWorkloadResponse | undefined;
+         updateRequest();
+         try {
+-            await runWithBackendProgress(
++            await state.runWithProgress(
+                 async () => {
+                     simulating = true;
+                     resp = await simulateFsrsWorkload(simulateFsrsRequest);
+@@ -314,6 +313,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+         modal = new Modal(node);
+         return {
+             destroy() {
++                if (!state.canPollProgress) modal?.hide();
+                 modal?.dispose();
+                 modal = null;
+             },
+@@ -321,7 +321,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+     }
+ </script>
+
+-<div class="modal" tabindex="-1" use:setupModal>
++<div class="modal" role="dialog" aria-label={tr.deckConfigFsrsSimulatorExperimental()} tabindex="-1" use:setupModal>
+     <div class="modal-dialog modal-xl">
+         <div class="modal-content">
+             <div class="modal-header">
+@@ -476,13 +476,13 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+                     <details>
+                         <summary>{tr.deckConfigComputeOptimalRetention()}</summary>
+                         <button
+-                            class="btn {computingRetention
++                            class="btn {state.canPollProgress && computingRetention
+                                 ? 'btn-warning'
+                                 : 'btn-primary'}"
+-                            disabled={!computingRetention && computing}
++                            disabled={state.canPollProgress ? !computingRetention && computing : processing || computing}
+                             on:click={() => computeRetention()}
+                         >
+-                            {#if computingRetention}
++                            {#if state.canPollProgress && computingRetention}
+                                 {tr.actionsCancel()}
+                             {:else}
+                                 {tr.deckConfigComputeButton()}
+@@ -508,7 +508,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+                 <div>
+                     <button
+                         class="btn {computing ? 'btn-warning' : 'btn-primary'}"
+-                        disabled={computing}
++                        disabled={computing || (!state.canPollProgress && processing)}
+                         on:click={workload ? simulateWorkload : simulateFsrs}
+                     >
+                         {tr.deckConfigSimulate()}
+@@ -516,7 +516,7 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+                     <button
+                         class="btn {computing ? 'btn-warning' : 'btn-primary'}"
+-                        disabled={computing}
++                        disabled={computing || (!state.canPollProgress && processing)}
+                         on:click={clearSimulation}
+                     >
+                         {tr.deckConfigClearLastSimulate()}
+@@ -524,14 +524,14 @@ License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+                     <button
+                         class="btn {computing ? 'btn-warning' : 'btn-primary'}"
+-                        disabled={computing}
++                        disabled={computing || (!state.canPollProgress && processing)}
+                         on:click={saveConfigToPreset}
+                     >
+                         {tr.deckConfigSaveOptionsToPreset()}
+                     </button>
+
+                     {#if processing}
+-                        {tr.actionsProcessing()}
++                        <span role="status">{tr.actionsProcessing()}</span>
+                     {/if}
+                 </div>
+
+diff --git a/ts/routes/deck-options/lib.ts b/ts/routes/deck-options/lib.ts
+index a024c4a..fe76545 100644
+--- a/ts/routes/deck-options/lib.ts
++++ b/ts/routes/deck-options/lib.ts
+@@ -2,6 +2,7 @@
+ // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+
+ import type { PlainMessage } from "@bufbuild/protobuf";
++import type { Progress } from "@generated/anki/collection_pb";
+ import type {
+     DeckConfigsForUpdate,
+     DeckConfigsForUpdate_CurrentDeck,
+@@ -11,6 +12,7 @@ import type {
+ import { DeckConfig, DeckConfig_Config, DeckConfigsForUpdate_CurrentDeck_Limits } from "@generated/anki/deck_config_pb";
+ import { updateDeckConfigs } from "@generated/backend";
+ import { localeCompare } from "@tslib/i18n";
++import { runWithBackendProgress } from "@tslib/progress";
+ import { promiseWithResolver } from "@tslib/promise";
+ import { cloneDeep, isEqual, isEqualWith } from "lodash-es";
+ import { tick } from "svelte";
+@@ -45,11 +47,17 @@ type AllConfigs =
+             | "applyAllParentLimits"
+             | "fsrs"
+             | "fsrsReschedule"
++            | "fsrsHealthCheck"
+         >
+     >
+-    & { currentConfig: DeckConfig_Config };
++    & { currentConfig: DeckConfig_Config; currentConfigId: bigint };
+
+ export class DeckOptionsState {
++    readonly canPollProgress: boolean = true;
++
++    async runWithProgress(operation: () => Promise<void>, onUpdate: (progress: Progress) => void): Promise<void> {
++        await runWithBackendProgress(operation, onUpdate);
++    }
+     readonly currentConfig: Writable<DeckConfig_Config>;
+     readonly currentAuxData: Writable<Record<string, unknown>>;
+     readonly configList: Readable<ConfigListEntry[]>;
+@@ -69,6 +77,7 @@ export class DeckOptionsState {
+     /** Used to detect if there are any pending changes */
+     readonly originalConfigsPromise: Promise<AllConfigs>;
+     readonly originalConfigsResolve: (value: AllConfigs) => void;
++    private originalConfigs?: AllConfigs;
+
+     private targetDeckId: DeckOptionsId;
+     private configs: ConfigWithCount[];
+@@ -366,14 +375,21 @@ export class DeckOptionsState {
+             applyAllParentLimits: get(this.applyAllParentLimits),
+             fsrs: get(this.fsrs),
+             fsrsReschedule: get(this.fsrsReschedule),
++            fsrsHealthCheck: get(this.fsrsHealthCheck),
+             currentConfig: get(this.currentConfig),
++            currentConfigId: this.configs[this.selectedIdx].config.id,
+         });
+     }
+
+     async isModified(): Promise<boolean> {
+-        const original = await this.originalConfigsPromise;
++        await this.originalConfigsPromise;
++        return this.hasPendingChanges();
++    }
++
++    hasPendingChanges(): boolean {
++        if (!this.originalConfigs) return false;
+         const current = this.getAllConfigs();
+-        return !isEqualWith(original, current, (lhs, rhs) => {
++        return !isEqualWith(this.originalConfigs, current, (lhs, rhs) => {
+             if (typeof lhs === "number" && typeof rhs === "number") {
+                 // rslib hands us 32-bit floats (f32), while ts uses 64-bit floats
+                 // SpinBox and ParamsInput both round their values as f64 on blur
+@@ -386,6 +402,7 @@ export class DeckOptionsState {
+     }
+
+     resolveOriginalConfigs(): void {
+-        this.originalConfigsResolve(this.getAllConfigs());
++        this.originalConfigs = this.getAllConfigs();
++        this.originalConfigsResolve(this.originalConfigs);
+     }
+ }

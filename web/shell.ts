@@ -1,13 +1,23 @@
 import { cardStats, searchCards } from "@generated/backend";
-import { actionsCardInfo, firstLanguage, statisticsTitle } from "@generated/ftl";
+import {
+    actionsCardInfo, actionsOptionsFor, actionsProcessing, cardTemplatesDiscardChanges,
+    deckConfigTitle, firstLanguage, notetypesImageOcclusionName, statisticsTitle,
+} from "@generated/ftl";
 import { setupGlobalI18n } from "@tslib/i18n";
-import { mount, unmount } from "svelte";
+import { mount, tick, unmount } from "svelte";
 import { openCollection } from "@generated/post";
 import UpstreamScreen from "./UpstreamScreen.svelte";
+import type { loadDeckOptions } from "./deck-options";
 
-export type Route = { page: "study" } | { page: "stats" } | { page: "browse" } | { page: "card-info"; id: bigint }
-    | { page: "add-note"; noteId?: bigint } | { page: "note-types" };
-export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser";
+export type Route =
+    | { page: "study" }
+    | { page: "stats" }
+    | { page: "browse" }
+    | { page: "card-info" | "deck-options"; id: bigint }
+    | { page: "image-occlusion"; noteId?: bigint }
+    | { page: "add-note"; noteId?: bigint }
+    | { page: "note-types" };
+export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {
@@ -20,6 +30,8 @@ export function routeHref(route: Route): string {
         case "stats": return "#stats";
         case "browse": return "#browse";
         case "card-info": return `#card-info/${route.id}`;
+        case "deck-options": return `#deck-options/${route.id}`;
+        case "image-occlusion": return route.noteId !== undefined ? `#image-occlusion/${route.noteId}` : "#image-occlusion";
         case "add-note": return route.noteId === undefined ? "#add-note" : `#edit-note/${route.noteId}`;
         case "note-types": return "#note-types";
     }
@@ -28,6 +40,12 @@ export function routeHref(route: Route): string {
 function readRoute(): Route | undefined {
     if (location.hash === "" || location.hash === "#study" || location.hash === "#study-section") return { page: "study" };
     if (location.hash === "#stats") return { page: "stats" };
+    if (location.hash === "#image-occlusion") return { page: "image-occlusion" };
+    const ioId = /^#image-occlusion\/(\d+)$/.exec(location.hash)?.[1];
+    if (ioId) {
+        const value = BigInt(ioId);
+        if (BigInt.asIntN(64, value) === value) return { page: "image-occlusion", noteId: value };
+    }
     if (location.hash === "#browse") return { page: "browse" };
     if (location.hash === "#add-note") return { page: "add-note" };
     if (location.hash === "#note-types") return { page: "note-types" };
@@ -36,10 +54,11 @@ function readRoute(): Route | undefined {
         const value = BigInt(noteId);
         if (BigInt.asIntN(64, value) === value) return { page: "add-note", noteId: value };
     }
-    const id = /^#card-info\/(-?\d+)$/.exec(location.hash)?.[1];
-    if (id) {
-        const value = BigInt(id);
-        if (BigInt.asIntN(64, value) === value) return { page: "card-info", id: value };
+    const match = /^#(card-info|deck-options)\/(-?\d+)$/.exec(location.hash);
+    if (match) {
+        const page = match[1] === "card-info" ? "card-info" : "deck-options";
+        const id = BigInt(match[2]);
+        if (BigInt.asIntN(64, id) === id) return { page, id };
     }
 }
 
@@ -51,6 +70,7 @@ const screenStatus = document.querySelector<HTMLElement>("#screen-status")!;
 const screenError = document.querySelector<HTMLElement>("#screen-error")!;
 const study = document.querySelector<HTMLElement>("#study-view")!;
 const studyLink = document.querySelector<HTMLAnchorElement>("#study-link")!;
+const ioLink = document.querySelector<HTMLAnchorElement>("#io-link")!;
 const statsLink = document.querySelector<HTMLAnchorElement>("#stats-link")!;
 const browseLink = document.querySelector<HTMLAnchorElement>("#browse-link")!;
 const addNoteLink = document.querySelector<HTMLAnchorElement>("#add-note-link")!;
@@ -64,6 +84,9 @@ let collection: Promise<void>;
 let screen: ReturnType<typeof mount> | undefined;
 let navigation = 0;
 let dialogRequest = 0;
+let deckOptions: Awaited<ReturnType<typeof loadDeckOptions>> | undefined;
+let focusedDeckInput: { element: HTMLInputElement | HTMLTextAreaElement; value: string } | undefined;
+let closeDeckOptionsModals: (() => Promise<void>) | undefined;
 
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -120,16 +143,24 @@ function setCurrent(link: HTMLAnchorElement, current: boolean): void {
     else link.removeAttribute("aria-current");
 }
 
-async function renderRoute(route: Route | undefined, moveFocus: boolean): Promise<void> {
+async function renderRoute(route: Route | undefined, moveFocus: boolean, saved = false, onVisible?: () => void): Promise<void> {
     const request = ++navigation;
+    if (closeDeckOptionsModals) {
+        await closeDeckOptionsModals();
+        if (request !== navigation) return;
+        closeDeckOptionsModals = undefined;
+    }
+    deckOptions = undefined;
     if (screen) {
         void unmount(screen);
         screen = undefined;
     }
     screenError.hidden = true;
     screenStatus.textContent = "";
+    screenContent.inert = false;
     workspace.removeAttribute("aria-busy");
     setCurrent(studyLink, route?.page === "study");
+    setCurrent(ioLink, route?.page === "image-occlusion");
     setCurrent(statsLink, route?.page === "stats");
     setCurrent(browseLink, route?.page === "browse");
     setCurrent(addNoteLink, route?.page === "add-note");
@@ -137,9 +168,14 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
     const collectionPage = route?.page === "study" || route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !collectionPage;
     workspace.hidden = collectionPage;
+    onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? "Statistics"
-        : route?.page === "browse" ? "Browse" : route?.page === "card-info" ? "Card info" : "Page not found";
+        : route?.page === "browse" ? "Browse"
+        : route?.page === "card-info" ? "Card info"
+        : route?.page === "image-occlusion" ? "Image Occlusion"
+        : route?.page === "deck-options" ? "Deck options"
+        : "Page not found";
     if (moveFocus) screenTitle.focus();
     if (!route) {
         showScreenError("Select a page from the navigation to continue.");
@@ -150,23 +186,62 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean): Promis
     try {
         await collection;
         if (request !== navigation) return;
+        if (route.page === "deck-options") {
+            const { loadDeckOptions, trackDeckOptionsModals } = await import("./deck-options");
+            const options = await loadDeckOptions(route.id, {
+                onBusy(busy) {
+                    if (request !== navigation) return;
+                    screenContent.inert = busy;
+                    if (busy) {
+                        screenError.hidden = true;
+                        workspace.setAttribute("aria-busy", "true");
+                    } else {
+                        workspace.removeAttribute("aria-busy");
+                    }
+                    screenStatus.textContent = busy ? actionsProcessing() : "";
+                },
+                onError: showScreenError,
+                async onSaved() {
+                    collectionDidChange("deck-options");
+                    if (request === navigation) await renderRoute(route, false, true);
+                },
+            });
+            if (request !== navigation) return;
+            screenTitle.textContent = actionsOptionsFor({ val: options.state.currentDeck.name });
+            closeDeckOptionsModals = trackDeckOptionsModals(screenContent);
+            screen = mount(UpstreamScreen, {
+                target: screenContent, props: { screen: options.component, props: { state: options.state } },
+            });
+            deckOptions = options;
+            await tick();
+            options.state.resolveOriginalConfigs();
+            return;
+        }
         if (route.page === "browse") {
             const { default: Browser } = await import("./browser/Browser.svelte");
             if (request === navigation) screen = mount(Browser, { target: screenContent });
             return;
         }
-        screenTitle.textContent = route.page === "stats" ? statisticsTitle() : actionsCardInfo();
+        screenTitle.textContent = route.page === "stats" ? statisticsTitle()
+            : route.page === "card-info" ? actionsCardInfo()
+            : notetypesImageOcclusionName();
         const { default: component } = route.page === "stats"
             ? await import("@anki/routes/graphs/+page.svelte")
-            : await import("@anki/routes/card-info/CardInfo.svelte");
-        const props = route.page === "card-info" ? { stats: await cardStats({ cid: route.id }, readOnly) } : {};
+            : route.page === "card-info"
+            ? await import("@anki/routes/card-info/CardInfo.svelte")
+            : await import("./ImageOcclusionScreen.svelte");
+        const props = route.page === "card-info"
+            ? { stats: await cardStats({ cid: route.id }, readOnly) }
+            : route.page === "image-occlusion"
+            ? { initialNoteId: route.noteId }
+            : {};
         if (request === navigation) screen = mount(UpstreamScreen, { target: screenContent, props: { screen: component, props } });
     } catch (error) {
         if (request === navigation) showScreenError(error);
     } finally {
         if (request === navigation) {
             workspace.removeAttribute("aria-busy");
-            screenStatus.textContent = "";
+            screenStatus.textContent = saved && screenError.hidden ? "Deck options saved." : "";
         }
     }
 }
@@ -177,11 +252,15 @@ export function startShell({ canLeave, onRoute }: {
 }): Promise<void> {
     let activeHash: string | undefined;
     let activeHistoryIndex = 0;
-    function navigate(moveFocus: boolean): void {
+    async function navigate(moveFocus: boolean): Promise<void> {
         const { hash } = location;
         if (hash === activeHash) return;
+        const options = deckOptions;
+        if (options) await options.commitEditing();
+        if (hash !== location.hash) return;
         const historyIndex: number | undefined = history.state?.ankiRouteIndex;
-        if (!canLeave()) {
+        if ((options && (options.state.busy || (options.state.hasPendingChanges() && !confirm(cardTemplatesDiscardChanges()))))
+            || !canLeave()) {
             history.go(historyIndex === undefined ? -1 : activeHistoryIndex - historyIndex);
             return;
         }
@@ -191,12 +270,13 @@ export function startShell({ canLeave, onRoute }: {
         }
         activeHash = hash;
         const route = readRoute();
-        void renderRoute(route, moveFocus);
-        onRoute(route, moveFocus, opened);
-        if (moveFocus && route?.page === "study") {
-            const target = hash === "#study-section" ? "#study-section" : "#deck-title";
-            document.querySelector<HTMLElement>(target)!.focus();
-        }
+        void renderRoute(route, moveFocus, false, () => {
+            onRoute(route, moveFocus, opened);
+            if (moveFocus && route?.page === "study") {
+                const target = hash === "#study-section" ? "#study-section" : "#deck-title";
+                document.querySelector<HTMLElement>(target)!.focus();
+            }
+        });
     }
     try {
         const saved = localStorage.getItem("anki-web-theme");
@@ -219,7 +299,20 @@ export function startShell({ canLeave, onRoute }: {
     window.addEventListener("anki:rpc-error", (event) => {
         if (!workspace.hidden) showScreenError((event as CustomEvent<Error>).detail);
     });
-    window.addEventListener("hashchange", () => navigate(true));
+    window.addEventListener("hashchange", () => void navigate(true));
+    screenContent.addEventListener("focusin", ({ target }) => {
+        focusedDeckInput = deckOptions && (target instanceof HTMLTextAreaElement ||
+            (target instanceof HTMLInputElement && (target.type === "text" || target.type === "number")))
+            ? { element: target, value: target.value } : undefined;
+    });
+    window.addEventListener("beforeunload", (event) => {
+        const uncommittedInput = focusedDeckInput && focusedDeckInput.element === document.activeElement &&
+            focusedDeckInput.value !== focusedDeckInput.element.value;
+        if (deckOptions && (deckOptions.state.busy || deckOptions.state.hasPendingChanges() || uncommittedInput)) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+    });
     collectionChanges.addEventListener("change", () => {
         if (activeHash === "#stats") void renderRoute({ page: "stats" }, false);
     });
@@ -229,14 +322,16 @@ export function startShell({ canLeave, onRoute }: {
     const translations = collection.then(async () => {
         await setupGlobalI18n();
         document.documentElement.lang = firstLanguage();
+        ioLink.textContent = notetypesImageOcclusionName();
         statsLink.textContent = statisticsTitle();
         document.querySelector("#card-info")!.textContent = actionsCardInfo();
+        document.querySelector("#deck-options")!.textContent = deckConfigTitle();
     });
     // A translation failure must not prevent the existing study screen from
     // opening the collection. Upstream screens wait for both services.
     const opened = collection;
     collection = translations;
     void translations.catch(() => {});
-    navigate(false);
+    void navigate(false);
     return opened;
 }

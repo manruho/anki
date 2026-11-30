@@ -6,7 +6,9 @@ type WorkerAction =
     | { action: "save" }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array; withScheduling: boolean }
-    | { action: "media"; name: string };
+    | { action: "media"; name: string }
+    | { action: "stage-image"; name: string; bytes: Uint8Array }
+    | { action: "unstage-image"; path: string };
 
 type WorkerResult = Uint8Array | null | undefined;
 type Reply = { id: number; data?: WorkerResult; error?: string; mutationApplied?: boolean };
@@ -59,10 +61,45 @@ export interface PostProtoOptions {
 }
 
 const readOnlyMethods = new Set([
-    "allBrowserColumns", "allTags", "browserRowForId", "buildSearchString", "cardStats", "cardsOfNote",
-    "extractAvTags", "getAllConfig", "getCard", "getConfigBool", "getDeckNames", "getEmptyCards",
-    "getFieldNames", "getGraphPreferences", "getNote", "getNotetypeNames", "getUndoStatus", "graphs",
-    "i18nResources", "joinSearchNodes", "renderExistingCard", "searchCards", "searchNotes",
+    "allBrowserColumns",
+    "allTags",
+    "browserRowForId",
+    "buildSearchString",
+    "cardStats",
+    "cardsOfNote",
+    "completeTag",
+    "computeFsrsParams",
+    "computeOptimalRetention",
+    "evaluateParamsLegacy",
+    "extractAvTags",
+    "findNotes",
+    "getAllConfig",
+    "getCard",
+    "getConfigBool",
+    "getDeckConfigsForUpdate",
+    "getDeckNames",
+    "getEmptyCards",
+    "getFieldNames",
+    "getGraphPreferences",
+    "getIgnoredBeforeCount",
+    "getImageForOcclusion",
+    "getImageOcclusionFields",
+    "getImageOcclusionNote",
+    "getNote",
+    "getNotetype",
+    "getNotetypeById",
+    "getNotetypeNames",
+    "getRetentionWorkload",
+    "getUndoStatus",
+    "graphs",
+    "i18nResources",
+    "joinSearchNodes",
+    "renderExistingCard",
+    "renderUncommittedCard",
+    "searchCards",
+    "searchNotes",
+    "simulateFsrsReview",
+    "simulateFsrsWorkload",
     "stripHtml",
 ]);
 
@@ -101,4 +138,16 @@ export async function importPackage(file: File, withScheduling = false): Promise
 
 export async function readMedia(name: string): Promise<Uint8Array | null> {
     return (await send({ action: "media", name })) ?? null;
+}
+
+export async function stageImageForOcclusion(file: Blob, filename = "image.png"): Promise<string> {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const encodedPath = await send({ action: "stage-image", name: filename, bytes }, [bytes.buffer]);
+    if (!encodedPath) throw new Error("Could not stage image for occlusion.");
+    return new TextDecoder().decode(encodedPath);
+}
+
+export async function unstageImageForOcclusion(path: string): Promise<void> {
+    await send({ action: "unstage-image", path });
 }
