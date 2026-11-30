@@ -130,3 +130,60 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await page.getByRole("link", { name: "Study" }).click();
     await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
 });
+
+test("opens media check after an IndexedDB quota failure and retries the pending edit", async ({ page, context }) => {
+    await context.route("**/core-worker.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: `
+            const put = IDBObjectStore.prototype.put;
+            let storageFull = false;
+            self.addEventListener("message", ({ data }) => {
+                if (data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
+                    storageFull = true;
+                }
+                if (data.method === "emptyTrash") storageFull = false;
+            });
+            IDBObjectStore.prototype.put = function (value, key) {
+                if (storageFull && String(key).endsWith('/collection.anki2')) {
+                    throw new DOMException('Test quota failure', 'QuotaExceededError');
+                }
+                return put.call(this, value, key);
+            };
+            ${await response.text()}
+        ` });
+    });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("link", { name: "Edit note" }).click();
+    const editor = page.getByRole("region", { name: "Collection editor" });
+    const front = editor.getByLabel("Front", { exact: true });
+    await front.evaluate((input) => {
+        const data = new DataTransfer();
+        data.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'],
+            "trash-me.svg", { type: "image/svg+xml" }));
+        input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    const save = editor.getByRole("button", { name: "Save changes" });
+    await save.click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await front.fill("Quota retry draft");
+    await save.click();
+    await expect(editor.getByRole("alert")).toContainText("You can use Check media without leaving the editor");
+    const retry = editor.getByRole("button", { name: "Retry saving" });
+    await expect(retry).toBeEnabled();
+    await page.getByRole("button", { name: "Check media" }).click();
+    const check = page.getByRole("dialog", { name: "Media check" });
+    await expect(check.locator("pre")).toContainText("trash-me.svg");
+    await check.getByRole("button", { name: "Move unused files to trash" }).click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await check.getByRole("button", { name: "Empty trash" }).click();
+    await expect(check.getByRole("button", { name: "Empty trash" })).toBeHidden();
+    await check.getByRole("button", { name: "Close media check" }).click();
+    await expect(front).toHaveValue("Quota retry draft");
+    await retry.click();
+    await expect(editor.getByRole("status")).toHaveText("Changes saved.");
+    await page.getByRole("link", { name: "Study" }).click();
+    await expect(page.frameLocator("#card-content").getByText("Quota retry draft")).toBeVisible();
+});

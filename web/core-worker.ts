@@ -31,7 +31,7 @@ interface CoreModule {
 
 type Request = { id: number } & (
     | { action: "init"; languages: string[] }
-    | { action: "save" }
+    | { action: "save"; allowMediaRecovery: boolean }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string }
@@ -44,6 +44,8 @@ const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
+let recoveringEditorSave = false;
+const mediaRecoveryMethods = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
     const ptr = module._core_input(bytes.length);
@@ -106,6 +108,7 @@ async function save(module: CoreModule): Promise<void> {
     try {
         await sync(module, false);
         unsaved = false;
+        recoveringEditorSave = false;
     } catch {
         throw new Error("Could not save the collection to this browser. Free up browser storage and retry, or reload to restore the last saved collection.");
     }
@@ -158,14 +161,20 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     const module = core;
     if (!module) throw new Error("The collection is not open.");
     if (request.action === "save") {
-        await save(module);
+        try {
+            await save(module);
+        } catch (error) {
+            recoveringEditorSave ||= request.allowMediaRecovery;
+            throw error;
+        }
         return;
     }
-    if (unsaved) await save(module);
+    const mediaRecovery = recoveringEditorSave && request.action === "rpc" && mediaRecoveryMethods.has(request.method);
+    if (unsaved && !mediaRecovery) await save(module);
     switch (request.action) {
         case "rpc": {
             const result = call(module, request.method, request.bytes);
-            if (request.persist) await save(module);
+            if (request.persist && (!mediaRecovery || request.method === "emptyTrash")) await save(module);
             return result;
         }
         case "import": {

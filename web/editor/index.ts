@@ -110,7 +110,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         }
     };
     async function persist() {
-        await saveCollection();
+        try {
+            await saveCollection({ allowMediaRecovery: true });
+        } catch (cause) {
+            const detail = cause instanceof Error ? cause.message : String(cause);
+            throw new Error(`${detail} You can use Check media without leaving the editor, then retry saving.`);
+        }
         const complete = pending!;
         pending = undefined;
         deps.changed();

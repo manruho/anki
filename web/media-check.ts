@@ -3,10 +3,24 @@ import { checkMedia, emptyTrash, restoreTrash, trashMediaFiles } from "../.build
 export function initMediaCheck(run: (action: () => Promise<void>) => Promise<void>) {
     const dialog = document.querySelector<HTMLDialogElement>("#media-dialog")!;
     const report = dialog.querySelector<HTMLElement>("pre")!;
+    const error = dialog.querySelector<HTMLElement>("[role='alert']")!;
     const trash = dialog.querySelector<HTMLButtonElement>("#trash-unused")!;
     const restore = dialog.querySelector<HTMLButtonElement>("#restore-media")!;
     const remove = dialog.querySelector<HTMLButtonElement>("#empty-media-trash")!;
     let unused: string[] = [];
+
+    function runMaintenance(action: () => Promise<void>) {
+        void run(async () => {
+            error.hidden = true;
+            try {
+                await action();
+            } catch (cause) {
+                error.textContent = cause instanceof Error ? cause.message : String(cause);
+                error.hidden = false;
+                throw cause;
+            }
+        });
+    }
 
     async function refresh() {
         trash.hidden = restore.hidden = remove.hidden = true;
@@ -17,21 +31,21 @@ export function initMediaCheck(run: (action: () => Promise<void>) => Promise<voi
         report.textContent = result.report;
     }
 
-    document.querySelector<HTMLButtonElement>("#check-media")!.onclick = () => void run(async () => {
+    document.querySelector<HTMLButtonElement>("#check-media")!.onclick = () => runMaintenance(async () => {
         await refresh();
         dialog.showModal();
     });
-    trash.onclick = () => void run(async () => {
+    trash.onclick = () => runMaintenance(async () => {
         await trashMediaFiles({ fnames: unused });
         await refresh();
     });
-    restore.onclick = () => void run(async () => {
+    restore.onclick = () => runMaintenance(async () => {
         await restoreTrash({});
         await refresh();
     });
     remove.onclick = () => {
         if (!window.confirm("Permanently delete all files in the media trash? This cannot be undone.")) return;
-        void run(async () => {
+        runMaintenance(async () => {
             await emptyTrash({});
             await refresh();
         });

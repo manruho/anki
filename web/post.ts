@@ -2,7 +2,7 @@ import type { Message } from "@bufbuild/protobuf";
 
 type WorkerAction =
     | { action: "init"; languages: readonly string[] }
-    | { action: "save" }
+    | { action: "save"; allowMediaRecovery: boolean }
     | { action: "rpc"; method: string; bytes: Uint8Array; persist: boolean }
     | { action: "import"; bytes: Uint8Array }
     | { action: "media"; name: string };
@@ -59,8 +59,8 @@ export async function openCollection(): Promise<void> {
     await send({ action: "init", languages: navigator.languages });
 }
 
-export async function saveCollection(): Promise<void> {
-    await send({ action: "save" });
+export async function saveCollection({ allowMediaRecovery = false } = {}): Promise<void> {
+    await send({ action: "save", allowMediaRecovery });
 }
 
 export async function importPackage(file: File): Promise<void> {
