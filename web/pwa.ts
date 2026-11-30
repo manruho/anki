@@ -402,9 +402,12 @@ export function initPwa(options: { announce?: (text: string) => void } = {}): Pw
             await sendSwMessage(worker, { type: "CLEAR_CACHES" });
         }
         if ("caches" in window) {
+            const scopeId = encodeURIComponent(new URL(".", window.location.href).pathname);
+            const prefix = `anki-app-${scopeId}-`;
+            const metaName = `anki-sw-meta-${scopeId}`;
             const keys = await caches.keys();
             await Promise.all(
-                keys.filter((key) => key.startsWith("anki-app-") || key === "anki-sw-meta").map((key) => caches.delete(key)),
+                keys.filter((key) => key.startsWith(prefix) || key === metaName).map((key) => caches.delete(key)),
             );
         }
         if (swRegistration) {

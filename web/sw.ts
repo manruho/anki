@@ -23,14 +23,24 @@ interface SwMeta {
 // Replaced at build time by scripts/generate-sw-manifest.mjs.
 const BUILD_MANIFEST = "__ANKI_SW_MANIFEST__" as unknown as SwManifest;
 
-const CACHE_PREFIX = "anki-app-";
-const META_CACHE = "anki-sw-meta";
 const META_PATH = "./__sw_meta__";
 
 let cachedMeta: SwMeta | null = null;
 
+function scopeId(): string {
+    return encodeURIComponent(new URL(self.registration.scope).pathname);
+}
+
+function cachePrefix(): string {
+    return `anki-app-${scopeId()}-`;
+}
+
+function metaCacheName(): string {
+    return `anki-sw-meta-${scopeId()}`;
+}
+
 function cacheName(version: string): string {
-    return `${CACHE_PREFIX}${version}`;
+    return `${cachePrefix()}${version}`;
 }
 
 function metaUrl(): string {
@@ -39,7 +49,7 @@ function metaUrl(): string {
 
 async function readMeta(): Promise<SwMeta | null> {
     if (cachedMeta) return cachedMeta;
-    const cache = await caches.open(META_CACHE);
+    const cache = await caches.open(metaCacheName());
     const response = await cache.match(metaUrl());
     if (!response) return null;
     try {
@@ -52,7 +62,7 @@ async function readMeta(): Promise<SwMeta | null> {
 
 async function writeMeta(meta: SwMeta): Promise<void> {
     cachedMeta = meta;
-    const cache = await caches.open(META_CACHE);
+    const cache = await caches.open(metaCacheName());
     await cache.put(
         metaUrl(),
         new Response(JSON.stringify(meta), {
@@ -81,7 +91,8 @@ async function precacheAssets(version: string, assets: SwAsset[]): Promise<void>
 
 self.addEventListener("install", (event) => {
     event.waitUntil((async () => {
-        const existingKeys = (await caches.keys()).filter((key) => key.startsWith(CACHE_PREFIX));
+        const prefix = cachePrefix();
+        const existingKeys = (await caches.keys()).filter((key) => key.startsWith(prefix));
         await precacheAssets(BUILD_MANIFEST.version, BUILD_MANIFEST.assets);
         // Activate immediately on first install so the first visit is offline-ready;
         // on updates, wait for the user's "Update now" confirmation to avoid disrupting study.
@@ -94,7 +105,8 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
     event.waitUntil((async () => {
         const existingMeta = await readMeta();
-        const keys = (await caches.keys()).filter((key) => key.startsWith(CACHE_PREFIX));
+        const prefix = cachePrefix();
+        const keys = (await caches.keys()).filter((key) => key.startsWith(prefix));
         const currentCache = cacheName(BUILD_MANIFEST.version);
 
         let previousVersion: string | null = null;
@@ -106,7 +118,7 @@ self.addEventListener("activate", (event) => {
             previousVersion = existingMeta.activeVersion;
         } else {
             const other = keys.find((key) => key !== currentCache);
-            if (other) previousVersion = other.slice(CACHE_PREFIX.length);
+            if (other) previousVersion = other.slice(prefix.length);
         }
 
         await writeMeta({
@@ -227,10 +239,12 @@ self.addEventListener("message", (event) => {
 
     if (data.type === "CLEAR_CACHES") {
         event.waitUntil((async () => {
+            const prefix = cachePrefix();
+            const metaName = metaCacheName();
             const keys = await caches.keys();
             await Promise.all(
                 keys
-                    .filter((key) => key.startsWith(CACHE_PREFIX) || key === META_CACHE)
+                    .filter((key) => key.startsWith(prefix) || key === metaName)
                     .map((key) => caches.delete(key)),
             );
             cachedMeta = null;
