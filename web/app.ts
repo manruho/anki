@@ -2,6 +2,7 @@ import { getCurrentDeck, getUndoStatus, setCurrentDeck, unburyDeck, undo } from 
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { createDeckHome } from "./deck-home";
+import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
 import { action, byId, readOnly, type Commit } from "./study-ui";
 import { importPackage, openCollection, saveCollection } from "../.build/generated/post";
@@ -10,6 +11,7 @@ type View = "home" | "overview" | "review" | "completion";
 const study = document.querySelector(".study")!;
 const title = byId("deck-title");
 const errorBox = byId("error");
+const notice = byId("notice");
 const deckDialog = byId<HTMLDialogElement>("deck-dialog");
 const dialogError = byId("dialog-error");
 const retrySave = byId<HTMLButtonElement>("retry-save");
@@ -23,6 +25,10 @@ let ready = false;
 let busy = false;
 let pending: { save: () => Promise<void>; button: HTMLButtonElement } | undefined;
 const blocked = () => busy || !!pending;
+const pwa = initPwa({
+    announce: (text) => { notice.textContent = text; },
+    canReload: () => !blocked(),
+});
 
 function setBusy(value: boolean): void {
     busy = value;
@@ -36,13 +42,15 @@ function setBusy(value: boolean): void {
 async function perform(operation: () => Promise<void>): Promise<void> {
     setBusy(true);
     errorBox.hidden = dialogError.hidden = true;
-    byId("notice").textContent = "";
+    notice.textContent = "";
     try {
         await operation();
     } catch (error) {
         const target = deckDialog.open ? dialogError : errorBox;
-        target.textContent = error instanceof Error ? error.message : String(error);
+        const message = error instanceof Error ? error.message : String(error);
+        target.textContent = message;
         target.hidden = false;
+        if (/browser storage|quota/i.test(message)) pwa.notifyQuotaError();
     } finally {
         setBusy(false);
         if (pending) pending.button.focus();
@@ -78,7 +86,7 @@ const commit: Commit = async (operation, saved, retryButton) => {
     } catch (error) {
         if (pending) {
             if (button === retrySave) retrySave.hidden = false;
-            else button.textContent = `${button.textContent?.trim().split(/\s+·\s+/)[0]} · Retry saving`;
+            else button.textContent = `${oldContent[0]?.textContent?.trim()} · Retry saving`;
             button.addEventListener("click", retry, true);
         }
         throw error;
@@ -126,7 +134,7 @@ async function updateUndo(): Promise<void> {
 
 async function refresh(): Promise<void> {
     current = await getCurrentDeck({}, readOnly);
-    await deckHome.refresh(current.id);
+    pwa.recordCollectionState(await deckHome.refresh(current.id));
     await updateUndo();
 }
 
@@ -226,6 +234,16 @@ packageInput.onchange = () => {
     });
 };
 
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "?" || event.defaultPrevented || event.isComposing || event.repeat
+        || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
+    if (document.querySelector("dialog[open]:not(#shortcuts-dialog)")) return;
+    event.preventDefault();
+    pwa.toggleShortcutsDialog();
+});
+
 void run(async () => {
     try {
         await openCollection();
@@ -235,6 +253,7 @@ void run(async () => {
         showHome();
     } catch (error) {
         showSummary("home", "Your collection", "DECK HOME", "Collection unavailable", "Reload this page to try again.");
+        pwa.notifyBootFailure();
         throw error;
     }
 });

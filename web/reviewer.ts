@@ -150,7 +150,11 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
                 answeredAtMillis: BigInt(Date.now()),
                 millisecondsTaken: Math.min(0xffff_ffff, Math.floor(performance.now() - startedAt)),
             }, readOnly), async () => changed(`Answer saved · ${name}`), button)), "rating");
-            button.append(element("small", intervals.vals[index] ?? ""));
+            const shortcut = String(index + 1);
+            button.setAttribute("aria-keyshortcuts", shortcut);
+            const keyHint = element("kbd", shortcut);
+            keyHint.setAttribute("aria-hidden", "true");
+            button.append(" ", keyHint, element("small", intervals.vals[index] ?? ""));
             ratings.append(button);
         }
         ratings.hidden = false;
@@ -226,7 +230,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
             invoke = () => { if (active) flag((active.card.flags & 7) === index ? 0 : index); };
         } else if (!control) {
             if ((key === " " || key === "enter") && !event.shiftKey
-                && !target?.closest?.("button, a, summary, audio, video")) {
+                && !target?.closest?.("button, a, summary, audio, video, [role='button']")) {
                 invoke = () => answerShown ? (ratings.children[2] as HTMLButtonElement).click() : reveal.click();
             } else if (answerShown && /^[1-4]$/.test(key)) invoke = () => (ratings.children[Number(key) - 1] as HTMLButtonElement).click();
             else if (key === "-") invoke = () => mark("Bury", "card");

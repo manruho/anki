@@ -291,7 +291,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         return item;
     }
 
-    async function refresh(current: bigint): Promise<void> {
+    async function refresh(current: bigint): Promise<number> {
         const root = await deckTree({ now: BigInt(Math.floor(Date.now() / 1000)) }, readOnly);
         nodes.clear();
         function record(node: DeckTreeNode, parent: bigint, prefix = ""): void {
@@ -302,6 +302,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         for (const node of root.children) record(node, 0n);
         byId("deck-count").textContent = String(nodes.size);
         tree.replaceChildren(...root.children.map((node) => renderNode(node, current)));
+        return nodes.size - (nodes.get(1n)?.node.totalInDeck === 0 ? 1 : 0);
     }
 
     byId("new-deck").onclick = () => { if (!blocked()) create(); };
