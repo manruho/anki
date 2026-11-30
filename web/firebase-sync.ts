@@ -1,5 +1,6 @@
 import { getApps, initializeApp, type FirebaseApp } from "@firebase/app";
 import {
+    connectAuthEmulator,
     getAuth,
     GoogleAuthProvider,
     onAuthStateChanged,
@@ -9,13 +10,14 @@ import {
     type User,
 } from "@firebase/auth";
 import {
+    connectFirestoreEmulator,
     doc,
     getDoc,
     getFirestore,
     setDoc,
     type Firestore,
 } from "@firebase/firestore/lite";
-import { deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
+import { connectStorageEmulator, deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
 
 const env: Record<string, string | undefined> = {
     VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -24,6 +26,7 @@ const env: Record<string, string | undefined> = {
     VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
     VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
     VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_EMULATOR_HOST: import.meta.env.VITE_FIREBASE_EMULATOR_HOST,
 };
 
 const envNames = {
@@ -33,6 +36,7 @@ const envNames = {
     appId: "VITE_FIREBASE_APP_ID",
     storageBucket: "VITE_FIREBASE_STORAGE_BUCKET",
     messagingSenderId: "VITE_FIREBASE_MESSAGING_SENDER_ID",
+    emulatorHost: "VITE_FIREBASE_EMULATOR_HOST",
 } as const;
 
 type RequiredConfigKey = "apiKey" | "projectId" | "appId" | "storageBucket";
@@ -81,6 +85,12 @@ function firebaseServices(): FirebaseServices {
             firestore: getFirestore(app),
             storage: getStorage(app),
         };
+        const emulatorHost = envValue("emulatorHost");
+        if (emulatorHost) {
+            connectAuthEmulator(services.auth, `http://${emulatorHost}:9099`, { disableWarnings: true });
+            connectFirestoreEmulator(services.firestore, emulatorHost, 8080);
+            connectStorageEmulator(services.storage, emulatorHost, 9199);
+        }
     }
     return services;
 }

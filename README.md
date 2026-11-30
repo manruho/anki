@@ -76,6 +76,31 @@ Firestore stores only snapshot metadata. The `.colpkg` snapshot is stored in Clo
 
 The default rules allow any signed-in Google account to use its own UID-scoped area in that Firebase project. For a private single-user deployment, first sign in once, copy the account’s UID from **Authentication → Users**, and tighten both rules files with a condition such as `&& request.auth.uid == "YOUR_UID"` before deploying them.
 
+### Local Firebase Emulator Suite
+
+For development you can exercise the same sign-in, metadata, upload, and restore path without a real Firebase project. Start the emulators in one terminal:
+
+```sh
+firebase emulators:start --only auth,firestore,storage --project demo-anki-sync
+```
+
+Use demo web configuration in `.env` and set the emulator host before rebuilding:
+
+```sh
+VITE_FIREBASE_API_KEY=demo-api-key
+VITE_FIREBASE_AUTH_DOMAIN=demo-anki-sync.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=demo-anki-sync
+VITE_FIREBASE_APP_ID=demo-app-id
+VITE_FIREBASE_STORAGE_BUCKET=demo-anki-sync.appspot.com
+VITE_FIREBASE_EMULATOR_HOST=127.0.0.1
+```
+
+Do not set `VITE_FIREBASE_EMULATOR_HOST` for production or GitHub Pages builds. With the emulators running and an emulator-configured build in `dist/`, run the end-to-end sync test with:
+
+```sh
+ANKI_FIREBASE_EMULATOR_TEST=1 npx playwright test tests/sync-emulator.spec.ts
+```
+
 ## License
 
 This project is **AGPL-3.0-or-later**; see [LICENSE](LICENSE). Anki is copyright Ankitects Pty Ltd and contributors; see the upstream [license notice](https://github.com/ankitects/anki/blob/25.09.4/LICENSE) and [contributors](https://github.com/ankitects/anki/blob/25.09.4/CONTRIBUTORS). The pinned [Anki source](https://github.com/ankitects/anki/tree/25.09.4), [FSRS 5.1.0 source](https://crates.io/crates/fsrs/5.1.0) (BSD-3-Clause), patches, dependency lockfiles and build scripts provide the corresponding source. This is a community port, not the official Anki or AnkiWeb service.
