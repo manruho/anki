@@ -4,6 +4,7 @@ import { button, collectionWrite } from "./ui";
 const audioFormats = ["audio/webm", "audio/ogg", "audio/mp4"];
 
 interface Recording {
+    fieldIndex: number;
     setLabel(text: string): void;
     stream?: MediaStream;
     recorder?: MediaRecorder;
@@ -21,7 +22,7 @@ export function createFieldRecorder(report: (error: unknown) => void, started: (
         session.stream?.getTracks().forEach((track) => track.stop());
     }
 
-    function control(field: string, canEdit: () => boolean, attach: (file: File) => void): HTMLButtonElement {
+    function control(fieldIndex: number, field: string, canEdit: () => boolean, attach: (file: File) => void): HTMLButtonElement {
         let session: Recording | undefined;
         const record = collectionWrite(button("Record audio", () => {
             if (!canEdit()) return;
@@ -51,7 +52,7 @@ export function createFieldRecorder(report: (error: unknown) => void, started: (
                 report(new Error("This browser does not support recording audio in a playable format."));
                 return;
             }
-            const current: Recording = { setLabel };
+            const current: Recording = { fieldIndex, setLabel };
             session = active = current;
             setLabel("Cancel recording");
             try {
@@ -90,5 +91,10 @@ export function createFieldRecorder(report: (error: unknown) => void, started: (
         return record;
     }
 
-    return { control, cancel, get active() { return active !== undefined; } };
+    return {
+        control,
+        cancel,
+        isRecordingField: (fieldIndex: number) => active?.fieldIndex === fieldIndex,
+        get active() { return active !== undefined; },
+    };
 }

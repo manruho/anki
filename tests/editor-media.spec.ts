@@ -238,6 +238,29 @@ test("drops media at the pointer without replacing an earlier field selection", 
     await expect(front).toHaveValue(/^Keep this\nDrop here\[media draft [\da-f-]+\]\nAnd keep this$/);
 });
 
+test("keeps Stop recording accessible when collapsing the active field", async ({ page }) => {
+    await page.goto("./#add-note");
+    const editor = page.locator(".note-editor");
+    const frontToggle = editor.getByRole("button", { name: "Front", exact: true });
+    const backToggle = editor.getByRole("button", { name: "Back", exact: true });
+    const record = editor.getByRole("button", { name: "Record audio for Back" });
+    await record.click({ timeout: 30_000 });
+    const stop = editor.getByRole("button", { name: "Stop recording for Back" });
+    await expect(stop).toBeVisible();
+
+    await backToggle.press("Enter");
+    await expect(backToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(stop).toBeVisible();
+    await frontToggle.click();
+    await expect(frontToggle).toHaveAttribute("aria-expanded", "false");
+
+    await stop.click();
+    await expect(record).toBeVisible();
+    await backToggle.click();
+    await expect(backToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(record).toBeHidden();
+});
+
 test("records audio into a field and reliably stores its playable bytes", async ({ page }) => {
     await page.goto("./#add-note");
     await page.getByLabel("Front", { exact: true }).fill("Recording note", { timeout: 30_000 });
