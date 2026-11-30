@@ -71,9 +71,11 @@ cp web/post.ts "$generated/post.ts"
 protoc -I "$upstream/proto" --experimental_allow_proto3_optional \
   --plugin=protoc-gen-es="$root/node_modules/.bin/protoc-gen-es" \
   --es_out="$generated" --es_opt=target=ts "$upstream"/proto/anki/*.proto
-node_modules/.bin/esbuild web/app.ts web/core-worker.ts --bundle --format=esm \
+node_modules/.bin/esbuild web/app.ts web/core-worker.ts web/sw.ts --bundle --format=esm \
   --target=es2022 --outdir=dist --external:./core.mjs --minify --metafile="$cache/web-bundle.json"
-cp web/{index.html,style.css} LICENSE dist/
+cp web/{index.html,style.css,manifest.webmanifest} LICENSE dist/
+rm -rf dist/icons
+cp -R web/icons dist/icons
 cp fixtures/sample.apkg dist/
 (
   cd "$bridge"
@@ -98,3 +100,4 @@ test -s "$cache/wasm-licenses.txt"
   node "$root/scripts/js-notices.mjs" "$cache/web-bundle.json"
 } > "$cache/THIRD_PARTY_NOTICES.txt"
 mv "$cache/THIRD_PARTY_NOTICES.txt" dist/
+node "$root/scripts/generate-sw-manifest.mjs" dist
