@@ -97,6 +97,18 @@ function showScreenError(error: unknown): void {
     screenError.hidden = false;
 }
 
+function showStaleDeckOptions(route: Route): void {
+    screenError.replaceChildren(
+        document.createTextNode("The collection changed while Deck options was open. Reload before saving. "),
+        Object.assign(document.createElement("button"), {
+            type: "button",
+            textContent: "Reload",
+            onclick: () => void renderRoute(route, false),
+        }),
+    );
+    screenError.hidden = false;
+}
+
 function showDialog(title: string, body: string): void {
     dialogTitle.textContent = title;
     dialogBody.textContent = body;
@@ -201,6 +213,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
                     screenStatus.textContent = busy ? actionsProcessing() : "";
                 },
                 onError: showScreenError,
+                onStale: () => showStaleDeckOptions(route),
                 async onSaved() {
                     collectionDidChange("deck-options");
                     if (request === navigation) await renderRoute(route, false, true);
@@ -324,15 +337,7 @@ export function startShell({ canLeave, onRoute }: {
                     && focusedDeckInput.value !== focusedDeckInput.element.value));
             if (dirty && deckOptions) {
                 deckOptions.state.stale = true;
-                screenError.replaceChildren(
-                    document.createTextNode("The collection changed while Deck options was open. Reload before saving. "),
-                    Object.assign(document.createElement("button"), {
-                        type: "button",
-                        textContent: "Reload",
-                        onclick: () => void renderRoute(current, false),
-                    }),
-                );
-                screenError.hidden = false;
+                showStaleDeckOptions(current);
             } else {
                 void renderRoute(current, false);
             }
