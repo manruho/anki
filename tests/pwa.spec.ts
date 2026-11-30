@@ -416,6 +416,28 @@ test("supports keyboard shortcuts and accessibility landmarks", async ({ page })
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
 });
 
+test("keeps study shortcuts off editor routes and the study skip link usable", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
+
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeVisible();
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("button", { name: /^Good/, includeHidden: true })).toHaveCount(0);
+    const skip = page.getByRole("link", { name: "Skip to study card" });
+    await skip.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(page.locator("#study-section")).toBeFocused();
+    await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
+});
+
 test("renders cleanly with touch-friendly targets on mobile viewports", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("./");

@@ -49,6 +49,12 @@
     </div>
   </div>
   <main>
+    <nav class="app-nav" aria-label="Collection">
+      <a href="#study" aria-current="page">Study</a>
+      <a href="#add-note">Add note</a>
+      <a href="#note-types">Note types</a>
+    </nav>
+    <div id="error" role="alert" hidden></div>
     <aside aria-labelledby="decks-title">
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
       <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
@@ -70,7 +76,6 @@
           <span><b id="new-count">0</b> New</span><span><b id="learn-count">0</b> Learning</span><span><b id="review-count">0</b> Review</span>
         </div>
       </header>
-      <div id="error" role="alert" hidden></div>
       <button id="retry-save" class="outlined" type="button" hidden>Retry saving</button>
       <div id="summary" class="card">
         <div id="empty" role="status">
@@ -90,6 +95,7 @@
           </label>
           <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter">Show answer <kbd aria-hidden="true">Space</kbd></button>
           <div id="ratings" tabindex="-1" hidden></div>
+          <a id="edit-note" href="#add-note" hidden>Edit note</a>
         </div>
         <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
         <p id="review-shortcuts" class="shortcut-help"></p>
@@ -97,6 +103,7 @@
       <button id="undo" class="outlined undo" type="button" hidden>Undo</button>
       <p id="notice" role="status" aria-live="polite"></p>
     </section>
+    <section id="workspace" class="study editing" aria-label="Collection editor" hidden></section>
   </main>
   <dialog id="deck-dialog" aria-labelledby="dialog-title">
     <form id="deck-form">

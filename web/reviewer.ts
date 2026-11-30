@@ -45,6 +45,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     const reviewer = byId("reviewer");
     const frame = byId<HTMLIFrameElement>("card-content");
     const reveal = byId<HTMLButtonElement>("reveal");
+    const editNote = byId<HTMLAnchorElement>("edit-note");
     const ratings = byId("ratings");
     const typedLabel = byId("typed-label");
     const typed = byId<HTMLInputElement>("typed-answer");
@@ -94,6 +95,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         frame.removeAttribute("srcdoc");
         reviewer.hidden = true;
         reveal.hidden = true;
+        editNote.hidden = true;
         typedLabel.hidden = true;
         typed.value = "";
         ratings.hidden = true;
@@ -120,6 +122,8 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         showTools(card.flags & 7);
         frame.srcdoc = question;
         reveal.hidden = false;
+        editNote.href = `#edit-note/${card.noteId}`;
+        editNote.hidden = false;
         typedLabel.hidden = !requiresTyping;
         if (requiresTyping) typed.focus();
     }

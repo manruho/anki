@@ -305,3 +305,8 @@ export async function renderCardContent(card: RenderCardResponse, ordinal: numbe
         },
     };
 }
+
+export function renderCardSide(card: RenderCardResponse, ordinal: number, questionSide: boolean): Promise<string> {
+    return frameSource(renderNodes(questionSide ? card.questionNodes : card.answerNodes),
+        card, ordinal, questionSide, createMediaResolver());
+}
