@@ -223,3 +223,18 @@ test.describe("German Browse", () => {
         await expect(page.getByRole("button", { name: "Datenbank überprüfen", exact: true })).toBeVisible();
     });
 });
+
+for (const [locale, group, labels] of [
+    ["de-DE", "Kartenstatus", ["Neu", "Lernen", "Wiederholen", "Ausgeschlossen", "Aufgeschoben"]],
+    ["sv-SE", "Kortstatus", ["Nya", "Inlärning", "Repetera", "Låst", "Dold"]],
+] as const) {
+    test.describe(`Browse card states (${locale})`, () => {
+        test.use({ locale });
+
+        test("shows distinct labels for all five states", async ({ page }) => {
+            await page.goto("./#browse");
+            const states = page.locator("aside details").filter({ has: page.getByText(group, { exact: true }) });
+            await expect(states.getByRole("button")).toHaveText([...labels]);
+        });
+    });
+}
