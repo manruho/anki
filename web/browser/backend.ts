@@ -89,7 +89,7 @@ export async function applyAction(action: Action, ids: bigint[], notesMode: bool
         case "flag":
             return setFlag({ cardIds, flag: Number(value("flag")) }, localErrors);
         case "due":
-            return setDueDate({ cardIds, days: value("days") }, localErrors);
+            return setDueDate({ cardIds, days: value("days").replace(/[–—]/g, "-") }, localErrors);
         case "reposition": {
             const cards = await Promise.all(cardIds.map((cid) => getCard({ cid }, localErrors)));
             const newIds = cards.filter(({ ctype, queue }) => ctype === 0 || queue === 0).map(({ id }) => id);

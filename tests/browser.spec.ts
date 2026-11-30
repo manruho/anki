@@ -250,6 +250,34 @@ test.describe("German Browse", () => {
     });
 });
 
+test.describe("Finnish Browse", () => {
+    test.use({ locale: "fi-FI" });
+
+    for (const range of ["3–7", "3—7"]) {
+        test(`sets a due date within the range ${range}`, async ({ page }) => {
+            await selectSampleCardInBrowse(page);
+            const card = page.getByRole("button", { name: "What is the capital of Japan?", exact: true });
+            const searchbox = page.getByRole("searchbox");
+            await searchbox.fill("is:new");
+            await searchbox.press("Enter");
+            await expect(searchbox).toBeEnabled();
+            await card.click();
+
+            const dialog = await openDialog(page, "Actions", "Aseta eräpäivä");
+            const days = dialog.getByRole("textbox");
+            await expect(days).toHaveAccessibleDescription(/3–7 = valitaan satunnaisesti/);
+            await days.fill(range);
+            await dialog.getByRole("button", { name: "Apply" }).click();
+            await expect(dialog).toBeHidden();
+            await expect(card).toHaveCount(0);
+
+            await searchbox.fill("is:review prop:due>=3 prop:due<=7");
+            await searchbox.press("Enter");
+            await expect(card).toBeVisible();
+        });
+    }
+});
+
 for (const [locale, group, labels] of [
     ["de-DE", "Kartenstatus", ["Neu", "Lernen", "Wiederholen", "Ausgeschlossen", "Aufgeschoben"]],
     ["sv-SE", "Kortstatus", ["Nya", "Inlärning", "Repetera", "Låst", "Dold"]],
