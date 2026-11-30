@@ -80,6 +80,13 @@ test("keeps Default and named profiles isolated while both collections are open"
     const profiles = other.getByRole("combobox", { name: "Profiles" });
     await expect(profiles.locator("option:checked")).toHaveText("Language Study");
     await screenshot(other, "profiles.png");
+    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    const language = page.locator("#screen-content form").first();
+    await language.getByRole("combobox").selectOption("ar");
+    await language.getByRole("button", { name: "Save" }).click();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.goto("./#study");
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
     await page.close();
     await profiles.selectOption({ label: "Default" });
     await other.getByRole("button", { name: "Open", exact: true }).click();

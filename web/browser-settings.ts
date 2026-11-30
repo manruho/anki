@@ -1,6 +1,7 @@
 const appPath = new URL(".", document.baseURI).pathname;
 const localeKey = "anki-web-locale:" + appPath;
 const profilesKey = "anki-web-profiles:" + appPath;
+const tabProfileKey = "anki-web-tab-profile:" + appPath;
 const locales = [
     "af", "ar", "be", "bg", "br", "ca", "cs", "da", "de", "el", "en", "en-GB", "eo", "es", "et", "eu", "fa",
     "fi", "fr", "ga-IE", "gl", "he", "hi-IN", "hr", "hu", "hy-AM", "id", "it", "ja", "jbo", "kab", "kk", "km",
@@ -60,11 +61,24 @@ export function readProfiles(): ProfileSettings {
 
 function openProfile(settings: ProfileSettings): void {
     localStorage.setItem(profilesKey, JSON.stringify(settings));
+    sessionStorage.setItem(tabProfileKey, settings.activeId);
     history.replaceState(history.state, "", "#study");
     location.reload();
 }
 
-export const activeProfileId = readProfiles().activeId;
+function readTabProfile(): string {
+    const { activeId, profiles } = readProfiles();
+    try {
+        const id = sessionStorage.getItem(tabProfileKey);
+        if (id !== null && (id === defaultProfile.id || profiles.some((profile) => profile.id === id))) return id;
+        sessionStorage.setItem(tabProfileKey, activeId);
+    } catch {
+        // Fall back to the last selected profile when tab storage is unavailable.
+    }
+    return activeId;
+}
+
+export const activeProfileId = readTabProfile();
 
 export function selectProfile(id: string): void {
     const settings = readProfiles();
