@@ -1,4 +1,6 @@
+import { getDeckNames } from "../.build/generated/backend";
 import type { CollectionStorageIdentity } from "./post";
+import { readOnly } from "./study-ui";
 
 export interface SwStatus {
     version: string;
@@ -19,7 +21,7 @@ interface CollectionSentinel {
 }
 
 export interface PwaController {
-    collectionOpened(identity: CollectionStorageIdentity): void;
+    collectionOpened(identity: CollectionStorageIdentity): Promise<void>;
     acknowledgeCollection(): void;
     notifyQuotaError(): void;
     notifyBootFailure(): void;
@@ -500,10 +502,12 @@ export function initPwa(options: { announce?: (text: string) => void; canReload?
     void refreshStorageUi();
 
     return {
-        collectionOpened({ id, hadCollection }): void {
+        async collectionOpened({ id, hadCollection, hadMarker }): Promise<void> {
             collectionId = id;
             const previous = readSentinel();
-            const evicted = previous?.id !== undefined ? previous.id !== id : previous?.hadDecks && !hadCollection;
+            const evicted = previous?.id !== undefined ? previous.id !== id
+                : previous?.hadDecks && (!hadCollection || (!hadMarker
+                    && !(await getDeckNames({ includeFiltered: true, skipEmptyDefault: true }, readOnly)).entries.length));
             if (evicted) {
                 if (previous?.id === undefined) writeSentinel(null);
                 if (evictionBanner) evictionBanner.hidden = false;

@@ -28,6 +28,16 @@ async function removePersistedFile(page: import("@playwright/test").Page, filena
     }), filename);
 }
 
+async function useLegacyCollectionRecord(page: import("@playwright/test").Page): Promise<void> {
+    await removePersistedFile(page, ".collection-id");
+    await page.evaluate(() => {
+        const scope = new URL(".", location.href).pathname;
+        localStorage.setItem(`anki:collection-meta:${scope}`, JSON.stringify({
+            hadDecks: true, deckCount: 1, updatedAt: Date.now(),
+        }));
+    });
+}
+
 const contentTypes: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
@@ -257,6 +267,34 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await page.reload();
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await expect(evictionBanner).toBeHidden();
+});
+
+test("preserves an unacknowledged legacy eviction after the old app recreated the database", async ({ page }) => {
+    await page.goto("./");
+    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await useLegacyCollectionRecord(page);
+    const evictionBanner = page.locator("#eviction-banner");
+
+    await page.reload();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await expect(evictionBanner).toBeVisible();
+
+    await page.reload();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+    await expect(evictionBanner).toBeVisible();
+});
+
+test("migrates a legacy record without warning when its collection was preserved", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await useLegacyCollectionRecord(page);
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#eviction-banner")).toBeHidden();
 });
 
 test("preserves the eviction warning when selecting the empty Default deck", async ({ page }) => {

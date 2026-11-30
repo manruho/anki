@@ -10,6 +10,7 @@ type WorkerAction =
 export interface CollectionStorageIdentity {
     id: string;
     hadCollection: boolean;
+    hadMarker: boolean;
 }
 
 type BinaryResult = Uint8Array | null | undefined;

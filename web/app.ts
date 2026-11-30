@@ -247,7 +247,7 @@ document.addEventListener("keydown", (event) => {
 
 void run(async () => {
     try {
-        pwa.collectionOpened(await openCollection());
+        await pwa.collectionOpened(await openCollection());
         await refresh();
         ready = true;
         byId("deck-controls").hidden = false;

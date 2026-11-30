@@ -148,7 +148,7 @@ async function open(languages: string[]): Promise<CollectionStorageIdentity> {
                 if (!existingId) module.FS.writeFile(markerPath, new TextEncoder().encode(id));
                 await save(module);
                 core = module;
-                resolve({ id, hadCollection });
+                resolve({ id, hadCollection, hadMarker: !!existingId });
                 // The worker holds the exclusive lock for its lifetime.
                 await new Promise<never>(() => {});
             } catch (error) {
