@@ -1,5 +1,6 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
+import { String as StringResponse } from "../.build/generated/anki/generic_pb";
 import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
@@ -19,6 +20,9 @@ interface CoreModule {
         utime(path: string, atime: number, mtime: number): void;
     };
     IDBFS: {
+        DB_STORE_NAME: string;
+        getDB(name: string, callback: (error: unknown, db: IDBDatabase) => void): void;
+        storeLocalEntry(path: string, entry: unknown, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
         removeRemoteEntry(store: IDBObjectStore, path: string, callback: SyncCallback): void;
     };
@@ -46,6 +50,7 @@ const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
+let rollbackError: Error | undefined;
 class RpcSaveError extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
@@ -114,6 +119,30 @@ async function save(module: CoreModule): Promise<void> {
     }
 }
 
+async function restoreAttachment(module: CoreModule, name: string): Promise<void> {
+    const { IDBFS, FS } = module;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        IDBFS.getDB(root, (error, db) => error ? reject(error) : resolve(db));
+    });
+    const store = db.transaction(IDBFS.DB_STORE_NAME, "readonly").objectStore(IDBFS.DB_STORE_NAME);
+    await Promise.all([mediaDbPath, `${mediaFolderPath}/${name}`].map((path) => new Promise<void>((resolve, reject) => {
+        const request = store.get(path);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+            try {
+                if (request.result) {
+                    IDBFS.storeLocalEntry(path, request.result, (error) => error ? reject(error) : resolve());
+                } else {
+                    if (FS.analyzePath(path).exists) FS.unlink(path);
+                    resolve();
+                }
+            } catch (error) {
+                reject(error);
+            }
+        };
+    })));
+}
+
 async function open(languages: string[]): Promise<void> {
     if (!navigator.locks) throw new Error("Open this app over HTTPS or localhost to access browser storage.");
     await new Promise<void>((resolve, reject) => {
@@ -160,6 +189,7 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
     }
     const module = core;
     if (!module) throw new Error("The collection is not open.");
+    if (rollbackError) throw rollbackError;
     if (request.action === "save") {
         await save(module);
         return;
@@ -170,7 +200,19 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
             const result = call(module, request.method, request.bytes);
             if (request.persist) {
                 try { await save(module); }
-                catch (error) { throw new RpcSaveError(error instanceof Error ? error.message : String(error)); }
+                catch (error) {
+                    if (request.method !== "addMediaFile") {
+                        throw new RpcSaveError(error instanceof Error ? error.message : String(error));
+                    }
+                    try {
+                        await restoreAttachment(module, StringResponse.fromBinary(result).val);
+                        unsaved = false;
+                    } catch {
+                        rollbackError = new Error("Could not roll back the attachment. Reload to restore the last saved collection.");
+                        throw rollbackError;
+                    }
+                    throw error;
+                }
             }
             return result;
         }
