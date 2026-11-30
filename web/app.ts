@@ -334,9 +334,13 @@ packageInput.onchange = () => {
 };
 
 collectionChanges.addEventListener("change", (event) => {
-    if ((event as CustomEvent).detail !== "browser") return;
-    collectionChanged = true;
-    refreshStudyIfNeeded();
+    const detail = (event as CustomEvent<string>).detail;
+    if (detail === "browser") {
+        collectionChanged = true;
+        refreshStudyIfNeeded();
+    } else if ((detail === "import" || detail === "current-deck" || detail === "edit") && study.hidden) {
+        collectionChanged = true;
+    }
 });
 
 function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, opened: Promise<CollectionStorageIdentity>): void {
@@ -423,7 +427,6 @@ window.addEventListener("beforeunload", (event) => {
         event.returnValue = "";
     }
 });
-
 void run(async () => {
     try {
         await pwa.collectionOpened(await shell.opened);

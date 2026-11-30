@@ -48,6 +48,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
     let frame = byId<HTMLIFrameElement>("card-content");
     const reveal = byId<HTMLButtonElement>("reveal");
     const editNote = byId<HTMLAnchorElement>("edit-note");
+    const editIo = byId<HTMLAnchorElement>("edit-io");
     const cardInfo = byId<HTMLAnchorElement>("card-info");
     const ratings = byId("ratings");
     const typedLabel = byId("typed-label");
@@ -113,6 +114,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         reviewer.hidden = true;
         reveal.hidden = true;
         editNote.hidden = true;
+        editIo.hidden = true;
         cardInfo.hidden = true;
         typedLabel.hidden = true;
         typed.value = "";
@@ -142,6 +144,10 @@ export function createReviewer({ run, commit, blocked, finished, counts, changed
         reveal.hidden = false;
         editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
         editNote.hidden = false;
+        if (question.includes('id="image-occlusion-svg"')) {
+            editIo.href = routeHref({ page: "image-occlusion", noteId: card.noteId });
+            editIo.hidden = false;
+        }
         cardInfo.href = routeHref({ page: "card-info", id: card.id });
         cardInfo.hidden = false;
         typedLabel.hidden = !requiresTyping;

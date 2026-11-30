@@ -43,6 +43,59 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     expect(errors).toEqual([]);
 });
 
+test("keeps Statistics chart labels readable in dark mode", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 1250 });
+    await page.goto("./");
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await page.locator('input[type="file"]').setInputFiles(sample);
+    await page.getByRole("button", { name: "Sample · Geography" }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    await page.getByRole("button", { name: "Show answer" }).click();
+    await page.getByRole("button", { name: /^Easy/ }).click();
+    await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+
+    const graphs = page.locator(".graphs-container");
+    const legend = graphs.getByRole("button", { name: "New", exact: true });
+    const tick = graphs.locator(".x-ticks .tick text").first();
+    const noData = graphs.locator('.no-data[opacity="1"] text').first();
+    const range = page.locator(".range-box label").filter({ hasText: "last 12 months" });
+    for (const label of [legend, tick, noData, range]) await expect(label).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("dark-labels.png"), animations: "disabled" });
+
+    async function contrast(label: typeof legend): Promise<number> {
+        return label.evaluate((element) => {
+            const style = getComputedStyle(element);
+            const svg = element instanceof SVGElement;
+            const overlay = element.closest(".no-data");
+            const foreground = svg ? style.fill : style.color;
+            const background = overlay
+                ? getComputedStyle(overlay.querySelector("rect")!).fill
+                : getComputedStyle(element.closest(".container, .range-box")!).backgroundColor;
+            const rgb = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+            const [r, g, b, alpha = 1] = rgb(foreground);
+            const canvas = rgb(background);
+            let opacity = alpha * (svg ? Number(style.fillOpacity) : 1);
+            for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+                opacity *= Number(getComputedStyle(parent).opacity);
+            }
+            const blended = [r, g, b].map((channel, i) => channel * opacity + canvas[i] * (1 - opacity));
+            const luminance = (channels: number[]) => channels.reduce((total, channel, i) => {
+                const value = channel / 255;
+                const linear = value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                return total + linear * [0.2126, 0.7152, 0.0722][i];
+            }, 0);
+            const values = [luminance(blended), luminance(canvas)];
+            return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+        });
+    }
+
+    for (const [name, label] of [["legend button", legend], ["axis tick", tick], ["empty graph", noData], ["range label", range]] as const) {
+        expect.soft(await contrast(label), name).toBeGreaterThanOrEqual(4.5);
+    }
+});
+
 test("removes the Statistics tooltip when going back and recreates it on return", async ({ page }) => {
     await page.goto("./");
     await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
