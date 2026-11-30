@@ -196,22 +196,20 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         await route.fulfill({ response, body: `
             const put = IDBObjectStore.prototype.put;
             const remove = IDBObjectStore.prototype.delete;
-            let storageFull = false;
-            let failed = false;
+            let freed = false;
+            let trashed = false;
             self.addEventListener("message", ({ data }) => {
-                if (!failed && data.method === "updateNotes" && new TextDecoder().decode(data.bytes).includes("Quota retry draft")) {
-                    storageFull = true;
-                    failed = true;
-                }
+                if (data.method === "emptyTrash") trashed = true;
             });
             IDBObjectStore.prototype.delete = function (key) {
-                if (String(key).endsWith('/trash-me.svg')) {
-                    this.transaction.addEventListener("complete", () => { storageFull = false; });
+                if (trashed && String(key).endsWith('/media.trash/trash-me.svg')) {
+                    this.transaction.addEventListener("complete", () => { freed = true; });
                 }
                 return remove.call(this, key);
             };
             IDBObjectStore.prototype.put = function (value, key) {
-                if (storageFull && String(key).endsWith('/collection.anki2')) {
+                if (!freed && String(key).endsWith('/collection.anki2')
+                    && new TextDecoder().decode(value.contents).includes("Quota retry draft")) {
                     throw new DOMException('Test quota failure', 'QuotaExceededError');
                 }
                 return put.call(this, value, key);
@@ -236,6 +234,10 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
     await save.click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     await front.fill("Before quota retry");
+    const back = editor.getByLabel("Back", { exact: true });
+    if (action === "discard") {
+        await back.fill('Answer <img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">');
+    }
     await save.click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     await front.fill("Quota retry draft");
@@ -243,16 +245,35 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
     await expect(editor.getByRole("alert")).toContainText("You can use Check media without leaving the editor");
     const retry = editor.getByRole("button", { name: "Retry saving" });
     await expect(retry).toBeEnabled();
-    await page.getByRole("button", { name: "Check media" }).click();
     const check = page.getByRole("dialog", { name: "Media check" });
-    await expect(check.locator("pre")).toContainText("trash-me.svg");
-    await check.getByRole("button", { name: "Move unused files to trash" }).click();
-    page.once("dialog", (dialog) => dialog.accept());
-    await check.getByRole("button", { name: "Empty trash" }).click();
-    await expect(check.getByRole("button", { name: "Empty trash" })).toBeHidden();
-    await check.getByRole("button", { name: "Close media check" }).click();
     await expect(front).toHaveValue("Quota retry draft");
     if (action === "retry") {
+        await page.getByRole("button", { name: "Check media" }).click();
+        await expect(check.locator("pre")).toContainText("trash-me.svg");
+        await check.getByRole("button", { name: "Move unused files to trash" }).click();
+        await check.getByRole("button", { name: "Restore trash" }).click();
+        await expect(check.getByRole("button", { name: "Empty trash" })).toBeHidden();
+        await expect(check.locator("pre")).toContainText("trash-me.svg");
+        expect(await page.evaluate(async () => {
+            const name = "/anki-" + encodeURIComponent(new URL(".", location.href).pathname);
+            return new Promise<boolean>((resolve, reject) => {
+                const request = indexedDB.open(name);
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                    const db = request.result;
+                    const keys = db.transaction("FILE_DATA").objectStore("FILE_DATA").getAllKeys();
+                    keys.onerror = () => reject(keys.error);
+                    keys.onsuccess = () => resolve(keys.result.includes(name + "/collection.media/trash-me.svg"));
+                    db.close();
+                };
+            });
+        })).toBe(true);
+        await check.getByRole("button", { name: "Move unused files to trash" }).click();
+        page.once("dialog", (dialog) => dialog.accept());
+        await check.getByRole("button", { name: "Empty trash" }).click();
+        await expect(check.getByRole("button", { name: "Empty trash" })).toBeHidden();
+        await check.getByRole("button", { name: "Close media check" }).click();
+        await expect(front).toHaveValue("Quota retry draft");
         await retry.click();
         await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     } else {
@@ -260,8 +281,12 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         await page.getByRole("link", { name: "Study", exact: true }).click();
         await expect(editor).toBeHidden();
         await page.getByRole("link", { name: "Edit note" }).click();
+        await page.getByRole("button", { name: "Check media" }).click();
+        await expect(back).toHaveValue(/^Answer <img src="[^:"]+\.gif">$/);
+        await check.getByRole("button", { name: "Close media check" }).click();
     }
     await page.reload();
     await expect(front).toHaveValue(action === "retry" ? "Quota retry draft" : "Before quota retry", { timeout: 30_000 });
+    if (action === "discard") await expect(back).toHaveValue(/^Answer <img src="[^:"]+\.gif">$/);
 });
 }

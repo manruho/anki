@@ -1,20 +1,17 @@
 import { BackendError, BackendInit } from "../.build/generated/anki/backend_pb";
 import { OpenCollectionRequest } from "../.build/generated/anki/collection_pb";
-import { String as ProtoString } from "../.build/generated/anki/generic_pb";
 import { ImportAnkiPackageRequest } from "../.build/generated/anki/import_export_pb";
-import { TrashMediaFilesRequest } from "../.build/generated/anki/media_pb";
 import routes from "../.build/generated/rpc.json";
 import loadCore from "./core.mjs";
 
 type SyncCallback = (error?: unknown) => void;
-type IDBEntries = Record<string, { timestamp: Date }>;
-type RemoteSet = { type: "remote"; db: IDBDatabase; entries: IDBEntries };
 
 interface CoreModule {
     HEAPU8: Uint8Array;
     FS: {
         mkdir(path: string): void;
         mount(driver: unknown, options: object, path: string): void;
+        unmount(path: string): void;
         syncfs(populate: boolean, callback: (error: unknown) => void): void;
         writeFile(path: string, bytes: Uint8Array): void;
         readFile(path: string): Uint8Array;
@@ -23,8 +20,6 @@ interface CoreModule {
         utime(path: string, atime: number, mtime: number): void;
     };
     IDBFS: {
-        getRemoteSet(mount: { mountpoint: string }, callback: (error: unknown, set: RemoteSet) => void): void;
-        reconcile(local: { type: "local"; entries: IDBEntries }, remote: RemoteSet, callback: SyncCallback): void;
         storeRemoteEntry(store: IDBObjectStore, path: string, entry: unknown, callback: SyncCallback): void;
         removeRemoteEntry(store: IDBObjectStore, path: string, callback: SyncCallback): void;
     };
@@ -46,17 +41,11 @@ type Request = { id: number } & (
 const root = "/anki-" + encodeURIComponent(new URL(".", import.meta.url).pathname);
 const collectionPath = root + "/collection.anki2";
 const mediaFolderPath = root + "/collection.media";
-const trashFolderPath = root + "/media.trash";
 const mediaDbPath = root + "/collection.media.db";
 let core: CoreModule | undefined;
 let lastSave = 0;
 let unsaved = false;
-let recoveringEditorSave = false;
-const mediaRecoveryMethods = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
-const stagedTrashSources = new Set<string>();
-const editorWriteNames = new Map([
-    ["addNote", "Add note"], ["updateNotes", "Edit note"], ["changeNotetype", "Change note type"],
-]);
+const mediaWrites = new Set(["checkMedia", "trashMediaFiles", "restoreTrash", "emptyTrash"]);
 class RetryEditorWrite extends Error {}
 
 function copyInput(module: CoreModule, bytes: Uint8Array): void {
@@ -109,60 +98,58 @@ function abortOnWriteError(store: IDBObjectStore, operation: (done: SyncCallback
     }
 }
 
-async function save(module: CoreModule): Promise<void> {
+async function save(module: CoreModule, updatedDatabases = [collectionPath, mediaDbPath]): Promise<void> {
     unsaved = true;
     // IDBFS reconciles by mtime. Always advance database mtimes even if
     // SQLite wrote twice in the same millisecond.
     lastSave = Math.max(Date.now(), lastSave + 1);
-    for (const path of [collectionPath, mediaDbPath]) {
+    for (const path of updatedDatabases) {
         if (module.FS.analyzePath(path).exists) module.FS.utime(path, lastSave, lastSave);
     }
     try {
         await sync(module, false);
         unsaved = false;
-        recoveringEditorSave = false;
-        stagedTrashSources.clear();
     } catch {
         throw new Error("Could not save the collection to this browser. Free up browser storage and retry, or reload to restore the last saved collection.");
     }
 }
 
-function persistTrashDeletion(module: CoreModule): Promise<void> {
-    return new Promise((resolve, reject) => {
-        module.IDBFS.getRemoteSet({ mountpoint: root }, (error, remote) => {
-            if (error) return reject(error);
-            const entries = Object.fromEntries(Object.entries(remote.entries).filter(([path]) =>
-                (path.startsWith(trashFolderPath + "/") || stagedTrashSources.has(path))
-                && !module.FS.analyzePath(path).exists,
-            ));
-            module.IDBFS.reconcile({ type: "local", entries: {} }, { ...remote, entries },
-                (error) => error ? reject(error) : resolve());
-        });
-    });
+function openCoreCollection(module: CoreModule): void {
+    call(module, "openCollection", new OpenCollectionRequest({
+        collectionPath, mediaFolderPath, mediaDbPath,
+    }).toBinary());
 }
 
-async function saveEditorWrite(module: CoreModule, method: string, bytes: Uint8Array): Promise<Uint8Array> {
-    const name = editorWriteNames.get(method);
-    if (!name) throw new Error(`Unexpected editor write: ${method}`);
-    // Isolate this edit from the preceding undo step, including coalesced note updates.
-    const step = call(module, "addCustomUndoEntry", new ProtoString({ val: name }).toBinary());
-    let result: Uint8Array;
+async function restoreSavedCollection(module: CoreModule): Promise<void> {
+    core = undefined;
+    call(module, "closeCollection", new Uint8Array());
+    module.FS.unmount(root);
+    module.FS.mount(module.IDBFS, {}, root);
+    await sync(module, true);
+    openCoreCollection(module);
+    unsaved = false;
+    core = module;
+}
+
+async function writeCollection(
+    module: CoreModule, request: Extract<Request, { action: "rpc" }>,
+): Promise<Uint8Array> {
     try {
-        result = call(module, method, bytes);
+        const result = call(module, request.method, request.bytes);
+        await save(module,
+            request.method === "emptyTrash" ? []
+                : request.method === "trashMediaFiles" || request.method === "restoreTrash" ? [mediaDbPath]
+                : undefined,
+        );
+        return result;
     } catch (error) {
-        call(module, "undo", new Uint8Array());
+        const saveFailed = unsaved;
+        await restoreSavedCollection(module);
+        if (saveFailed && request.editorWrite) {
+            throw new RetryEditorWrite(error instanceof Error ? error.message : String(error));
+        }
         throw error;
     }
-    call(module, "mergeUndoEntries", step);
-    try {
-        await save(module);
-    } catch (error) {
-        call(module, "undo", new Uint8Array());
-        unsaved = false;
-        recoveringEditorSave = true;
-        throw new RetryEditorWrite(error instanceof Error ? error.message : String(error));
-    }
-    return result;
 }
 
 async function open(languages: string[]): Promise<void> {
@@ -187,11 +174,7 @@ async function open(languages: string[]): Promise<void> {
                 module.FS.mkdir("/tmp/anki");
                 copyInput(module, new BackendInit({ preferredLangs: languages }).toBinary());
                 if (module._core_init()) throw new Error(new TextDecoder().decode(copyOutput(module)));
-                call(module, "openCollection", new OpenCollectionRequest({
-                    collectionPath,
-                    mediaFolderPath,
-                    mediaDbPath,
-                }).toBinary());
+                openCoreCollection(module);
                 await save(module);
                 core = module;
                 resolve();
@@ -215,26 +198,14 @@ async function dispatch(request: Request): Promise<Uint8Array | null | undefined
         await save(module);
         return;
     }
-    const mediaRecovery = recoveringEditorSave && request.action === "rpc" && mediaRecoveryMethods.has(request.method);
-    if (unsaved && !mediaRecovery) await save(module);
+    if (unsaved) await save(module);
     switch (request.action) {
         case "rpc": {
-            if (request.editorWrite) return saveEditorWrite(module, request.method, request.bytes);
-            const result = call(module, request.method, request.bytes);
-            if (mediaRecovery) {
-                if (request.method === "trashMediaFiles") {
-                    for (const name of TrashMediaFilesRequest.fromBinary(request.bytes).fnames) {
-                        stagedTrashSources.add(`${mediaFolderPath}/${name}`);
-                    }
-                } else if (request.method === "restoreTrash") {
-                    stagedTrashSources.clear();
-                } else if (request.method === "emptyTrash") {
-                    await persistTrashDeletion(module);
-                    stagedTrashSources.clear();
-                }
-            } else if (request.persist) {
-                await save(module);
+            if (request.editorWrite || (request.persist && mediaWrites.has(request.method))) {
+                return writeCollection(module, request);
             }
+            const result = call(module, request.method, request.bytes);
+            if (request.persist) await save(module);
             return result;
         }
         case "import": {
