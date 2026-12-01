@@ -22,6 +22,7 @@ import {
     query,
     runTransaction,
     serverTimestamp,
+    setDoc,
     Timestamp,
     where,
     type Firestore,
@@ -264,17 +265,26 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
     });
     const pointer = snapshotDocument(slot, user);
     const retired = collection(pointer, "retiredSnapshots");
-    await runTransaction(pointer.firestore, async (transaction) => {
-        const previous = (await transaction.get(pointer)).data();
-        const previousName: unknown = previous?.objectName;
-        // Legacy clients can republish their content-addressed objects.
-        if (validSnapshotObjectName(previousName)
-            && previousName !== "latest.colpkg"
-            && previousName !== `${previous?.sha256}.colpkg`) {
-            transaction.set(doc(retired, previousName), { retiredAt: serverTimestamp() });
-        }
-        transaction.set(pointer, { ...metadata, publishedAt: serverTimestamp() });
-    });
+    const published = { ...metadata, publishedAt: serverTimestamp() };
+    try {
+        await runTransaction(pointer.firestore, async (transaction) => {
+            const previous = (await transaction.get(pointer)).data();
+            const previousName: unknown = previous?.objectName;
+            // Legacy clients can republish their content-addressed objects.
+            if (validSnapshotObjectName(previousName)
+                && previousName !== "latest.colpkg"
+                && previousName !== `${previous?.sha256}.colpkg`) {
+                transaction.set(doc(retired, previousName), { retiredAt: serverTimestamp() });
+            }
+            transaction.set(pointer, published);
+        });
+    } catch (error) {
+        if ((error as { code?: string }).code !== "permission-denied") throw error;
+        // Older rules permit the pointer write but deny access to retirement records.
+        requireUser(user.uid);
+        await setDoc(pointer, published);
+        return metadata;
+    }
     // Cleanup failure does not undo a published snapshot.
     await pruneRetiredSnapshots(slot, user).catch(() => {});
     return metadata;
