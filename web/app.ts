@@ -14,6 +14,7 @@ import { initMediaCheck } from "./media-check";
 import { mount as mountNotetypes } from "./notetypes";
 import { initPwa } from "./pwa";
 import { createReviewer } from "./reviewer";
+import { initSyncUI } from "./sync-ui";
 import { collectionChanges, collectionDidChange, isStudyRoute, startShell, routeHref, upstreamReady, type CollectionChange, type Route, type StudyRoute } from "./shell";
 import { action, byId, readOnly, type Commit } from "./study-ui";
 import { translateStaticUi, uiText } from "./ui-i18n";
@@ -37,6 +38,7 @@ const importButton = byId<HTMLButtonElement>("import");
 const openImportButton = byId<HTMLButtonElement>("open-import");
 const openExportButton = byId<HTMLButtonElement>("open-export");
 const openBackupsButton = byId<HTMLButtonElement>("open-backups");
+const openSyncButton = byId<HTMLButtonElement>("open-sync");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const mediaCheck = byId<HTMLButtonElement>("check-media");
@@ -94,6 +96,7 @@ function setBusy(value: boolean): void {
     openImportButton.disabled = toolsDisabled;
     openExportButton.disabled = toolsDisabled;
     openBackupsButton.disabled = toolsDisabled;
+    openSyncButton.disabled = toolsDisabled;
     mediaCheck.disabled = toolsDisabled;
     deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
@@ -206,11 +209,11 @@ const deckHome = createDeckHome({
     changed,
 });
 
-const toolsUI = initImportExportUI({
-    onApkgSchedulingSaved(includeScheduling) {
+const collectionToolsHost = {
+    onApkgSchedulingSaved(includeScheduling: boolean) {
         if (!quickSchedulingChanged) importScheduling.checked = includeScheduling;
     },
-    async onCollectionChanged(noticeText, kind): Promise<void> {
+    async onCollectionChanged(noticeText: string, kind?: "replace"): Promise<void> {
         pwa.acknowledgeCollection();
         collectionDidChange("import");
         await (await mountedEditor)?.collectionChanged();
@@ -223,10 +226,13 @@ const toolsUI = initImportExportUI({
         toolsBusy = value;
     },
     withCollection,
-});
+};
+const toolsUI = initImportExportUI(collectionToolsHost);
+const syncUI = initSyncUI(collectionToolsHost);
 openImportButton.onclick = () => toolsUI.openImportDialog();
 openExportButton.onclick = () => toolsUI.openExportDialog();
 openBackupsButton.onclick = () => toolsUI.openBackupsDialog();
+openSyncButton.onclick = () => syncUI.openSyncDialog();
 
 const reviewer = createReviewer({
     run, commit, blocked: () => blocked() || study.hidden,

@@ -39,18 +39,24 @@ for (const { inputs } of Object.values(outputs)) {
 
 console.log("\nBundled browser packages\n========================\n");
 const emitted = new Set();
+const emittedFallbackLicenses = new Set();
 for (const path of [...packages].sort()) {
     const { name, version, license } = JSON.parse(readFileSync(`${path}/package.json`, "utf8"));
     const id = `${name}@${version}`;
     if (emitted.has(id)) continue;
     const notice = licenses[id];
     const files = readdirSync(path).filter((file) => /^(licen[sc]e|copying|notice)([._-]|$)/i.test(file)).sort();
-    if (!notice && !files.length) throw new Error(`Missing third-party notices for bundled package ${id}`);
+    const fallbackLicense = license === "Apache-2.0" && !files.length ? "apache-2.0.txt" : undefined;
+    if (!notice && !files.length && !fallbackLicense) throw new Error(`Missing third-party notices for bundled package ${id}`);
     emitted.add(id);
     console.log(`${id} — ${license}\n`);
     if (notice?.copyright) console.log(notice.copyright);
     for (const file of notice?.files ?? []) {
         console.log(readFileSync(new URL(file, import.meta.url), "utf8"));
+    }
+    if (fallbackLicense && !emittedFallbackLicenses.has(license)) {
+        emittedFallbackLicenses.add(license);
+        console.log(readFileSync(new URL(fallbackLicense, import.meta.url), "utf8"));
     }
     for (const file of files) {
         console.log(readFileSync(`${path}/${file}`, "utf8"));
