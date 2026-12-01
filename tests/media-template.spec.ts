@@ -35,6 +35,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
     await player.evaluate((audio: HTMLAudioElement) => { audio.pause(); audio.currentTime = 0; });
     await expect(card.locator("audio")).toHaveCount(1);
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await expect(page.getByRole("button", { name: "Replay audio" })).toBeVisible();
     await expect(card.locator("#qa")).not.toContainText("[anki:play:");
     await expect(card.locator(".solution")).toHaveCount(0);
@@ -101,12 +102,14 @@ test("autoplays and replays hidden sound tags without adding inline controls, an
     await page.getByRole("button", { name: "Study now" }).click();
     await expect.poll(async () => (await logged()).slice(-4)).toEqual(question);
     await logged(true);
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect.poll(() => logged()).toEqual(question);
     await logged(true);
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect.poll(() => logged()).toEqual([answer]);
     await logged(true);
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect.poll(() => logged()).toEqual([...question, answer]);
 });
@@ -148,6 +151,7 @@ test("plays a hidden video in an overlay without showing an inline player", asyn
     await expect(player).toHaveJSProperty("videoWidth", 64);
     await expect.poll(() => player.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0);
     await expect(overlay).toBeHidden();
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect(overlay).toBeVisible();
     await overlay.getByRole("button", { name: "Close video" }).click();

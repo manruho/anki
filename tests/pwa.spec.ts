@@ -130,6 +130,7 @@ test("launches, studies, and persists reviews while completely offline", async (
     await page.locator("a.skip-link").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#study-section")).toBeFocused();
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();

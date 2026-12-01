@@ -1,11 +1,6 @@
 // Reuse the shell routes and command handlers so both home layouts edit the same collection.
 const menus = document.getElementById("home-menus");
-const nav = document.getElementById("home-nav");
 const commands = document.getElementById("home-commands");
-const shortcuts = [
-    ["Decks", "デッキ", "#deck-home"], ["Add", "追加", "#add-note"],
-    ["Browse", "カード管理", "#browse"], ["Stats", "統計", "#stats"], ["Sync", "同期", "open-sync"],
-];
 const groups = [
     ["File (F)", "ファイル (F)", [
         ["Import…", "読み込み…", "open-import"], ["Export…", "書き出し…", "open-export"],
@@ -46,9 +41,7 @@ function render() {
         };
         return item;
     }
-    nav.setAttribute("aria-label", ja ? "主な操作" : "Main actions");
     menus.setAttribute("aria-label", ja ? "アプリメニュー" : "Application menu");
-    nav.replaceChildren(...shortcuts.map(action));
     menus.replaceChildren(...groups.map(([en, jp, items]) => {
         const group = document.createElement("details");
         group.name = "anki-home-menu";
@@ -67,7 +60,7 @@ function render() {
     }));
     commands.replaceChildren(...[
         ["Get Shared", "共有デッキを入手", "https://ankiweb.net/shared/decks"],
-        ["Create Deck", "デッキを作成", "new-deck"], ["Import File", "ファイルを読み込む", "open-import"],
+        ["Import File", "ファイルを読み込む", "open-import"],
     ].map(action));
     syncDisabled();
 }
@@ -89,28 +82,21 @@ menus.addEventListener("keydown", event => {
     if (event.key === "Escape" && group) { group.open = false; group.querySelector("summary").focus(); }
 });
 
-// Move the original controls so their handlers and install availability stay in sync.
+// Keep the original deck commands and their event handlers in the home layout.
 const studyView = document.getElementById("study-view");
 const studySection = document.getElementById("study-section");
 const deckControls = document.getElementById("deck-controls");
-const windowControls = document.getElementById("deck-window-controls");
-const controls = [
-    document.querySelector(".theme-control"),
-    document.getElementById("install-app"),
-].map(control => ({ control, parent: control.parentElement, next: control.nextElementSibling }));
+const importArea = document.querySelector(".import-area");
 
-function placeWindowControls() {
-    const page = studySection.dataset.page;
-    const showWindow = !studyView.hidden && !studySection.hidden &&
-        (page === "overview" || page === "review" || (page === "deck-home" && !deckControls.hidden));
-    for (const { control, parent, next } of controls) {
-        if (showWindow && control.parentElement !== windowControls) windowControls.append(control);
-        if (!showWindow && control.parentElement !== parent) parent.insertBefore(control, next);
-    }
+function placeDeckControls() {
+    const home = !studyView.hidden && !studySection.hidden &&
+        studySection.dataset.page === "deck-home" && !deckControls.hidden;
+    const target = home ? document.getElementById("deck-home-controls") : studyView.querySelector("aside");
+    if (deckControls.parentElement !== target) target.append(deckControls, importArea);
 }
 
-const layoutObserver = new MutationObserver(placeWindowControls);
+const layoutObserver = new MutationObserver(placeDeckControls);
 for (const element of [studyView, studySection, deckControls]) {
     layoutObserver.observe(element, { attributes: true, attributeFilter: ["hidden", "data-page"] });
 }
-placeWindowControls();
+placeDeckControls();

@@ -189,7 +189,7 @@ body :is(a, button, input, textarea, select, summary, [tabindex]):focus-visible 
 }
 
 /* Add Notes workspace */
-body:has(#editor-panel:not([hidden]) .note-editor) .top { display: none; }
+
 #study-view:has(#editor-panel:not([hidden]) .note-editor) {
     max-width: none; margin: 0; padding: 0;
 }

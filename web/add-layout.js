@@ -1,5 +1,6 @@
 // Keep field-specific commands bound to the active input, including media recording.
 const panel = document.getElementById("editor-panel");
+const recentNoteIds = [];
 const japanese = () => document.documentElement.lang.startsWith("ja");
 function layoutEditor() {
     const editor = panel.querySelector(".note-editor");
@@ -59,7 +60,7 @@ function layoutEditor() {
         const actions = document.createElement("div");
         actions.className = "add-actions";
         const close = document.createElement("a");
-        close.href = "#deck-home";
+        close.href = "#study";
         close.textContent = japanese() ? "閉じる" : "Close";
         const help = document.createElement("a");
         help.href = "https://docs.ankiweb.net/manual/editing";
@@ -85,14 +86,18 @@ function layoutEditor() {
     const popup = panel.querySelector("#note-history");
     const id = popup.querySelector("input").value;
     const recent = popup.querySelector(".recent-notes");
-    if (id && recent.firstElementChild?.dataset.id !== id) {
-        const link = document.createElement("a");
-        link.dataset.id = id;
-        link.href = "#edit-note/" + id;
-        link.textContent = (japanese() ? "ノート " : "Note ") + id;
-        recent.prepend(link);
-        if (recent.children.length > 10) recent.lastElementChild.remove();
+    if (id && recentNoteIds[0] !== id) {
+        const previous = recentNoteIds.indexOf(id);
+        if (previous !== -1) recentNoteIds.splice(previous, 1);
+        recentNoteIds.unshift(id);
+        recentNoteIds.splice(10);
     }
+    recent.replaceChildren(...recentNoteIds.map(noteId => {
+        const link = document.createElement("a");
+        link.href = "#edit-note/" + noteId;
+        link.textContent = (japanese() ? "ノート " : "Note ") + noteId;
+        return link;
+    }));
 }
 new MutationObserver(layoutEditor).observe(panel, { childList: true, subtree: true });
 layoutEditor();

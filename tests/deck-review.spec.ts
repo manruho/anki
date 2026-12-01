@@ -215,6 +215,7 @@ test("compares typed answers, reveals native hints, replays media and supports r
             setTimeout(() => { questionAudio.dataset.playlistAdvanced = "true"; }, 0);
         }, { once: true });
     });
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     const replay = page.getByRole("button", { name: "Replay audio" });
     await expect(replay).toBeVisible();
     await replay.click();

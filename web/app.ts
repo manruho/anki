@@ -42,6 +42,8 @@ const openSyncButton = byId<HTMLButtonElement>("open-sync");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const mediaCheck = byId<HTMLButtonElement>("check-media");
+const mediaCheckParent = mediaCheck.parentElement!;
+const mediaCheckNext = mediaCheck.nextElementSibling;
 const undoButton = byId<HTMLButtonElement>("undo");
 const deckOptions = byId<HTMLAnchorElement>("deck-options");
 
@@ -100,7 +102,7 @@ function setBusy(value: boolean): void {
     mediaCheck.disabled = toolsDisabled;
     deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "#study-view aside button:not(#import, #open-import, #open-export, #open-backups, #check-media), #study-section button, #study-section select, #deck-dialog button, #media-dialog .pwa-dialog-actions button",
+        "#study-view aside button:not(#import, #open-import, #open-export, #open-backups, #check-media), #deck-home-controls #deck-controls button, #study-section button, #study-section select, #deck-dialog button, #media-dialog .pwa-dialog-actions button",
     )) {
         control.disabled = value || (!!pending && pending.button !== control);
     }
@@ -460,6 +462,9 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !studying;
     editorPanel.hidden = !editing;
+    if (!editing && mediaCheck.parentElement !== mediaCheckParent) {
+        mediaCheckParent.insertBefore(mediaCheck, mediaCheckNext);
+    }
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
     replaceEditorPanel();
@@ -474,7 +479,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
-        replaceEditorPanel(panel, notice);
+        replaceEditorPanel(panel, mediaCheck, notice);
         const lifetime = panelLifetime = new AbortController();
         const changed = () => {
             collectionChanged = true;

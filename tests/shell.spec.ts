@@ -12,6 +12,7 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
+    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Card Info", exact: true })).toBeFocused();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();

@@ -9,9 +9,12 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
     flex-direction: column;
     min-height: 100dvh;
     & .deck-window-only { display: block; }
-    & > .top, & > footer, & #study-view .import-area, & #study-view #deck-controls,
-    & #study-section .study-heading, & #study-section #summary, & #deck-actions,
-    & #study-section #undo, & #notice:empty, & #deck-count { display: none; }
+    & > footer, & #study-section #summary, & #deck-actions,
+    & #notice:empty, & #deck-count { display: none; }
+    & #deck-home-controls {
+        width: min(518px, calc(100% - 24px));
+        margin: 0 auto 16px;
+    }
     & #study-view {
         display: block; width: min(518px,calc(100% - 24px)); padding: 0;
         margin: 34px auto 0; max-width: none;
@@ -51,7 +54,6 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
         & #home-menus details:nth-last-child(-n+2) > div { inset-inline-end: 0; }
         & #home-menus summary { font-size: 13px; padding: 10px 3px; white-space: nowrap; }
         & #home-menus .mnemonic { display: none; }
-        & #home-nav :is(a,button) { padding: 10px 6px; min-height: 44px; font-size: 14px; }
         & #home-commands { gap: 4px; flex-wrap: wrap; justify-content: center; }
         & #home-commands :is(a,button) { padding-inline: 6px; min-height: 44px; }
         & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 46px 36px; }
@@ -65,14 +67,6 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
     justify-content: space-between;
     border-bottom: 1px solid var(--window-edge);
 }
-#deck-window-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding-inline: 10px;
-}
-#deck-window-controls select { max-width: 100%; }
 
 body:has(#study-view:not([hidden]) #study-section:is([data-page="deck-home"],[data-page="overview"],[data-page="review"]):not([hidden])):has(#deck-controls:not([hidden])) {
     & #deck-window-header { position: relative; z-index: 4; }
@@ -92,16 +86,10 @@ body:has(#study-view:not([hidden]) #study-section:is([data-page="deck-home"],[da
         border: 0; text-decoration: none; text-align: start; font: inherit;
     }
     & #home-menus details :is(a,button,summary):hover { background: var(--blue-soft); }
-    & #home-nav, & #home-commands { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; }
-    & #home-nav {
-        padding: 0 5px; background: var(--window-face); box-shadow: var(--window-shadow);
-        border-radius: 0 0 10px 10px;
-    }
-    & #home-nav :is(a,button), & #home-commands :is(a,button) {
+    & #home-commands { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; }
+    & #home-commands :is(a,button) {
         color: var(--ink); text-decoration: none; font-family: inherit; white-space: nowrap;
     }
-    & #home-nav :is(a,button) { padding: 5px 12px; font-size: 16px; font-weight: 650; border: 0; background: none; }
-    & #home-nav :is(a,button):hover { background: var(--blue-soft); }
 
 }
 
@@ -110,7 +98,7 @@ body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[dat
     --window-edge: var(--line);
     --window-shadow: 0 1px 2px #0004;
     & #deck-window-header { display: block; }
-    & > .top, & > footer, & .banners:not(:has(> :not([hidden]))) { display: none; }
+    & > footer, & .banners:not(:has(> :not([hidden]))) { display: none; }
     & #study-view { margin: 0 auto; width: 100%; max-width: none; }
     & #study-section { padding: 0; }
 }
@@ -130,7 +118,7 @@ body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[dat
 #study-section[data-page="overview"] #deck-options { grid-row: 4; margin-top: max(16px,calc(100dvh - 510px)); }
 #study-section[data-page="review"] {
     & .study-heading { margin: 0; border: 0; padding: 0; }
-    & .study-heading > div:first-child, & #deck-options { display: none; }
+    & #deck-options { display: none; }
     & #reviewer .card { border: 0; background: transparent; }
     & #card-content { height: calc(100dvh - 155px); background: var(--surface); }
     & .study-actions { position: fixed; z-index: 2; inset: auto 0 0; min-height: 74px; margin: 0; padding: 24px 6px 8px; border-top: 1px solid var(--line); background: var(--background); }
@@ -152,7 +140,6 @@ body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[dat
     & kbd { display: none; }
 }
 @media(max-width:600px) {
-    #deck-window-header #home-nav :is(a,button) { font-size: 14px; padding: 10px 5px; }
     #study-section[data-page="review"] .study-actions { padding-bottom: 48px; }
     #study-section[data-page="review"] #counts { bottom: 94px; }
     #study-section[data-page="review"] #ratings button { min-width: 0; flex: 1; min-height: 44px; }
@@ -203,7 +190,6 @@ body:has(#study-view:not([hidden]) #study-section[data-page="review"]:not([hidde
     & #learn-count { color: #ac3030; }
     & #review-count { color: #197846; }
     & #counts { bottom: 51px; pointer-events: none; }
-    & #undo { display: none; } /* Also available from Edit and the keyboard. */
     & #notice:not(:empty) { position: absolute; inset: auto 0 76px; pointer-events: none; }
     & #notice:empty { display: none; }
     @media(max-width:600px) {
@@ -215,6 +201,5 @@ body:has(#study-view:not([hidden]) #study-section[data-page="review"]:not([hidde
 html.night-mode body:has(#study-section[data-page="review"]:not([hidden])) { background: var(--background); }
 body:has(#study-section:is([data-page="overview"],[data-page="review"]):not([hidden])) #home-commands.deck-window-only { display: none !important; }
 @media(max-width:600px) {
-    body:has(#study-section[data-page="review"]) #deck-window-header #home-nav :is(a,button) { font-size: 14px; padding: 9px 5px; }
     body:has(#study-section[data-page="review"]) #deck-window-header .mnemonic { display: none; }
 }
