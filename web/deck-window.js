@@ -88,3 +88,29 @@ menus.addEventListener("keydown", event => {
     const group = event.target.closest("details[open]");
     if (event.key === "Escape" && group) { group.open = false; group.querySelector("summary").focus(); }
 });
+
+// Move the original controls so their handlers and install availability stay in sync.
+const studyView = document.getElementById("study-view");
+const studySection = document.getElementById("study-section");
+const deckControls = document.getElementById("deck-controls");
+const windowControls = document.getElementById("deck-window-controls");
+const controls = [
+    document.querySelector(".theme-control"),
+    document.getElementById("install-app"),
+].map(control => ({ control, parent: control.parentElement, next: control.nextElementSibling }));
+
+function placeWindowControls() {
+    const page = studySection.dataset.page;
+    const showWindow = !studyView.hidden && !studySection.hidden &&
+        (page === "overview" || page === "review" || (page === "deck-home" && !deckControls.hidden));
+    for (const { control, parent, next } of controls) {
+        if (showWindow && control.parentElement !== windowControls) windowControls.append(control);
+        if (!showWindow && control.parentElement !== parent) parent.insertBefore(control, next);
+    }
+}
+
+const layoutObserver = new MutationObserver(placeWindowControls);
+for (const element of [studyView, studySection, deckControls]) {
+    layoutObserver.observe(element, { attributes: true, attributeFilter: ["hidden", "data-page"] });
+}
+placeWindowControls();

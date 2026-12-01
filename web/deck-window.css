@@ -58,10 +58,26 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
     }
 }
 
+.deck-window-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--window-edge);
+}
+#deck-window-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 10px;
+}
+#deck-window-controls select { max-width: 100%; }
+
 body:has(#study-view:not([hidden]) #study-section:is([data-page="deck-home"],[data-page="overview"],[data-page="review"]):not([hidden])):has(#deck-controls:not([hidden])) {
     & #deck-window-header { position: relative; z-index: 4; }
     & #home-menus {
-        display: flex; padding-inline: 10px; border-bottom: 1px solid var(--window-edge);
+        display: flex; flex-wrap: wrap; padding-inline: 10px;
         font: 400 13px/1.5 system-ui,sans-serif;
     }
     & #home-menus details { position: relative; }
