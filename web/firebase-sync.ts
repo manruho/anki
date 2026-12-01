@@ -17,7 +17,7 @@ import {
     setDoc,
     type Firestore,
 } from "@firebase/firestore/lite";
-import { connectStorageEmulator, deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
+import { connectStorageEmulator, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
 
 const env: Record<string, string | undefined> = {
     VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -211,7 +211,6 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
         uploaderEmail: user.email,
         objectName,
     };
-    const previous = await readSnapshotMetadata(slot).catch(() => null);
     await uploadBytes(snapshotObject(slot, user, objectName), bytes, {
         contentType: "application/octet-stream",
         customMetadata: {
@@ -220,13 +219,8 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
             slot,
         },
     });
+    // Keep published objects available to restores that already read an older pointer.
     await setDoc(snapshotDocument(slot, user), metadata);
-    const previousObjectName = previous ? previous.objectName ?? "latest.colpkg" : undefined;
-    if (previousObjectName && previousObjectName !== objectName) {
-        await deleteObject(snapshotObject(slot, user, previousObjectName)).catch(() => {
-            // Immutable objects are safe to retain if cleanup fails.
-        });
-    }
     return metadata;
 }
 
