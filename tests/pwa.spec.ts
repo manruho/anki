@@ -430,7 +430,7 @@ test("does not report storage eviction after creating and undoing the first deck
     await page.getByRole("button", { name: "Create deck", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Deck name").fill("Temporary deck");
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await dialog.getByRole("button", { name: "OK", exact: true }).click();
     const deck = page.getByRole("button", { name: "Temporary deck" });
     await expect(deck).toBeVisible();
     await page.getByRole("button", { name: /^Undo/ }).click();

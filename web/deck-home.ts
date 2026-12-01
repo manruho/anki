@@ -9,7 +9,8 @@ import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 import { uiText } from "./ui-i18n";
 
 interface DeckHomeOptions extends StudyActions {
-    select: (id: bigint) => Promise<void>;
+    currentName: () => string;
+    select: (id: bigint, selectOnly?: boolean) => Promise<void>;
     changed: (notice: string, view?: "home" | "overview") => Promise<void>;
 }
 
@@ -45,7 +46,7 @@ function selectInput(options: readonly (readonly [string, string])[], value?: st
     return select;
 }
 
-export function createDeckHome({ run, commit, blocked, select, changed }: DeckHomeOptions) {
+export function createDeckHome({ run, commit, blocked, select, changed, currentName }: DeckHomeOptions) {
     const tree = byId("decks");
     const dialog = byId<HTMLDialogElement>("deck-dialog");
     const form = byId<HTMLFormElement>("deck-form");
@@ -65,6 +66,9 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             event.preventDefault();
             if (!blocked()) void run(save);
         };
+        const cancel = byId("dialog-cancel");
+        if (form.querySelector("#create-deck-name")) cancel.before(ok);
+        else cancel.after(ok);
         dialog.showModal();
     }
 
@@ -76,18 +80,24 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
     }
 
     function create(): void {
-        const name = input("text");
-        name.required = true;
-        name.placeholder = uiText("Languages::Spanish", "言語::スペイン語");
-        edit(uiText("Create deck", "デッキを作成"), uiText("Create", "作成"), [
-            field(uiText("Deck name", "デッキ名"), name),
-            element("p", uiText("Use :: between names to create a subdeck.", "名前の間に :: を入れるとサブデッキを作成できます。")),
-        ], () => finish(async () => {
-            const deck = await newDeck({}, readOnly);
-            deck.name = name.value.trim();
-            if (!deck.name) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
-            return addDeck(deck, readOnly);
-        }, uiText("Deck created", "デッキを作成しました")));
+        const name = input("text", currentName());
+        name.id = "create-deck-name";
+        edit(uiText("Create Deck", "デッキを作成"), "OK", [
+            field(uiText("New deck name:", "新しいデッキ名:"), name),
+        ], async () => {
+            const value = name.value.trim();
+            if (!value || Array.from(nodes.values()).some(({ path }) => path.toLowerCase() === value.toLowerCase())) {
+                dialog.close();
+                return;
+            }
+            await finish(async () => {
+                const deck = await newDeck({}, readOnly);
+                deck.name = value;
+                return addDeck(deck, readOnly);
+            }, uiText("Deck created", "デッキを作成しました"));
+        });
+        name.focus();
+        name.select();
     }
 
     function rename(deck: Deck): void {
@@ -253,12 +263,18 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         row.className = "deck-row";
         row.style.setProperty("--deck-depth", String(Math.min(Math.max(0, node.level - 1), 7)));
         const name = action(node.name, () => void run(() => select(node.deckId)), "deck-name");
+        row.addEventListener("click", (event) => {
+            if (!event.shiftKey || event.target instanceof Element && event.target.closest(".deck-collapse")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void run(() => select(node.deckId, true));
+        }, true);
         name.title = nodes.get(node.deckId)!.path;
         if (node.deckId === current) name.setAttribute("aria-current", "true");
         const parent = element("div");
         parent.className = "deck-name-group";
         if (node.children.length) {
-            const collapse = action(node.collapsed ? "▸" : "▾", () => void run(() => commit(
+            const collapse = action(node.collapsed ? "+" : "−", () => void run(() => commit(
                 () => setDeckCollapsed({ deckId: node.deckId, collapsed: !node.collapsed }, readOnly),
                 async () => {
                     await refresh(current);
@@ -284,6 +300,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         ] as const) {
             const cell = element("span", String(count));
             cell.className = `deck-number ${key}`;
+            cell.toggleAttribute("data-zero", count === 0);
             cell.setAttribute("aria-label", `${count} ${label}`);
             row.append(cell);
         }

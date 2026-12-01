@@ -6,7 +6,7 @@ const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)
 
 async function importDecks(page: Page, file = fixture): Promise<void> {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Import File", exact: true })).toBeEnabled({ timeout: 30_000 });
     await page.locator("#package").setInputFiles(file);
     await expect(page.getByText(/Imported (deck-review|sample)\.apkg/)).toBeVisible();
     if (file === fixture) await page.getByRole("button", { name: "Expand Languages" }).click();
@@ -35,7 +35,7 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("color", "rgb(227, 234, 251)");
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("background-color", "rgb(28, 38, 57)");
     await dialog.getByLabel("Deck name").fill("Languages::Study project");
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await dialog.getByRole("button", { name: "OK", exact: true }).click();
     await theme.selectOption("system");
     await sidebar.getByRole("button", { name: "Study project" }).click();
     await page.getByRole("button", { name: "Rename deck" }).click();
@@ -85,10 +85,10 @@ test("opens an overview before reviewing, shows intervals, and undoes a keyboard
     await importDecks(page, sample);
     const frame = page.frameLocator('iframe[title="Study card"]');
     await page.getByRole("button", { name: "Sample · Geography", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Ready to study" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Study now" })).toBeFocused();
     await expect(frame.getByText("What is the capital of Japan?")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("deck-overview.png") });
-    await page.getByRole("button", { name: "Study now" }).click();
+    await page.keyboard.press("Space");
     await expect(frame.getByText("What is the capital of Japan?")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("reviewer-question.png") });
     await page.keyboard.press("Space");

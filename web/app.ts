@@ -1,6 +1,6 @@
 import "@anki/routes/base.scss";
 import "./style.css";
-import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import { congratsInfo, getQueuedCards, emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, studiedToday, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { activeProfileId } from "./browser-settings";
@@ -157,8 +157,8 @@ function refreshStudyIfNeeded(): void {
         }
 
         async function showTarget(): Promise<void> {
-            if (target === "review" || target === "congrats") await startReview();
-            else if (target === "overview") showOverview();
+            if (target === "review") await startReview();
+            else if (target === "overview" || target === "congrats") await showOverview();
             else showHome();
             if (requested?.page === "deck-home") title.focus();
         }
@@ -198,13 +198,14 @@ const commit: Commit = async (operation, saved, retryButton) => {
 };
 
 const deckHome = createDeckHome({
+    currentName: () => current.name,
     run, commit, blocked,
-    select: async (id) => {
+    select: async (id, selectOnly) => {
         await commit(() => setCurrentDeck({ did: id }, readOnly), async () => {
             collectionDidChange("current-deck");
-            await changed("", "overview");
+            await changed("", selectOnly ? "home" : "overview");
         });
-        title.focus();
+        if (selectOnly) byId("decks").querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
     },
     changed,
 });
@@ -250,10 +251,7 @@ const reviewer = createReviewer({
         await updateUndo();
     },
     undo: () => undoButton.click(),
-    back: () => void run(async () => {
-        showOverview();
-        title.focus();
-    }),
+    back: () => void run(showOverview),
     onKeydown: studyShortcut,
 });
 
@@ -279,16 +277,18 @@ async function refresh(): Promise<void> {
     deckOptions.hidden = current.kind.case !== "normal";
     await deckHome.refresh(current.id);
     await updateUndo();
+    byId("home-today").textContent = (await studiedToday({}, readOnly)).val;
 }
 
 async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
     await refresh();
-    if ((target ?? view) === "overview") showOverview();
+    if ((target ?? view) === "overview" || (!target && view === "congrats")) await showOverview();
     else if (target === "home" || (!target && view === "deck-home")) showHome();
     byId("notice").textContent = notice;
 }
 
 function setView(target: View): void {
+    study.dataset.page = target;
     view = target;
     viewDeckId = target === "deck-home" ? undefined : current.id;
     if (!ready || study.hidden) return;
@@ -314,15 +314,36 @@ function showHome(): void {
     byId("counts").hidden = true;
 }
 
-function showOverview(): void {
+async function showOverview(): Promise<void> {
+    const queue = await getQueuedCards({ fetchLimit: 1 }, readOnly);
+    if (!queue.cards.length) {
+        showCompletion(await congratsInfo({}, readOnly));
+        return;
+    }
+    const description = current.kind.case === "normal" ? current.kind.value.description : "";
+    showSummary("overview", current.name, uiText("DECK OVERVIEW", "デッキ概要"), "", description);
+    updateCounts(queue.newCount, queue.learningCount, queue.reviewCount);
     const node = deckHome.get(current.id);
-    const remaining = (node?.newCount ?? 0) + (node?.learnCount ?? 0) + (node?.reviewCount ?? 0);
-    showSummary("overview", current.name, current.kind.case === "filtered" ? uiText("FILTERED DECK", "フィルターデッキ") : uiText("DECK OVERVIEW", "デッキ概要"),
-        remaining ? uiText("Ready to study", "学習できます") : uiText("No cards due", "期限のカードはありません"),
-        remaining ? uiText("Review the cards available now. Anki schedules them using your deck’s settings.", "現在利用できるカードを復習します。Anki がデッキの設定に従ってスケジュールします。")
-            : uiText("You’re caught up for now. You can still open the study session to see what’s next.", "現在はすべて完了しています。学習セッションを開いて次の予定を確認できます。"));
-    updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
-    byId("deck-actions").append(action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
+    if (node) {
+        for (const [id, difference] of [
+            ["new-count", node.newCount - queue.newCount],
+            ["learn-count", node.learnCount - queue.learningCount],
+            ["review-count", node.reviewCount - queue.reviewCount],
+        ] as const) {
+            if (!difference) continue;
+            const delta = document.createElement("small");
+            delta.textContent = difference > 0 ? `+${difference}` : String(difference);
+            delta.title = uiText("Difference from the deck list count", "デッキ一覧の枚数との差");
+            byId(id).append(delta);
+        }
+    }
+    const studyNow = action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary");
+    studyNow.id = "study-now";
+    const deckTools = document.createElement("div");
+    deckTools.className = "overview-tools";
+    deckTools.append(...deckHome.overviewActions(current));
+    byId("deck-actions").append(studyNow, deckTools);
+    if (!study.hidden) studyNow.focus();
 }
 
 async function startReview(): Promise<void> {
@@ -351,12 +372,14 @@ function showCompletion(info: CongratsInfoResponse): void {
         info.reviewRemaining ? uiText("You’ve reached today’s review limit.", "今日の復習上限に達しました。") : "",
         info.haveUserBuried || info.haveSchedBuried ? uiText("Some cards are buried.", "延期されたカードがあります。") : "",
     ].filter(Boolean).join(" ");
+    byId("counts").hidden = true;
     showSummary("congrats", current.name, uiText("SESSION COMPLETE", "セッション完了"), uiText("No cards due", "期限のカードはありません"),
         details || uiText("Congratulations! You’ve finished for now.", "おめでとうございます！現在の学習は完了です。"));
     const toolbar = byId("deck-actions");
     toolbar.append(
-        action(uiText("Back to overview", "概要へ戻る"), () => void run(async () => { showOverview(); title.focus(); }), "primary"),
-        action(uiText("Check for cards", "カードを確認"), () => void run(startReview)),
+        action(uiText("Back to decks", "デッキ一覧に戻る"), () => { location.hash = "#deck-home"; }, "primary"),
+        action(uiText("Check for cards", "カードを確認"), () => void run(showOverview)),
+        ...deckHome.overviewActions(current),
     );
     if (info.haveUserBuried || info.haveSchedBuried) {
         toolbar.append(action(uiText("Unbury cards", "延期を解除"), () => void run(() => commit(
@@ -373,7 +396,7 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     collectionDidChange("review");
     await refresh();
     if (view === "review" || view === "congrats") await startReview();
-    else if (view === "overview") showOverview();
+    else if (view === "overview") await showOverview();
     else showHome();
     byId("notice").textContent = uiText(`Undid ${operation}`, `${operation} を取り消しました`);
 }));
@@ -500,6 +523,12 @@ function studyShortcut(event: KeyboardEvent): void {
         return;
     }
     if (!ready || study.hidden || target?.closest?.("audio, video") || document.querySelector("dialog[open]")) return;
+    if (event.key.toLowerCase() === "s" && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        && !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false']), .editing")) {
+        event.preventDefault();
+        void run(view === "overview" ? startReview : showOverview);
+        return;
+    }
     reviewer.shortcuts(event);
 }
 
