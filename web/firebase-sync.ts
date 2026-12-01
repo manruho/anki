@@ -11,13 +11,22 @@ import {
 } from "@firebase/auth";
 import {
     connectFirestoreEmulator,
+    collection,
+    deleteDoc,
     doc,
     getDoc,
+    getDocFromServer,
+    getDocsFromServer,
     getFirestore,
-    setDoc,
+    limit,
+    query,
+    runTransaction,
+    serverTimestamp,
+    Timestamp,
+    where,
     type Firestore,
-} from "@firebase/firestore/lite";
-import { connectStorageEmulator, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
+} from "@firebase/firestore";
+import { connectStorageEmulator, deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
 
 const env: Record<string, string | undefined> = {
     VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -196,11 +205,45 @@ export async function readSnapshotMetadata(slotInput: string): Promise<SnapshotM
     return parseSnapshotMetadata(snapshot.data(), slot);
 }
 
+const retiredSnapshotGraceMs = 7 * 24 * 60 * 60 * 1000;
+
+// Older clients accept 64 hexadecimal characters and verify content against
+// sha256 separately. A fresh name ensures a retired object is never republished.
+function newSnapshotObjectName(): string {
+    const random = crypto.getRandomValues(new Uint8Array(32));
+    return [...random].map((byte) => byte.toString(16).padStart(2, "0")).join("") + ".colpkg";
+}
+
+async function pruneRetiredSnapshots(slot: string, user: SyncUser): Promise<void> {
+    const pointer = snapshotDocument(slot, user);
+    const retired = collection(pointer, "retiredSnapshots");
+    const publishedAt: unknown = (await getDocFromServer(pointer)).data()?.publishedAt;
+    if (!(publishedAt instanceof Timestamp)) return;
+    const cutoff = Timestamp.fromMillis(publishedAt.toMillis() - retiredSnapshotGraceMs);
+    const expired = await getDocsFromServer(query(retired,
+        where("retiredAt", "<=", cutoff),
+        limit(20),
+    ));
+    for (const entry of expired.docs) {
+        const objectName = entry.id;
+        if (!validSnapshotObjectName(objectName) || objectName === "latest.colpkg") continue;
+        requireUser(user.uid);
+        const current = await getDocFromServer(pointer);
+        if (current.data()?.objectName === objectName) continue;
+        try {
+            await deleteObject(snapshotObject(slot, user, objectName));
+        } catch (error) {
+            if ((error as { code?: string }).code !== "storage/object-not-found") throw error;
+        }
+        await deleteDoc(entry.ref);
+    }
+}
+
 export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expectedUid?: string): Promise<SnapshotMetadata> {
     const user = requireUser(expectedUid);
     const slot = normalizeSyncSlot(slotInput);
     const sha256 = await sha256Hex(bytes);
-    const objectName = `${sha256}.colpkg`;
+    const objectName = newSnapshotObjectName();
     const metadata: SnapshotMetadata = {
         formatVersion: 1,
         slot,
@@ -219,16 +262,27 @@ export async function uploadSnapshot(slotInput: string, bytes: Uint8Array, expec
             slot,
         },
     });
-    // Keep published objects available to restores that already read an older pointer.
-    await setDoc(snapshotDocument(slot, user), metadata);
+    const pointer = snapshotDocument(slot, user);
+    const retired = collection(pointer, "retiredSnapshots");
+    await runTransaction(pointer.firestore, async (transaction) => {
+        const previous = (await transaction.get(pointer)).data();
+        const previousName: unknown = previous?.objectName;
+        // Legacy clients can republish their content-addressed objects.
+        if (validSnapshotObjectName(previousName)
+            && previousName !== "latest.colpkg"
+            && previousName !== `${previous?.sha256}.colpkg`) {
+            transaction.set(doc(retired, previousName), { retiredAt: serverTimestamp() });
+        }
+        transaction.set(pointer, { ...metadata, publishedAt: serverTimestamp() });
+    });
+    // Cleanup failure does not undo a published snapshot.
+    await pruneRetiredSnapshots(slot, user).catch(() => {});
     return metadata;
 }
 
-export async function downloadSnapshot(slotInput: string): Promise<{ bytes: Uint8Array; metadata: SnapshotMetadata }> {
-    const slot = normalizeSyncSlot(slotInput);
-    const metadata = await readSnapshotMetadata(slot);
-    if (!metadata) throw new Error("No cloud snapshot exists for this sync slot yet.");
-    const buffer = await getBytes(snapshotObject(slot, requireUser(), metadata.objectName ?? "latest.colpkg"));
+export async function downloadSnapshot(metadata: SnapshotMetadata): Promise<Uint8Array> {
+    const user = requireUser(metadata.uploaderUid);
+    const buffer = await getBytes(snapshotObject(metadata.slot, user, metadata.objectName));
     const bytes = new Uint8Array(buffer);
     if (bytes.byteLength !== metadata.size) {
         throw new Error("The downloaded cloud snapshot size does not match its metadata.");
@@ -236,5 +290,6 @@ export async function downloadSnapshot(slotInput: string): Promise<{ bytes: Uint
     if (await sha256Hex(bytes) !== metadata.sha256) {
         throw new Error("The downloaded cloud snapshot failed its integrity check.");
     }
-    return { bytes, metadata };
+    requireUser(user.uid);
+    return bytes;
 }

@@ -72,7 +72,9 @@ The current **Cloud sync** feature is an experimental full-snapshot sync, not li
 
 7. Rebuild/redeploy the site, open **Cloud sync**, sign in with Google, and choose the same sync slot on every device. Use different slot names for independent collections or profiles.
 
-Firestore stores only snapshot metadata. The `.colpkg` snapshot is stored in Cloud Storage under the signed-in user’s UID. Do not place service-account credentials in the browser bundle or in repository variables.
+Restoring uses the snapshot shown in the dialog. Uploads also try to remove up to 20 snapshots retired in that slot at least seven days ago. Snapshots uploaded by older releases and orphaned files from failed uploads can be inspected and removed manually in Cloud Storage after checking that the slot no longer references them. Deploy the updated Firestore rules before enabling the new build.
+
+Firestore stores snapshot metadata and records when snapshots are retired. The `.colpkg` snapshot is stored in Cloud Storage under the signed-in user’s UID. Do not place service-account credentials in the browser bundle or in repository variables.
 
 The default rules allow any signed-in Google account to use its own UID-scoped area in that Firebase project. For a private single-user deployment, first sign in once, copy the account’s UID from **Authentication → Users**, and tighten both rules files with a condition such as `&& request.auth.uid == "YOUR_UID"` before deploying them.
 

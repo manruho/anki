@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const sampleApkg = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
+const deckReviewApkg = fileURLToPath(new URL("./deck-review.apkg", import.meta.url));
 const email = `sync-${Date.now()}@example.com`;
 
 test.skip(!process.env.ANKI_FIREBASE_EMULATOR_TEST, "requires Firebase emulators and an emulator-configured build");
@@ -61,9 +62,20 @@ test("uploads and restores a collection snapshot with Firebase emulators", async
 
     const restore = target.getByRole("button", { name: "Restore cloud snapshot" });
     await expect(restore).toBeEnabled();
+    const displayedHash = await target.getByText(/^SHA-256 /).textContent();
+
+    await source.getByRole("button", { name: "Close cloud sync" }).click();
+    await source.locator("#package").setInputFiles(deckReviewApkg);
+    await expect(source.getByText("Imported deck-review.apkg")).toBeVisible();
+    await source.getByRole("button", { name: "Cloud sync" }).click();
+    await source.getByRole("button", { name: "Upload current collection" }).click();
+    await expect(sourceDialog).toContainText(/Uploaded .+ to cloud sync slot “default”/, { timeout: 30_000 });
+    await expect(source.getByText(/^SHA-256 /)).not.toHaveText(displayedHash!);
+
     target.once("dialog", (dialog) => void dialog.accept());
     await restore.click();
     await expect(target.getByText("Restored the cloud snapshot and replaced the local collection.")).toBeVisible({ timeout: 30_000 });
+    await expect(target.getByText(/^SHA-256 /)).toHaveText(displayedHash!);
     await target.getByRole("button", { name: "Close cloud sync" }).click();
     await expect(target.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
     expect(targetErrors).toEqual([]);

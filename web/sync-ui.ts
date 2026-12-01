@@ -187,23 +187,24 @@ export function initSyncUI(host: SyncHost): { openSyncDialog: () => void } {
             errorText = "";
             statusText = `Uploaded ${formatBytes(uploaded.size)} to cloud sync slot “${uploaded.slot}”.`;
         });
+        const displayedSnapshot = metadata;
         const restore = el("button", {
             type: "button",
             className: "outlined",
             textContent: "Restore cloud snapshot",
-            disabled: busy || !metadata,
+            disabled: busy || !displayedSnapshot,
         });
         restore.onclick = () => {
+            if (!displayedSnapshot) return;
             if (!confirm("Replace the entire local collection with the cloud snapshot? A local safety backup is created first.")) return;
             void runWithCollection(async () => {
-                const currentSlot = service!.normalizeSyncSlot(slot);
-                const downloaded = await service!.downloadSnapshot(currentSlot);
-                const filename = `firebase-sync-${new Date(downloaded.metadata.uploadedAtMs).toISOString().replace(/[:.]/g, "-")}.colpkg`;
-                const copy = downloaded.bytes.slice();
+                const bytes = await service!.downloadSnapshot(displayedSnapshot);
+                const filename = `firebase-sync-${new Date(displayedSnapshot.uploadedAtMs).toISOString().replace(/[:.]/g, "-")}.colpkg`;
+                const copy = bytes.slice();
                 const file = new File([copy.buffer], filename, { type: "application/octet-stream" });
                 await importColpkgFile(file, true, true);
                 await host.onCollectionChanged("Restored cloud snapshot", "replace");
-                metadata = downloaded.metadata;
+                metadata = displayedSnapshot;
                 errorText = "";
                 statusText = "Restored the cloud snapshot and replaced the local collection.";
             });
