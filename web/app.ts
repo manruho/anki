@@ -439,6 +439,9 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !studying;
     editorPanel.hidden = !editing;
+    const adding = route?.page === "add-note" && route.noteId === undefined;
+    document.body.classList.toggle("adding-note", adding);
+    editorPanel.removeAttribute("aria-busy");
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
     replaceEditorPanel();
@@ -454,6 +457,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
         replaceEditorPanel(panel, notice);
+        if (adding) editorPanel.setAttribute("aria-busy", "true");
         const lifetime = panelLifetime = new AbortController();
         const changed = () => {
             collectionChanged = true;
@@ -470,6 +474,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
             }) : mountEditor(panel, {
                 ...deps,
                 noteId: editorRoute.noteId,
+                createDeck: deckHome.create,
                 selection,
                 signal: lifetime.signal,
                 refresh: async (selection) => {
@@ -478,9 +483,16 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
             });
         });
         mountedEditor = mounted.then((session) => {
-            if (panel.isConnected) activeEditor = session;
+            if (panel.isConnected) {
+                activeEditor = session;
+                editorPanel.removeAttribute("aria-busy");
+                if (adding && (document.activeElement === editorPanel || document.activeElement === document.body)) {
+                    panel.querySelector("textarea")?.focus();
+                }
+            }
             return session;
         }, (err) => {
+            if (panel.isConnected) editorPanel.removeAttribute("aria-busy");
             const error = errors();
             panel.append(error);
             showError(error, err);
@@ -493,6 +505,12 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
 
 function studyShortcut(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey) return;
+    if (event.key === "Escape" && document.body.classList.contains("adding-note")
+        && !document.querySelector("dialog[open], :popover-open")) {
+        event.preventDefault();
+        location.hash = "#deck-home";
+        return;
+    }
     const target = event.target as HTMLElement | null;
     if (event.key === "?" && !event.ctrlKey && !event.metaKey
         && !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])")

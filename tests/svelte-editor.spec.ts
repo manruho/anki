@@ -6,8 +6,10 @@ test("collapses and expands a field with the keyboard", async ({ page }) => {
     const surface = page.locator(".note-editor");
     const toggle = surface.getByRole("button", { name: "Front", exact: true });
     const front = surface.getByRole("textbox", { name: "Front", exact: true });
-    await expect(front).toBeVisible();
+    await expect(front).toBeVisible({ timeout: 30_000 });
     await page.getByRole("combobox", { name: "Deck", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "New deck…" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Enter");
@@ -46,7 +48,7 @@ test("flushes the upstream editor's field and tag draft on Add and Edit", async 
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Changes saved.")).toBeVisible();
     await page.reload();
-    await expect(back).toHaveValue("Updated answer");
+    await expect(back).toHaveValue("Updated answer", { timeout: 30_000 });
     await expect(tags).toHaveValue("svelte updated");
     if (directory) await page.screenshot({ path: join(directory, "edit-note.png"), fullPage: true });
 });

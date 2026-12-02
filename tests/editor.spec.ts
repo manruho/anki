@@ -85,8 +85,15 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
     await add.click();
     await expect(page.getByRole("alert")).toHaveText("Add at least one cloze deletion.");
     await field.selectText();
-    await page.getByRole("button", { name: "Cloze", exact: true }).click();
+    await field.press("Control+Shift+C");
     await expect(field).toHaveValue("{{c1::A cloze hides a phrase.}}");
+    await expect(field).toBeFocused();
+    await field.press("End");
+    await page.getByRole("button", { name: "Cloze with same number", exact: true }).click();
+    await expect(field).toBeFocused();
+    await page.keyboard.type("extra");
+    await expect(field).toHaveValue("{{c1::A cloze hides a phrase.}}{{c1::extra}}");
+    await field.fill("{{c1::A cloze hides a phrase.}}");
     await screenshot(page, "cloze-note.png");
     await add.click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
@@ -428,4 +435,35 @@ test("manages stock, cloned and edited note types and previews unsaved templates
     await expect(page.getByText("Note type deleted.")).toBeVisible();
     await expect(manager.getByRole("option", { name: /^Vocabulary trainer/ })).toHaveCount(0);
     await expect(manager.getByRole("option", { name: /^Vocabulary ·/ })).toHaveCount(1);
+});
+
+test("creates a destination deck while adding a note and renames it from the deck list", async ({ page }) => {
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    await expect(front).toBeFocused({ timeout: 30_000 });
+    await front.fill("A draft preserved while creating a deck.");
+    await page.getByRole("button", { name: "New deck…" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deck name").fill("Editor destination");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Deck", exact: true }).locator("option:checked"))
+        .toHaveText("Editor destination");
+    await expect(front).toHaveValue("A draft preserved while creating a deck.");
+    await expect(front).toBeFocused();
+    await page.keyboard.press("Control+Enter");
+    await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    const deckRow = page.locator(".deck-row").filter({
+        has: page.getByRole("button", { name: "Editor destination", exact: true }),
+    });
+    await deckRow.getByRole("button", { name: "Deck actions", exact: true }).click();
+    await dialog.getByRole("button", { name: "Rename deck", exact: true }).click();
+    await dialog.getByLabel("Deck name").fill("Renamed destination");
+    await dialog.getByRole("button", { name: "Rename", exact: true }).click();
+    const renamed = page.getByRole("button", { name: "Renamed destination", exact: true });
+    await expect(renamed).toBeVisible();
+    await page.reload();
+    await renamed.click();
+    await expect(page.locator("#new-count")).toHaveText("1");
 });

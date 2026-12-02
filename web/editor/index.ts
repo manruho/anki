@@ -19,6 +19,7 @@ export interface AddSelection {
 const editorWrite = { editorWrite: true, alertOnError: false };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
+    createDeck(onCreated: (id: bigint) => Promise<void>): void;
     noteId?: bigint;
     selection?: AddSelection;
     signal: AbortSignal;
@@ -65,9 +66,18 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const typeSelect = select(choices, String(note.notetypeId));
     const selectedDeck = decks.entries.find(({ id }) => String(id) === deps.selection?.deck);
     const deckSelect = select(decks.entries.map(({ id, name }) => ({ value: String(id), name })), String(selectedDeck?.id ?? defaults.deckId));
+    const newDeck = collectionWrite(button(uiText("New deck…", "新しいデッキ…"), () => deps.createDeck(async (id) => {
+        const { entries } = await getDeckNames({ includeFiltered: false }, readOnly);
+        if (!container.isConnected) return;
+        deckSelect.replaceChildren(...entries.map(({ id, name }) => new Option(name, String(id))));
+        deckSelect.value = String(id);
+        editors[0]?.focus();
+    })));
     const form = element("form");
     const controls = element("fieldset");
     const fields = element("div");
+    const clozeToolbar = row();
+    clozeToolbar.className = "cloze-toolbar";
     const conversion = element("div");
     const tags = element("input");
     tags.placeholder = uiText("Separate tags with spaces", "タグはスペースで区切ります");
@@ -75,7 +85,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const submit = collectionWrite(element("button", loadedNote ? uiText("Save changes", "変更を保存") : uiText("Add note", "ノートを追加")));
     submit.className = "primary";
     controls.append(row(label(uiText(loadedNote ? "Change note type" : "Note type", loadedNote ? "ノートタイプを変更" : "ノートタイプ"), typeSelect),
-        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect)] : [])), conversion, fields, submit);
+        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect), newDeck] : [])), conversion, clozeToolbar, fields, submit);
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
@@ -84,7 +94,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
 
     let editors: HTMLTextAreaElement[] = [];
     let readDraft: () => Pick<Note, "fields" | "tags">;
-    let pending: (() => Promise<void>) | undefined;
+    let pending: (() => Promise<HTMLElement | void>) | undefined;
     let conversionOpen = false;
     let addFields: string[] = [];
     let fieldLifetime = new AbortController();
@@ -99,7 +109,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const watcher = watchCollection(error, controls,
         () => !!pending || recorder.active || conversionOpen || addFields.slice(editors.length).some(Boolean) || !note.equals(draft()),
         () => deps.refresh(loadedNote ? undefined : { deck: deckSelect.value, noteType: typeSelect.value }));
-    const run = async (action: () => Promise<void>, retry = false) => {
+    const run = async (action: () => Promise<HTMLElement | void>, retry = false) => {
+        let focusTarget: HTMLElement | void = undefined;
         if (watcher.isStale()) return;
         controls.disabled = true;
         try {
@@ -108,7 +119,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 error.hidden = true;
                 message.textContent = "";
                 if (pending && !retry) return;
-                await (pending ?? action)();
+                focusTarget = await (pending ?? action)();
                 pending = undefined;
             });
         } catch (err) {
@@ -122,11 +133,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         } finally {
             controls.disabled = false;
             for (const control of controls.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>("input,select,textarea,button")) {
-                if (control !== submit) control.disabled = !watcher.isStale() && !!pending;
+                if (control !== submit) {
+                    control.disabled = control.getAttribute("aria-disabled") === "true" || !watcher.isStale() && !!pending;
+                }
             }
             submit.disabled = conversionOpen && !pending;
             submit.textContent = pending ? uiText("Retry saving", "保存を再試行") : submitLabel;
             if (watcher.isStale()) watcher.applyReadOnly();
+            else if (focusTarget?.checkVisibility()) focusTarget.focus();
         }
     };
     function draft(): Note {
@@ -150,6 +164,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             input.value = values[index] ?? "";
             return input;
         });
+        clozeToolbar.replaceChildren();
         const views = editors.map((input, index) => {
             const field = type.fields[index];
             const group = element("div");
@@ -167,10 +182,41 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 button(uiText("Italic", "斜体"), () => surround("<i>", "</i>")),
                 button(uiText("Underline", "下線"), () => surround("<u>", "</u>")),
             );
-            if (clozeFields.includes(index)) toolbar.append(button(uiText("Cloze", "穴埋め"), () => void run(async () => {
+            const canCloze = clozeFields.includes(index);
+            const insertCloze = (reuseNumber: boolean) => void run(async () => {
                 const { numbers } = await clozeNumbersInNote(draft(), readOnly);
-                surround(`{{c${Math.max(0, ...numbers) + 1}::`, "}}");
-            })));
+                const highest = Math.max(0, ...numbers);
+                surround(`{{c${reuseNumber ? Math.max(1, highest) : highest + 1}::`, "}}");
+                return input;
+            });
+            const clozeControls = row();
+            clozeControls.hidden = index !== 0;
+            clozeToolbar.append(clozeControls);
+            input.addEventListener("focus", () => {
+                for (const row of clozeToolbar.children) (row as HTMLElement).hidden = row !== clozeControls;
+            });
+            const cloze = button(uiText("Cloze", "穴埋め"), () => insertCloze(false));
+            const reuse = button(uiText("Cloze with same number", "同じ番号で穴埋め"), () => insertCloze(true));
+            for (const [control, kind, shortcut] of [
+                [cloze, "new", "Control+Shift+C Meta+Shift+C"],
+                [reuse, "reuse", "Control+Alt+Shift+C Meta+Alt+Shift+C"],
+            ] as const) {
+                control.dataset.cloze = kind;
+                control.setAttribute("aria-keyshortcuts", shortcut);
+                if (!canCloze) {
+                    control.setAttribute("aria-disabled", "true");
+                    control.disabled = true;
+                    control.title = uiText("Select a Cloze note type and a cloze field", "穴埋め問題のノートタイプと対象フィールドを選択してください");
+                }
+                clozeControls.append(control);
+            }
+            input.addEventListener("keydown", (event) => {
+                if (!canCloze || input.readOnly || input.disabled || controls.disabled ||
+                    event.isComposing || event.repeat || event.defaultPrevented ||
+                    !event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "c") return;
+                event.preventDefault();
+                insertCloze(event.altKey);
+            });
             const canEdit = () => !controls.disabled && !input.disabled && !input.readOnly && input.isConnected;
             function attach(files: File[], offset?: number) {
                 if (!files.length || !canEdit()) return;
@@ -224,7 +270,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 replacement.tags = note.tags;
                 note = replacement;
                 renderFields(addFields, previous.tags);
-                return;
+                return editors[0];
             }
             const info = await getChangeNotetypeInfo({ oldNotetypeId: note.notetypeId, newNotetypeId: next }, readOnly);
             const request = info.input!;
@@ -264,6 +310,15 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         }
     }
 
+    submit.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    form.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
+            event.altKey || event.repeat || event.isComposing || event.defaultPrevented ||
+            submit.disabled || controls.disabled) return;
+        event.preventDefault();
+        form.requestSubmit(submit);
+    });
+
     form.onsubmit = (event) => {
         event.preventDefault();
         if (recorder.active) {
@@ -293,7 +348,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             addFields = [];
             media.clear();
             renderFields();
-            editors[0]?.focus();
+            return editors[0];
         }, true);
     };
     return {
