@@ -9,8 +9,7 @@ import { action, byId, element, readOnly, type StudyActions } from "./study-ui";
 import { uiText } from "./ui-i18n";
 
 interface DeckHomeOptions extends StudyActions {
-    currentName: () => string;
-    select: (id: bigint, selectOnly?: boolean) => Promise<void>;
+    select: (id: bigint) => Promise<void>;
     changed: (notice: string, view?: "home" | "overview") => Promise<void>;
 }
 
@@ -46,8 +45,20 @@ function selectInput(options: readonly (readonly [string, string])[], value?: st
     return select;
 }
 
-export function createDeckHome({ run, commit, blocked, select, changed, currentName }: DeckHomeOptions) {
+export function createDeckHome({ run, commit, blocked, select, changed }: DeckHomeOptions) {
     const tree = byId("decks");
+    tree.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        if (!(event.target instanceof HTMLButtonElement) || !event.target.matches(".deck-name")) return;
+        const names = Array.from(tree.querySelectorAll<HTMLButtonElement>(".deck-name:enabled"));
+        const index = names.indexOf(event.target);
+        const next = names[index + (event.key === "ArrowUp" ? -1 : 1)];
+        if (next) {
+            event.preventDefault();
+            next.focus();
+        }
+    });
     const dialog = byId<HTMLDialogElement>("deck-dialog");
     const form = byId<HTMLFormElement>("deck-form");
     const dialogError = byId("dialog-error");
@@ -66,9 +77,6 @@ export function createDeckHome({ run, commit, blocked, select, changed, currentN
             event.preventDefault();
             if (!blocked()) void run(save);
         };
-        const cancel = byId("dialog-cancel");
-        if (form.querySelector("#create-deck-name")) cancel.before(ok);
-        else cancel.after(ok);
         dialog.showModal();
     }
 
@@ -80,24 +88,18 @@ export function createDeckHome({ run, commit, blocked, select, changed, currentN
     }
 
     function create(): void {
-        const name = input("text", currentName());
-        name.id = "create-deck-name";
-        edit(uiText("Create Deck", "デッキを作成"), "OK", [
-            field(uiText("New deck name:", "新しいデッキ名:"), name),
-        ], async () => {
-            const value = name.value.trim();
-            if (!value || Array.from(nodes.values()).some(({ path }) => path.toLowerCase() === value.toLowerCase())) {
-                dialog.close();
-                return;
-            }
-            await finish(async () => {
-                const deck = await newDeck({}, readOnly);
-                deck.name = value;
-                return addDeck(deck, readOnly);
-            }, uiText("Deck created", "デッキを作成しました"));
-        });
-        name.focus();
-        name.select();
+        const name = input("text");
+        name.required = true;
+        name.placeholder = uiText("Languages::Spanish", "言語::スペイン語");
+        edit(uiText("Create deck", "デッキを作成"), uiText("Create", "作成"), [
+            field(uiText("Deck name", "デッキ名"), name),
+            element("p", uiText("Use :: between names to create a subdeck.", "名前の間に :: を入れるとサブデッキを作成できます。")),
+        ], () => finish(async () => {
+            const deck = await newDeck({}, readOnly);
+            deck.name = name.value.trim();
+            if (!deck.name) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
+            return addDeck(deck, readOnly);
+        }, uiText("Deck created", "デッキを作成しました")));
     }
 
     function rename(deck: Deck): void {
@@ -263,12 +265,6 @@ export function createDeckHome({ run, commit, blocked, select, changed, currentN
         row.className = "deck-row";
         row.style.setProperty("--deck-depth", String(Math.min(Math.max(0, node.level - 1), 7)));
         const name = action(node.name, () => void run(() => select(node.deckId)), "deck-name");
-        row.addEventListener("click", (event) => {
-            if (!event.shiftKey || event.target instanceof Element && event.target.closest(".deck-collapse")) return;
-            event.preventDefault();
-            event.stopPropagation();
-            void run(() => select(node.deckId, true));
-        }, true);
         name.title = nodes.get(node.deckId)!.path;
         if (node.deckId === current) name.setAttribute("aria-current", "true");
         const parent = element("div");

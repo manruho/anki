@@ -13,30 +13,17 @@
   <link rel="manifest" href="./manifest.webmanifest" vite-ignore>
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" vite-ignore>
   <link rel="apple-touch-icon" href="./icons/icon-180.png" vite-ignore>
-  <link rel="stylesheet" href="./study-layout.css">
-  <script type="module" src="./deck-navigation.js"></script>
-  <script type="module" src="./add-layout.js"></script>
-  <link rel="stylesheet" href="./deck-window.css">
-  <script type="module" src="./deck-window.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#study-section">Skip to study card</a>
-  <header id="deck-window-header" class="deck-window-only">
-    <div class="deck-window-bar"><nav id="home-menus"></nav></div>
-  </header>
   <header class="top">
     <a id="home" class="brand" href="#deck-home"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
-    <button id="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="collection-menu">☰ Menu</button>
-    <div id="collection-menu">
-    <nav class="shell-nav primary-nav" aria-label="Collection">
+    <nav class="shell-nav" aria-label="Collection">
       <a id="study-link" href="#study" aria-current="page">Study</a>
-      <a id="add-note-link" href="#add-note">Add note</a>
+      <a id="io-link" href="#image-occlusion">Image Occlusion</a>
       <a id="browse-link" href="#browse">Browse</a>
       <a id="stats-link" href="#stats">Statistics</a>
-    </nav>
-    <div class="collection-tools">
-    <nav class="shell-nav" aria-label="Settings and tools">
-      <a id="io-link" href="#image-occlusion">Image Occlusion</a>
+      <a id="add-note-link" href="#add-note">Add note</a>
       <a id="note-types-link" href="#note-types">Note types</a>
       <a id="preferences-link" href="#preferences">Preferences</a>
       <a id="profiles-link" href="#profiles">Profiles</a>
@@ -60,8 +47,6 @@
       <button id="storage-trigger" class="ghost-button" type="button" aria-haspopup="dialog" aria-controls="storage-dialog">Offline &amp; storage</button>
       <button id="shortcuts-trigger" class="ghost-button icon-button" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     </div>
-  </div>
-  </div>
   </header>
   <div class="banners">
     <div id="update-banner" class="banner banner-info" role="status" aria-live="polite" hidden>
@@ -92,7 +77,7 @@
       <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
       <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
       <ul id="decks" aria-label="Deck tree"></ul>
-      <p id="home-today" class="deck-window-only" role="status"></p>
+      <p id="home-today"></p>
       <div id="deck-controls" class="deck-controls" hidden>
         <button id="new-deck" class="outlined" type="button">Create deck</button>
         <button id="new-filtered" class="outlined" type="button">Create filtered deck</button>
@@ -116,6 +101,7 @@
       <button id="retry-save" class="outlined" type="button" hidden>Retry saving</button>
       <div id="summary" class="card">
         <div id="empty" role="status">
+          <div class="empty-mark" aria-hidden="true">✧</div>
           <h2 id="empty-title">Opening your collection…</h2>
           <p id="empty-body">Starting the Anki engine in your browser.</p>
         </div>
@@ -131,14 +117,12 @@
           </label>
           <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter">Show answer <kbd aria-hidden="true">Space</kbd></button>
           <div id="ratings" tabindex="-1" hidden></div>
+          <a id="card-info" hidden>Card info</a>
           <a id="edit-note" href="#add-note" hidden>Edit note</a>
-        </div>
-        <details id="review-more"><summary>More ▾</summary>
-                  <a id="card-info" hidden>Card info</a>
           <a id="edit-io" hidden>Edit occlusions</a>
+        </div>
         <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
         <p id="review-shortcuts" class="shortcut-help"></p>
-        </details>
       </div>
       <button id="undo" class="outlined undo" type="button" hidden>Undo</button>
       <p id="notice" role="status" aria-live="polite"></p>
@@ -183,8 +167,6 @@
     <div id="dialog-body"></div>
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
-  <div id="home-commands" class="deck-window-only"></div>
-  <div id="deck-home-controls" class="deck-window-only"></div>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
 
 

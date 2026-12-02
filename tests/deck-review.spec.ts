@@ -6,7 +6,7 @@ const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)
 
 async function importDecks(page: Page, file = fixture): Promise<void> {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import File", exact: true })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
     await page.locator("#package").setInputFiles(file);
     await expect(page.getByText(/Imported (deck-review|sample)\.apkg/)).toBeVisible();
     if (file === fixture) await page.getByRole("button", { name: "Expand Languages" }).click();
@@ -21,6 +21,13 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await expect(row("Spanish").locator(".new")).toHaveText("20");
     await expect(row("Japanese").locator(".new")).toHaveText("2");
     await page.screenshot({ path: testInfo.outputPath("deck-home.png") });
+    const languages = sidebar.getByRole("button", { name: "Languages", exact: true });
+    const japanese = sidebar.getByRole("button", { name: "Japanese", exact: true });
+    await languages.focus();
+    await languages.press("ArrowDown");
+    await expect(japanese).toBeFocused();
+    await japanese.press("ArrowUp");
+    await expect(languages).toBeFocused();
 
     await collapse.click();
     await expect(sidebar.getByRole("button", { name: "Japanese" })).toHaveCount(0);
@@ -35,7 +42,7 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("color", "rgb(227, 234, 251)");
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("background-color", "rgb(28, 38, 57)");
     await dialog.getByLabel("Deck name").fill("Languages::Study project");
-    await dialog.getByRole("button", { name: "OK", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await theme.selectOption("system");
     await sidebar.getByRole("button", { name: "Study project" }).click();
     await page.getByRole("button", { name: "Rename deck" }).click();
@@ -85,10 +92,10 @@ test("opens an overview before reviewing, shows intervals, and undoes a keyboard
     await importDecks(page, sample);
     const frame = page.frameLocator('iframe[title="Study card"]');
     await page.getByRole("button", { name: "Sample · Geography", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Study now" })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Ready to study" })).toBeVisible();
     await expect(frame.getByText("What is the capital of Japan?")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("deck-overview.png") });
-    await page.keyboard.press("Space");
+    await page.getByRole("button", { name: "Study now" }).click();
     await expect(frame.getByText("What is the capital of Japan?")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("reviewer-question.png") });
     await page.keyboard.press("Space");
@@ -215,7 +222,6 @@ test("compares typed answers, reveals native hints, replays media and supports r
             setTimeout(() => { questionAudio.dataset.playlistAdvanced = "true"; }, 0);
         }, { once: true });
     });
-    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     const replay = page.getByRole("button", { name: "Replay audio" });
     await expect(replay).toBeVisible();
     await replay.click();

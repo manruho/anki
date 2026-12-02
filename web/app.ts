@@ -1,6 +1,6 @@
 import "@anki/routes/base.scss";
 import "./style.css";
-import { congratsInfo, getQueuedCards, emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, studiedToday, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, studiedToday, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { activeProfileId } from "./browser-settings";
@@ -42,8 +42,6 @@ const openSyncButton = byId<HTMLButtonElement>("open-sync");
 const packageInput = byId<HTMLInputElement>("package");
 const importScheduling = byId<HTMLInputElement>("import-scheduling");
 const mediaCheck = byId<HTMLButtonElement>("check-media");
-const mediaCheckParent = mediaCheck.parentElement!;
-const mediaCheckNext = mediaCheck.nextElementSibling;
 const undoButton = byId<HTMLButtonElement>("undo");
 const deckOptions = byId<HTMLAnchorElement>("deck-options");
 
@@ -102,7 +100,7 @@ function setBusy(value: boolean): void {
     mediaCheck.disabled = toolsDisabled;
     deckOptions.inert = blocked();
     for (const control of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "#study-view aside button:not(#import, #open-import, #open-export, #open-backups, #check-media), #deck-home-controls #deck-controls button, #study-section button, #study-section select, #deck-dialog button, #media-dialog .pwa-dialog-actions button",
+        "#study-view aside button:not(#import, #open-import, #open-export, #open-backups, #check-media), #study-section button, #study-section select, #deck-dialog button, #media-dialog .pwa-dialog-actions button",
     )) {
         control.disabled = value || (!!pending && pending.button !== control);
     }
@@ -159,8 +157,8 @@ function refreshStudyIfNeeded(): void {
         }
 
         async function showTarget(): Promise<void> {
-            if (target === "review") await startReview();
-            else if (target === "overview" || target === "congrats") await showOverview();
+            if (target === "review" || target === "congrats") await startReview();
+            else if (target === "overview") showOverview();
             else showHome();
             if (requested?.page === "deck-home") title.focus();
         }
@@ -200,14 +198,13 @@ const commit: Commit = async (operation, saved, retryButton) => {
 };
 
 const deckHome = createDeckHome({
-    currentName: () => current.name,
     run, commit, blocked,
-    select: async (id, selectOnly) => {
+    select: async (id) => {
         await commit(() => setCurrentDeck({ did: id }, readOnly), async () => {
             collectionDidChange("current-deck");
-            await changed("", selectOnly ? "home" : "overview");
+            await changed("", "overview");
         });
-        if (selectOnly) byId("decks").querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
+        title.focus();
     },
     changed,
 });
@@ -253,7 +250,10 @@ const reviewer = createReviewer({
         await updateUndo();
     },
     undo: () => undoButton.click(),
-    back: () => void run(showOverview),
+    back: () => void run(async () => {
+        showOverview();
+        title.focus();
+    }),
     onKeydown: studyShortcut,
 });
 
@@ -279,18 +279,18 @@ async function refresh(): Promise<void> {
     deckOptions.hidden = current.kind.case !== "normal";
     await deckHome.refresh(current.id);
     await updateUndo();
-    byId("home-today").textContent = (await studiedToday({}, readOnly)).val;
+    const activity = await studiedToday({}, readOnly).catch(() => undefined);
+    byId("home-today").textContent = activity?.val ?? "";
 }
 
 async function changed(notice: string, target?: "home" | "overview"): Promise<void> {
     await refresh();
-    if ((target ?? view) === "overview" || (!target && view === "congrats")) await showOverview();
+    if ((target ?? view) === "overview") showOverview();
     else if (target === "home" || (!target && view === "deck-home")) showHome();
     byId("notice").textContent = notice;
 }
 
 function setView(target: View): void {
-    study.dataset.page = target;
     view = target;
     viewDeckId = target === "deck-home" ? undefined : current.id;
     if (!ready || study.hidden) return;
@@ -316,36 +316,15 @@ function showHome(): void {
     byId("counts").hidden = true;
 }
 
-async function showOverview(): Promise<void> {
-    const queue = await getQueuedCards({ fetchLimit: 1 }, readOnly);
-    if (!queue.cards.length) {
-        showCompletion(await congratsInfo({}, readOnly));
-        return;
-    }
-    const description = current.kind.case === "normal" ? current.kind.value.description : "";
-    showSummary("overview", current.name, uiText("DECK OVERVIEW", "デッキ概要"), "", description);
-    updateCounts(queue.newCount, queue.learningCount, queue.reviewCount);
+function showOverview(): void {
     const node = deckHome.get(current.id);
-    if (node) {
-        for (const [id, difference] of [
-            ["new-count", node.newCount - queue.newCount],
-            ["learn-count", node.learnCount - queue.learningCount],
-            ["review-count", node.reviewCount - queue.reviewCount],
-        ] as const) {
-            if (!difference) continue;
-            const delta = document.createElement("small");
-            delta.textContent = difference > 0 ? `+${difference}` : String(difference);
-            delta.title = uiText("Difference from the deck list count", "デッキ一覧の枚数との差");
-            byId(id).append(delta);
-        }
-    }
-    const studyNow = action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary");
-    studyNow.id = "study-now";
-    const deckTools = document.createElement("div");
-    deckTools.className = "overview-tools";
-    deckTools.append(...deckHome.overviewActions(current));
-    byId("deck-actions").append(studyNow, deckTools);
-    if (!study.hidden) studyNow.focus();
+    const remaining = (node?.newCount ?? 0) + (node?.learnCount ?? 0) + (node?.reviewCount ?? 0);
+    showSummary("overview", current.name, current.kind.case === "filtered" ? uiText("FILTERED DECK", "フィルターデッキ") : uiText("DECK OVERVIEW", "デッキ概要"),
+        remaining ? uiText("Ready to study", "学習できます") : uiText("No cards due", "期限のカードはありません"),
+        remaining ? uiText("Review the cards available now. Anki schedules them using your deck’s settings.", "現在利用できるカードを復習します。Anki がデッキの設定に従ってスケジュールします。")
+            : uiText("You’re caught up for now. You can still open the study session to see what’s next.", "現在はすべて完了しています。学習セッションを開いて次の予定を確認できます。"));
+    updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
+    byId("deck-actions").append(action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
 }
 
 async function startReview(): Promise<void> {
@@ -374,14 +353,12 @@ function showCompletion(info: CongratsInfoResponse): void {
         info.reviewRemaining ? uiText("You’ve reached today’s review limit.", "今日の復習上限に達しました。") : "",
         info.haveUserBuried || info.haveSchedBuried ? uiText("Some cards are buried.", "延期されたカードがあります。") : "",
     ].filter(Boolean).join(" ");
-    byId("counts").hidden = true;
     showSummary("congrats", current.name, uiText("SESSION COMPLETE", "セッション完了"), uiText("No cards due", "期限のカードはありません"),
         details || uiText("Congratulations! You’ve finished for now.", "おめでとうございます！現在の学習は完了です。"));
     const toolbar = byId("deck-actions");
     toolbar.append(
-        action(uiText("Back to decks", "デッキ一覧に戻る"), () => { location.hash = "#deck-home"; }, "primary"),
-        action(uiText("Check for cards", "カードを確認"), () => void run(showOverview)),
-        ...deckHome.overviewActions(current),
+        action(uiText("Back to overview", "概要へ戻る"), () => void run(async () => { showOverview(); title.focus(); }), "primary"),
+        action(uiText("Check for cards", "カードを確認"), () => void run(startReview)),
     );
     if (info.haveUserBuried || info.haveSchedBuried) {
         toolbar.append(action(uiText("Unbury cards", "延期を解除"), () => void run(() => commit(
@@ -398,7 +375,7 @@ undoButton.onclick = () => void run(() => commit(() => undo({}, readOnly), async
     collectionDidChange("review");
     await refresh();
     if (view === "review" || view === "congrats") await startReview();
-    else if (view === "overview") await showOverview();
+    else if (view === "overview") showOverview();
     else showHome();
     byId("notice").textContent = uiText(`Undid ${operation}`, `${operation} を取り消しました`);
 }));
@@ -462,9 +439,6 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     const editing = route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !studying;
     editorPanel.hidden = !editing;
-    if (!editing && mediaCheck.parentElement !== mediaCheckParent) {
-        mediaCheckParent.insertBefore(mediaCheck, mediaCheckNext);
-    }
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
     replaceEditorPanel();
@@ -479,7 +453,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     if (moveFocus) editorPanel.focus();
     function mountPanel(selection?: AddSelection) {
         const panel = document.createElement("div");
-        replaceEditorPanel(panel, mediaCheck, notice);
+        replaceEditorPanel(panel, notice);
         const lifetime = panelLifetime = new AbortController();
         const changed = () => {
             collectionChanged = true;
@@ -528,12 +502,6 @@ function studyShortcut(event: KeyboardEvent): void {
         return;
     }
     if (!ready || study.hidden || target?.closest?.("audio, video") || document.querySelector("dialog[open]")) return;
-    if (event.key.toLowerCase() === "s" && !event.ctrlKey && !event.metaKey && !event.shiftKey
-        && !target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false']), .editing")) {
-        event.preventDefault();
-        void run(view === "overview" ? startReview : showOverview);
-        return;
-    }
     reviewer.shortcuts(event);
 }
 

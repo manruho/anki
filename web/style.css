@@ -172,15 +172,19 @@ aside { padding: 19px 16px; }
 #decks { max-height: 480px; overflow: auto; }
 .deck-row, .deck-legend { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 30px); gap: 4px; align-items: center; }
 .deck-legend { font-size: .7rem; color: var(--muted); text-align: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.deck-row { border-bottom: 1px solid var(--line); }
 .deck-name-group { display: flex; align-items: center; min-width: 0; margin-inline-start: calc(var(--deck-depth) * 14px); }
 #decks button { border: 0; background: none; text-align: start; overflow-wrap: anywhere; border-radius: 9px; color: var(--ink); padding: 8px 6px; min-height: 44px; }
 #decks .deck-collapse { padding-inline: 3px; flex: none; }
 #decks button:hover, #decks [aria-current="true"] { background: var(--blue-soft); color: var(--accent); }
 #decks [aria-current="true"] { font-weight: 700; }
 .deck-number { text-align: center; font-size: .78rem; font-variant-numeric: tabular-nums; }
+#home-today { margin: 10px 0 0; color: var(--muted); font-size: .8rem; }
+#home-today:empty { display: none; }
 .deck-number.new { color: #2046b8; }
 .deck-number.learning { color: #923c32; }
 .deck-number.due { color: #166447; }
+.deck-number[data-zero] { color: var(--muted); }
 .deck-controls { display: flex; gap: 6px; margin-top: 14px; }
 .deck-controls button { font-size: .77rem; padding-inline: 6px; }
 .import-area { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; text-align: center; }

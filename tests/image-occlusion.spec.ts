@@ -140,7 +140,6 @@ test("creates image occlusion masks (rect, ellipse, polygon, text), previews, sa
     await expect(cardFrame.locator("input#io-toggle-masks")).toBeChecked();
 
     // 9) Edit occlusions link opens the existing note in edit mode
-    await page.locator("#review-more > summary").click();
     await expect(page.locator("#edit-io")).toBeVisible();
     await page.locator("#edit-io").click();
     await expect(page).toHaveURL(/#image-occlusion\/\d+$/);

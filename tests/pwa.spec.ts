@@ -130,7 +130,6 @@ test("launches, studies, and persists reviews while completely offline", async (
     await page.locator("a.skip-link").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#study-section")).toBeFocused();
-    if (await page.locator("#review-more:not([open])").count()) await page.locator("#review-more > summary").click();
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Study", exact: true }).click();
@@ -431,7 +430,7 @@ test("does not report storage eviction after creating and undoing the first deck
     await page.getByRole("button", { name: "Create deck", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Deck name").fill("Temporary deck");
-    await dialog.getByRole("button", { name: "OK", exact: true }).click();
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
     const deck = page.getByRole("button", { name: "Temporary deck" });
     await expect(deck).toBeVisible();
     await page.getByRole("button", { name: /^Undo/ }).click();
