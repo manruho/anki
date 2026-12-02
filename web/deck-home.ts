@@ -47,6 +47,18 @@ function selectInput(options: readonly (readonly [string, string])[], value?: st
 
 export function createDeckHome({ run, commit, blocked, select, changed }: DeckHomeOptions) {
     const tree = byId("decks");
+    tree.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        if (!(event.target instanceof HTMLButtonElement) || !event.target.matches(".deck-name")) return;
+        const names = Array.from(tree.querySelectorAll<HTMLButtonElement>(".deck-name:enabled"));
+        const index = names.indexOf(event.target);
+        const next = names[index + (event.key === "ArrowUp" ? -1 : 1)];
+        if (next) {
+            event.preventDefault();
+            next.focus();
+        }
+    });
     const dialog = byId<HTMLDialogElement>("deck-dialog");
     const form = byId<HTMLFormElement>("deck-form");
     const dialogError = byId("dialog-error");
@@ -258,7 +270,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         const parent = element("div");
         parent.className = "deck-name-group";
         if (node.children.length) {
-            const collapse = action(node.collapsed ? "▸" : "▾", () => void run(() => commit(
+            const collapse = action(node.collapsed ? "+" : "−", () => void run(() => commit(
                 () => setDeckCollapsed({ deckId: node.deckId, collapsed: !node.collapsed }, readOnly),
                 async () => {
                     await refresh(current);
@@ -284,6 +296,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         ] as const) {
             const cell = element("span", String(count));
             cell.className = `deck-number ${key}`;
+            cell.toggleAttribute("data-zero", count === 0);
             cell.setAttribute("aria-label", `${count} ${label}`);
             row.append(cell);
         }

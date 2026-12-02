@@ -38,6 +38,7 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
     await page.screenshot({ path: testInfo.outputPath("revealed-answer.png") });
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
+    await expect(page.locator("#home-today")).toContainText(/Studied.*1.*card/s);
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible();
 
     await page.reload();

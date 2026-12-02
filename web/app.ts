@@ -1,6 +1,6 @@
 import "@anki/routes/base.scss";
 import "./style.css";
-import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, unburyDeck, undo } from "../.build/generated/backend";
+import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, studiedToday, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
 import { activeProfileId } from "./browser-settings";
@@ -279,6 +279,8 @@ async function refresh(): Promise<void> {
     deckOptions.hidden = current.kind.case !== "normal";
     await deckHome.refresh(current.id);
     await updateUndo();
+    const activity = await studiedToday({}, readOnly).catch(() => undefined);
+    byId("home-today").textContent = activity?.val ?? "";
 }
 
 async function changed(notice: string, target?: "home" | "overview"): Promise<void> {

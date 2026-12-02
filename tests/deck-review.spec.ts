@@ -21,6 +21,13 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await expect(row("Spanish").locator(".new")).toHaveText("20");
     await expect(row("Japanese").locator(".new")).toHaveText("2");
     await page.screenshot({ path: testInfo.outputPath("deck-home.png") });
+    const languages = sidebar.getByRole("button", { name: "Languages", exact: true });
+    const japanese = sidebar.getByRole("button", { name: "Japanese", exact: true });
+    await languages.focus();
+    await languages.press("ArrowDown");
+    await expect(japanese).toBeFocused();
+    await japanese.press("ArrowUp");
+    await expect(languages).toBeFocused();
 
     await collapse.click();
     await expect(sidebar.getByRole("button", { name: "Japanese" })).toHaveCount(0);
