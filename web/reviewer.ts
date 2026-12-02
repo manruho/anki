@@ -74,23 +74,62 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
     let flagMenu: HTMLSelectElement;
     const audio = createReviewerAudio();
 
-    function replaceFrame(source?: string): void {
+    async function showFrame(source: string): Promise<void> {
         const replacement = frame.cloneNode(false) as HTMLIFrameElement;
-        if (source === undefined) replacement.removeAttribute("srcdoc");
-        else replacement.srcdoc = source;
-        replacement.addEventListener("load", () => {
-            const doc = replacement.contentDocument;
-            if (frame !== replacement || !active || doc?.URL !== "about:srcdoc") return;
+        replacement.removeAttribute("id");
+        replacement.removeAttribute("title");
+        replacement.hidden = true;
+        replacement.srcdoc = source;
+        try {
+            await new Promise<void>((resolve, reject) => {
+                replacement.addEventListener("load", () => {
+                    if (replacement.contentDocument?.URL === "about:srcdoc") resolve();
+                    else reject(new Error("The study card could not be loaded."));
+                }, { once: true });
+                frame.before(replacement);
+            });
+            const doc = replacement.contentDocument!;
+            // Use the review surface as the canvas for both sides of the card.
+            const pageStyle = doc.createElement("style");
+            pageStyle.textContent = `
+                html, body.card {
+                    background: transparent !important;
+                    border: 0 !important;
+                    box-shadow: none !important;
+                    color-scheme: light;
+                }
+                /* The imported chemistry template wraps its content in a decorative panel. */
+                main.panel:has(> .unit + .prompt) {
+                    background: transparent !important;
+                    border: 0 !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                    padding: 0;
+                }
+                hr#answer { visibility: hidden; }
+            `;
+            doc.head.append(pageStyle);
             doc.addEventListener("keydown", onKeydown);
-            if (doc.querySelector("svg#image-occlusion-svg")) {
-                editIo.href = routeHref({ page: "image-occlusion", noteId: active.card.noteId });
-                editIo.hidden = false;
-            }
-            replayButton.hidden = !playlist(true, true).length;
-            if (active.autoplay && !reviewer.closest("[hidden]")) audio.play(playlist(false));
-        });
-        frame.replaceWith(replacement);
-        frame = replacement;
+            stopReplay();
+            replacement.title = frame.title;
+            frame.remove();
+            frame = replacement;
+            frame.id = "card-content";
+            frame.hidden = false;
+        } catch (error) {
+            replacement.remove();
+            throw error;
+        }
+    }
+
+    function activateFrame(): void {
+        if (!active) return;
+        if (frame.contentDocument?.querySelector("svg#image-occlusion-svg")) {
+            editIo.href = routeHref({ page: "image-occlusion", noteId: active.card.noteId });
+            editIo.hidden = false;
+        }
+        replayButton.hidden = !playlist(true, true).length;
+        if (active.autoplay && !reviewer.closest("[hidden]")) audio.play(playlist(false));
     }
 
     function players(): HTMLMediaElement[] {
@@ -135,8 +174,18 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
         active = undefined;
         answerShown = false;
         stopReplay();
-        if (frame.hasAttribute("srcdoc")) replaceFrame();
         reviewer.hidden = true;
+        if (frame.hasAttribute("srcdoc")) {
+            // Clear with a fresh frame so the blank document does not enter browser history.
+            const blank = frame.cloneNode(false) as HTMLIFrameElement;
+            blank.removeAttribute("srcdoc");
+            frame.replaceWith(blank);
+            frame = blank;
+        }
+        resetControls();
+    }
+
+    function resetControls(): void {
         reveal.hidden = true;
         editNote.hidden = true;
         editIo.hidden = true;
@@ -149,38 +198,45 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
     }
 
     async function next(): Promise<void> {
-        clear();
-        reviewer.hidden = false;
-        tools.append(action(uiText("Back to overview", "概要へ戻る"), back));
-        shortcutHelp.textContent = "";
-        const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
-        counts(queued.newCount, queued.learningCount, queued.reviewCount);
-        const item = queued.cards[0];
-        if (!item?.card || !item.states) {
-            finished(await congratsInfo({}, readOnly));
-            return;
+        stopReplay();
+        try {
+            const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
+            const item = queued.cards[0];
+            if (!item?.card || !item.states) {
+                finished(await congratsInfo({}, readOnly));
+                return;
+            }
+            const card = item.card;
+            const [rendered, deck, hideButtons] = await Promise.all([
+                renderExistingCard({ cardId: card.id, partialRender: true }, readOnly),
+                getDeck({ did: card.originalDeckId || card.deckId }, readOnly),
+                getConfigBool({ key: ConfigKey_Bool.HIDE_AUDIO_PLAY_BUTTONS }, readOnly),
+            ]);
+            const config = deck.kind.case === "normal"
+                ? (await getDeckConfig({ dcid: deck.kind.value.configId }, readOnly)).config : undefined;
+            const { question, requiresTyping, renderAnswer, questionAudio, answerAudio } =
+                await renderCardContent(rendered, card.templateIdx, card.noteId, hideButtons.val);
+            await showFrame(question);
+            resetControls();
+            answerShown = false;
+            reviewer.hidden = false;
+            counts(queued.newCount, queued.learningCount, queued.reviewCount);
+            tools.append(action(uiText("Back to overview", "概要へ戻る"), back));
+            active = { card, states: item.states, renderAnswer, questionAudio, answerAudio, startedAt: performance.now(),
+                autoplay: !config?.disableAutoplay, replayQuestion: !config?.skipQuestionWhenReplayingAnswer };
+            showTools(card.flags & 7);
+            reveal.hidden = false;
+            editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
+            editNote.hidden = false;
+            cardInfo.href = routeHref({ page: "card-info", id: card.id });
+            cardInfo.hidden = false;
+            typedLabel.hidden = !requiresTyping;
+            activateFrame();
+            if (requiresTyping && !reviewer.closest("[hidden]")) typed.focus();
+        } catch (error) {
+            clear();
+            throw error;
         }
-        const card = item.card;
-        const [rendered, deck, hideButtons] = await Promise.all([
-            renderExistingCard({ cardId: card.id, partialRender: true }, readOnly),
-            getDeck({ did: card.originalDeckId || card.deckId }, readOnly),
-            getConfigBool({ key: ConfigKey_Bool.HIDE_AUDIO_PLAY_BUTTONS }, readOnly),
-        ]);
-        const config = deck.kind.case === "normal"
-            ? (await getDeckConfig({ dcid: deck.kind.value.configId }, readOnly)).config : undefined;
-        const { question, requiresTyping, renderAnswer, questionAudio, answerAudio } =
-            await renderCardContent(rendered, card.templateIdx, card.noteId, hideButtons.val);
-        active = { card, states: item.states, renderAnswer, questionAudio, answerAudio, startedAt: performance.now(),
-            autoplay: !config?.disableAutoplay, replayQuestion: !config?.skipQuestionWhenReplayingAnswer };
-        showTools(card.flags & 7);
-        replaceFrame(question);
-        reveal.hidden = false;
-        editNote.href = routeHref({ page: "add-note", noteId: card.noteId });
-        editNote.hidden = false;
-        cardInfo.href = routeHref({ page: "card-info", id: card.id });
-        cardInfo.hidden = false;
-        typedLabel.hidden = !requiresTyping;
-        if (requiresTyping) typed.focus();
     }
 
     async function revealAnswer(): Promise<void> {
@@ -189,8 +245,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
         const [intervals, source] = await Promise.all([
             showIntervals() ? describeNextStates(states, readOnly) : undefined, renderAnswer(typed.value),
         ]);
-        stopReplay();
-        replaceFrame(source);
+        await showFrame(source);
         answerShown = true;
         reveal.hidden = true;
         typedLabel.hidden = true;
@@ -214,6 +269,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
             ratings.append(button);
         }
         ratings.hidden = false;
+        activateFrame();
         ratings.focus();
     }
 

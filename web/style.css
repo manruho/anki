@@ -447,3 +447,15 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; margin: 24px
     :root { --line: #8c9bb3; --muted: #344157; }
     button:focus-visible, a:focus-visible { outline-width: 4px; }
 }
+
+#decks .deck-row-menu { flex: none; margin-inline-start: auto; }
+.deck-row-actions { display: grid; gap: 6px; }
+#card-content { background: transparent; }
+#ratings:focus-visible, #study-section:has(#reviewer:not([hidden])):focus-visible { outline: none; }
+.adding-note #study-view { grid-template-columns: minmax(0, 1fr); }
+/* Keep collection tools available below the editor without showing the deck tree. */
+.adding-note #study-view > aside { grid-row: 2; }
+.adding-note #study-view > aside > :not(.import-area) { display: none; }
+.adding-note #study-view > aside .import-area { border: 0; margin-top: 0; padding-top: 0; }
+.adding-note #editor-panel[aria-busy="true"] > div { visibility: hidden; }
+.cloze-toolbar button[aria-disabled="true"] { opacity: .5; }

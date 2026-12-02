@@ -1,6 +1,6 @@
 import {
     addDeck, addOrUpdateFilteredDeck, customStudy, customStudyDefaults, deckTree,
-    emptyFilteredDeck, filteredDeckOrderLabels, getOrCreateFilteredDeck, newDeck,
+    emptyFilteredDeck, filteredDeckOrderLabels, getDeck, getOrCreateFilteredDeck, newDeck,
     rebuildFilteredDeck, removeDecks, renameDeck, reparentDecks, setDeckCollapsed,
 } from "../.build/generated/backend";
 import { Deck_Filtered_SearchTerm, type Deck, type DeckTreeNode } from "../.build/generated/anki/decks_pb";
@@ -77,6 +77,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             event.preventDefault();
             if (!blocked()) void run(save);
         };
+        byId("dialog-cancel").hidden = false;
         dialog.showModal();
     }
 
@@ -87,19 +88,24 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         }, ok);
     }
 
-    function create(): void {
+    function create(onCreated?: (id: bigint) => Promise<void>): void {
+        if (blocked() || dialog.open) return;
         const name = input("text");
         name.required = true;
         name.placeholder = uiText("Languages::Spanish", "言語::スペイン語");
         edit(uiText("Create deck", "デッキを作成"), uiText("Create", "作成"), [
             field(uiText("Deck name", "デッキ名"), name),
             element("p", uiText("Use :: between names to create a subdeck.", "名前の間に :: を入れるとサブデッキを作成できます。")),
-        ], () => finish(async () => {
+        ], () => commit(async () => {
             const deck = await newDeck({}, readOnly);
             deck.name = name.value.trim();
             if (!deck.name) throw new Error(uiText("Enter a deck name.", "デッキ名を入力してください。"));
             return addDeck(deck, readOnly);
-        }, uiText("Deck created", "デッキを作成しました")));
+        }, async ({ id }) => {
+            dialog.close();
+            await changed(uiText("Deck created", "デッキを作成しました"));
+            await onCreated?.(id);
+        }, ok));
     }
 
     function rename(deck: Deck): void {
@@ -237,12 +243,16 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         });
     }
 
-    function overviewActions(deck: Deck): HTMLElement[] {
-        const items = [
+    function managementActions(deck: Deck): HTMLElement[] {
+        return [
             action(uiText("Rename deck", "デッキ名を変更"), () => { if (!blocked()) rename(deck); }),
             action(uiText("Move deck", "デッキを移動"), () => { if (!blocked()) move(deck); }),
             action(uiText("Delete deck", "デッキを削除"), () => { if (!blocked()) remove(deck); }),
         ];
+    }
+
+    function overviewActions(deck: Deck): HTMLElement[] {
+        const items = managementActions(deck);
         if (deck.kind.case === "filtered") {
             items.push(
                 action(uiText("Edit filter", "フィルターを編集"), () => void run(() => filtered(deck.id))),
@@ -282,7 +292,26 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             collapse.setAttribute("aria-expanded", String(!node.collapsed));
             parent.append(collapse);
         }
-        parent.append(name);
+        const options = action("⚙", () => void run(async () => {
+            const deck = await getDeck({ did: node.deckId }, readOnly);
+            const actions = element("div");
+            actions.className = "deck-row-actions";
+            if (deck.kind.case === "normal") {
+                const link = element("a", uiText("Deck options", "デッキオプション"));
+                link.href = `#deck-options/${deck.id}`;
+                actions.append(link);
+            }
+            actions.append(...managementActions(deck));
+            actions.addEventListener("click", (event) => {
+                if (event.target instanceof Element && event.target.closest("a, button")) dialog.close();
+            }, { capture: true });
+            edit(deck.name, uiText("Close", "閉じる"), [actions], async () => { dialog.close(); });
+            byId("dialog-cancel").hidden = true;
+        }), "deck-row-menu");
+        options.setAttribute("aria-label", uiText("Deck actions", "デッキの操作"));
+        options.setAttribute("aria-description", name.title);
+        options.setAttribute("aria-haspopup", "dialog");
+        parent.append(name, options);
         if (node.filtered) {
             const icon = element("span", "◈");
             icon.title = uiText("Filtered deck", "フィルターデッキ");
@@ -325,5 +354,5 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
     byId("new-deck").onclick = () => { if (!blocked()) create(); };
     byId("new-filtered").onclick = () => void run(() => filtered());
     const hasStudyDecks = () => nodes.size > 0 && (nodes.size !== 1 || !nodes.has(1n) || !!nodes.get(1n)?.node.totalInDeck);
-    return { refresh, overviewActions, hasStudyDecks, get: (id: bigint) => nodes.get(id)?.node };
+    return { create, refresh, overviewActions, hasStudyDecks, get: (id: bigint) => nodes.get(id)?.node };
 }
