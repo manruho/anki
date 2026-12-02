@@ -1,7 +1,7 @@
 import {
     addNote, changeNotetype, clozeNumbersInNote, defaultsForAdding, getChangeNotetypeInfo,
     getClozeFieldOrds, getDeckNames, getNote, getNotetype, getNotetypeNames, newNote,
-    noteFieldsCheck, updateNotes,
+    noteFieldsCheck, searchNotes, updateNotes,
 } from "../../.build/generated/backend";
 import { Note, NoteFieldsCheckResponse_State as FieldState } from "../../.build/generated/anki/notes_pb";
 import type { Notetype } from "../../.build/generated/anki/notetypes_pb";
@@ -96,12 +96,25 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         history.setAttribute("popover", "auto");
         history.className = "note-history";
         history.append(recent, open);
-        history.addEventListener("beforetoggle", () => {
-            recent.replaceChildren(...deps.recentNotes.map((id) => {
-                const link = element("a", uiText(`Note ${id}`, `ノート ${id}`));
-                link.href = `#edit-note/${id}`;
-                return link;
-            }));
+        let historyRequest = 0;
+        history.addEventListener("beforetoggle", async (event) => {
+            const request = ++historyRequest;
+            if (event.newState !== "open") return;
+            recent.replaceChildren();
+            const notes = [...deps.recentNotes];
+            if (!notes.length) return;
+            try {
+                const { ids } = await searchNotes({ search: `nid:${notes.join(",")}` }, readOnly);
+                if (request !== historyRequest || deps.signal.aborted) return;
+                const existing = new Set(ids);
+                recent.replaceChildren(...notes.filter((id) => existing.has(id)).map((id) => {
+                    const link = element("a", uiText(`Note ${id}`, `ノート ${id}`));
+                    link.href = `#edit-note/${id}`;
+                    return link;
+                }));
+            } catch (err) {
+                if (request === historyRequest && !deps.signal.aborted) showError(error, err);
+            }
         });
         const historyButton = element("button", uiText("History", "履歴"));
         historyButton.type = "button";
