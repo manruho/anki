@@ -91,6 +91,7 @@ test("rolls back an attachment when its storage write exceeds quota", async ({ p
     await front.fill("Draft survives attachment failure");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Open note", exact: true }).click();
     await page.reload();
     await expect(front).toHaveValue("Draft survives attachment failure");
@@ -149,6 +150,7 @@ test(repeatedAudio
     await page.evaluate(() => localStorage.setItem("partial-attachment-save", "true"));
     await save.click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
+    await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Open note", exact: true }).click();
     await page.reload();
     await expect(front).toHaveValue(`Partial save [sound:first-attachment.wav][sound:${second.name}]`);
@@ -228,6 +230,7 @@ test("drops media at the pointer without replacing an earlier field selection", 
     const point = await front.evaluate((field: HTMLTextAreaElement) => {
         field.setSelectionRange(0, 9);
         field.style.font = "20px/28px monospace";
+        field.style.height = "105px";
         const bounds = field.getBoundingClientRect();
         const style = getComputedStyle(field);
         return {
