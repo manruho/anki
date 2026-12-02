@@ -471,3 +471,43 @@ test("creates a destination deck while adding a note and renames it from the dec
     await renamed.click();
     await expect(page.locator("#new-count")).toHaveText("1");
 });
+
+test("omits deleted notes from Add history and keeps existing notes", async ({ page }) => {
+    await page.goto("./#add-note");
+    const front = page.getByLabel("Front", { exact: true });
+    const added = page.getByText(/^Note added · ID /);
+    const add = page.getByRole("button", { name: "Add note", exact: true });
+    await front.fill("A note to keep", { timeout: 30_000 });
+    await add.click();
+    await expect(added).toBeVisible();
+    const kept = await page.getByLabel("Note ID").inputValue();
+
+    await page.getByRole("button", { name: "New deck…" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deck name").fill("Temporary history deck");
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Deck", exact: true }).locator("option:checked"))
+        .toHaveText("Temporary history deck");
+    await front.fill("A note to remove");
+    await add.click();
+    await expect(added).toBeVisible();
+    const removed = await page.getByLabel("Note ID").inputValue();
+    const history = page.getByRole("button", { name: "History", exact: true });
+    const removedLink = page.getByRole("link", { name: `Note ${removed}`, exact: true });
+    await history.click();
+    await expect(removedLink).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Temporary history deck", exact: true }).click();
+    await page.getByRole("button", { name: "Delete deck", exact: true }).click();
+    await dialog.getByRole("button", { name: "Delete deck", exact: true }).click();
+    await expect(page.getByText("Deck deleted", { exact: true })).toBeVisible();
+
+    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await history.click();
+    const keptLink = page.getByRole("link", { name: `Note ${kept}`, exact: true });
+    await expect(keptLink).toBeVisible();
+    await expect(removedLink).toHaveCount(0);
+    await keptLink.click();
+    await expect(front).toHaveValue("A note to keep");
+});
