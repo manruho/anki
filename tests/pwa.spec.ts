@@ -119,6 +119,7 @@ test("launches, studies, and persists reviews while completely offline", async (
     await page.reload();
 
     await expect(page.locator("#connection-label")).toHaveText("Offline mode", { timeout: 30_000 });
+    await page.getByRole("link", { name: "Anki Study Room" }).click();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Study now" }).click();
@@ -530,6 +531,14 @@ test("renders cleanly with touch-friendly targets on mobile viewports", async ({
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
 
+    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const theme = page.getByRole("combobox", { name: "Theme" });
+    await expect(theme).toBeHidden();
+    await menu.click();
+    await expect(theme).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(theme).toBeHidden();
+    await expect(menu).toBeFocused();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(overflow).toBe(false);
 

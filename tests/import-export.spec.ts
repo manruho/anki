@@ -655,7 +655,7 @@ test("notifies an open note editor when a backup is restored from collection too
     await page.click("#tools-dialog-close");
 
     // 2. Open the note in the editor and make an unsaved edit
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await openDeckStudy(page, "Default");
     await expect(page.locator("#edit-note")).toBeVisible({ timeout: 20_000 });
     await page.locator("#edit-note").click();
@@ -731,6 +731,7 @@ test("clears browser selection/preview and queues refresh on collection replacem
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
 
     // 3. Open Browse, select the post-backup card, and verify preview is showing it
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("link", { name: "Browse", exact: true }).click();
     const results = page.getByRole("region", { name: "Search results" });
     await expect(results.getByText("After Backup Browser Card")).toBeVisible({ timeout: 20_000 });

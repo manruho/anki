@@ -20,6 +20,7 @@ const editorWrite = { editorWrite: true, alertOnError: false };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     createDeck(onCreated: (id: bigint) => Promise<void>): void;
+    recentNotes: bigint[];
     noteId?: bigint;
     selection?: AddSelection;
     signal: AbortSignal;
@@ -76,8 +77,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const form = element("form");
     const controls = element("fieldset");
     const fields = element("div");
-    const clozeToolbar = row();
-    clozeToolbar.className = "cloze-toolbar";
+    const fieldToolbar = element("div");
+    fieldToolbar.className = "field-toolbar";
     const conversion = element("div");
     const tags = element("input");
     tags.placeholder = uiText("Separate tags with spaces", "タグはスペースで区切ります");
@@ -85,10 +86,37 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const submit = collectionWrite(element("button", loadedNote ? uiText("Save changes", "変更を保存") : uiText("Add note", "ノートを追加")));
     submit.className = "primary";
     controls.append(row(label(uiText(loadedNote ? "Change note type" : "Note type", loadedNote ? "ノートタイプを変更" : "ノートタイプ"), typeSelect),
-        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect), newDeck] : [])), conversion, clozeToolbar, fields, submit);
+        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect), newDeck] : [])), conversion, fieldToolbar, fields, submit);
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
+    if (!loadedNote) {
+        const recent = element("div");
+        const history = element("div");
+        history.setAttribute("popover", "auto");
+        history.className = "note-history";
+        history.append(recent, open);
+        history.addEventListener("beforetoggle", () => {
+            recent.replaceChildren(...deps.recentNotes.map((id) => {
+                const link = element("a", uiText(`Note ${id}`, `ノート ${id}`));
+                link.href = `#edit-note/${id}`;
+                return link;
+            }));
+        });
+        const historyButton = element("button", uiText("History", "履歴"));
+        historyButton.type = "button";
+        historyButton.popoverTargetElement = history;
+        container.append(history);
+        const close = element("a", uiText("Close", "閉じる"));
+        close.href = "#deck-home";
+        const help = element("a", uiText("Help", "ヘルプ"));
+        help.href = "https://docs.ankiweb.net/editing.html";
+        help.target = "_blank";
+        help.rel = "noopener";
+        const actions = row(help, submit, historyButton, close);
+        actions.classList.add("add-actions");
+        controls.append(actions);
+    }
     form.append(controls);
     container.append(form);
 
@@ -164,7 +192,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             input.value = values[index] ?? "";
             return input;
         });
-        clozeToolbar.replaceChildren();
+        fieldToolbar.replaceChildren();
         const views = editors.map((input, index) => {
             const field = type.fields[index];
             const group = element("div");
@@ -181,6 +209,9 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 button(uiText("Bold", "太字"), () => surround("<b>", "</b>")),
                 button(uiText("Italic", "斜体"), () => surround("<i>", "</i>")),
                 button(uiText("Underline", "下線"), () => surround("<u>", "</u>")),
+                button(uiText("Superscript", "上付き文字"), () => surround("<sup>", "</sup>")),
+                button(uiText("Subscript", "下付き文字"), () => surround("<sub>", "</sub>")),
+                button(uiText("Insert inline math", "数式を挿入"), () => surround("\\(", "\\)")),
             );
             const canCloze = clozeFields.includes(index);
             const insertCloze = (reuseNumber: boolean) => void run(async () => {
@@ -189,12 +220,14 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 surround(`{{c${reuseNumber ? Math.max(1, highest) : highest + 1}::`, "}}");
                 return input;
             });
-            const clozeControls = row();
-            clozeControls.hidden = index !== 0;
-            clozeToolbar.append(clozeControls);
-            input.addEventListener("focus", () => {
-                for (const row of clozeToolbar.children) (row as HTMLElement).hidden = row !== clozeControls;
-            });
+            if (!loadedNote) {
+                toolbar.hidden = index !== 0;
+                fieldToolbar.append(toolbar);
+                input.addEventListener("focus", () => {
+                    if (recorder.active) return;
+                    for (const row of fieldToolbar.children) (row as HTMLElement).hidden = row !== toolbar;
+                });
+            }
             const cloze = button(uiText("Cloze", "穴埋め"), () => insertCloze(false));
             const reuse = button(uiText("Cloze with same number", "同じ番号で穴埋め"), () => insertCloze(true));
             for (const [control, kind, shortcut] of [
@@ -208,7 +241,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                     control.disabled = true;
                     control.title = uiText("Select a Cloze note type and a cloze field", "穴埋め問題のノートタイプと対象フィールドを選択してください");
                 }
-                clozeControls.append(control);
+                toolbar.append(control);
             }
             input.addEventListener("keydown", (event) => {
                 if (!canCloze || input.readOnly || input.disabled || controls.disabled ||
@@ -229,7 +262,24 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             }
             bindAttachments(input, toolbar, field.name, canEdit, attach);
             toolbar.append(recorder.control(index, field.name, canEdit, (file) => attach([file])));
-            group.append(input, toolbar, fieldImages(input, fieldLifetime.signal, media));
+            group.append(input);
+            if (loadedNote) {
+                group.append(toolbar);
+            } else {
+                const tools = button(uiText(`Field tools for ${field.name}`, `${field.name} の編集ツール`), () => {
+                    input.focus();
+                    fieldToolbar.querySelector<HTMLElement>(":scope > :not([hidden]) button:not([disabled], [hidden])")?.focus();
+                });
+                tools.classList.add("visually-hidden-focusable");
+                group.append(tools);
+                toolbar.addEventListener("keydown", (event) => {
+                    if (event.key === "Escape") {
+                        event.preventDefault();
+                        input.focus();
+                    }
+                });
+            }
+            group.append(fieldImages(input, fieldLifetime.signal, media));
             return group;
         });
         readDraft = mountSurface(fields, views, editors, tags, tagControl, {
@@ -343,6 +393,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             deps.changed();
             message.textContent = loadedNote ? uiText("Changes saved.", "変更を保存しました。") : uiText(`Note added · ID ${noteId}`, `ノートを追加しました · ID ${noteId}`);
             idInput.value = String(noteId);
+            if (!loadedNote) {
+                deps.recentNotes.unshift(noteId);
+                if (deps.recentNotes.length > 10) deps.recentNotes.pop();
+            }
             note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
             if (!loadedNote) note.tags = updated.tags;
             addFields = [];

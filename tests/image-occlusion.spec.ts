@@ -5,6 +5,7 @@ import { RenderCardResponse, RenderedTemplateNode } from "../.build/generated/an
 test("keeps the Image Occlusion note tabs usable after visiting Add note", async ({ page }) => {
     await page.goto("./#add-note");
     await expect(page.locator(".note-editor").getByRole("textbox", { name: "Front", exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.locator("#io-link").click();
     await page.locator("#io-sample-image").click();
     const stage = page.locator(".io-editor-stage[data-loaded='true']");
