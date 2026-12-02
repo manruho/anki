@@ -89,15 +89,8 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
                 frame.before(replacement);
             });
             const doc = replacement.contentDocument!;
-            // Use the review surface as the canvas for both sides of the card.
             const pageStyle = doc.createElement("style");
             pageStyle.textContent = `
-                html, body.card {
-                    background: transparent !important;
-                    border: 0 !important;
-                    box-shadow: none !important;
-                    color-scheme: light;
-                }
                 /* The imported chemistry template wraps its content in a decorative panel. */
                 main.panel:has(> .unit + .prompt) {
                     background: transparent !important;
@@ -106,7 +99,6 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
                     box-shadow: none !important;
                     padding: 0;
                 }
-                hr#answer { visibility: hidden; }
             `;
             doc.head.append(pageStyle);
             doc.addEventListener("keydown", onKeydown);
@@ -203,6 +195,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
             const queued = await getQueuedCards({ fetchLimit: 1 }, readOnly);
             const item = queued.cards[0];
             if (!item?.card || !item.states) {
+                counts(queued.newCount, queued.learningCount, queued.reviewCount);
                 finished(await congratsInfo({}, readOnly));
                 return;
             }

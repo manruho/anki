@@ -105,10 +105,27 @@ test("opens an overview before reviewing, shows intervals, and undoes a keyboard
     await page.screenshot({ path: testInfo.outputPath("reviewer-answer.png") });
     await page.keyboard.press("4");
     await expect(page.getByText("Congratulations! You’ve finished for now.")).toBeVisible();
+    for (const count of ["new", "learn", "review"]) {
+        await expect(page.locator(`#${count}-count`)).toHaveText("0");
+    }
     await page.screenshot({ path: testInfo.outputPath("congrats.png") });
     await page.keyboard.press("Control+z");
     await expect(frame.getByText("What is the capital of Japan?")).toBeVisible();
     await expect(frame.getByText("Tokyo")).toHaveCount(0);
+});
+
+test("keeps light card templates readable in dark mode on both sides", async ({ page }) => {
+    await importDecks(page, sample);
+    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await page.getByRole("button", { name: "Sample · Geography", exact: true }).click();
+    await page.getByRole("button", { name: "Study now" }).click();
+    const frame = page.frameLocator('iframe[title="Study card"]');
+    const surface = page.locator("#card-content");
+    await expect(frame.getByText("What is the capital of Japan?")).toBeVisible();
+    await expect(surface).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await page.keyboard.press("Space");
+    await expect(frame.getByText("Tokyo")).toBeVisible();
+    await expect(surface).toHaveCSS("background-color", "rgb(255, 255, 255)");
 });
 
 test("renders markup-like characters as text in an exact typed answer", async ({ page }) => {
