@@ -65,8 +65,6 @@ test("renders an imported template, plays its local audio and retains media afte
     await page.screenshot({ path: testInfo.outputPath("h2-mathjax.png") });
 
     await page.reload();
-    await page.getByRole("button", { name: "Media · Geometry" }).click();
-    await page.getByRole("button", { name: "Study now" }).click();
     await expect(question).toBeVisible({ timeout: 30_000 });
     await expect(diagram).toHaveJSProperty("naturalWidth", 225);
     await expect(player).toHaveJSProperty("duration", 1);

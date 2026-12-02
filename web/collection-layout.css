@@ -84,11 +84,13 @@ body.adding-note .top { display: none; }
 #study-now { flex: 0 0 auto; width: auto; }
 
 #study-view:has(#study-section[data-page="review"]:not([hidden])) { padding-inline: 0; }
-#study-view:has(#study-section[data-page="review"]:not([hidden])) > aside {
-    grid-row: 2;
+#study-view:has(#study-section[data-page="review"]:not([hidden]), #editor-panel:not([hidden])) > aside {
+    order: 1;
     margin: 0;
 }
-#study-view:has(#study-section[data-page="review"]:not([hidden])) > aside > :not(.import-area) { display: none; }
+#study-view:has(#study-section[data-page="review"]:not([hidden]), #editor-panel:not([hidden])) > aside > :not(.import-area) {
+    display: none;
+}
 #study-section[data-page="review"] {
     display: flex;
     flex-direction: column;
