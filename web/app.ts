@@ -1,5 +1,6 @@
 import "@anki/routes/base.scss";
 import "./style.css";
+import "./collection-layout.css";
 import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, studiedToday, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";
@@ -21,6 +22,13 @@ import { translateStaticUi, uiText } from "./ui-i18n";
 import { hasPendingCollectionWrite, importPackage, saveCollection, type CollectionStorageIdentity } from "../.build/generated/post";
 
 translateStaticUi();
+
+const menuToggle = byId<HTMLButtonElement>("collection-menu-toggle");
+function setCollectionMenu(open: boolean): void {
+    menuToggle.setAttribute("aria-expanded", String(open));
+}
+menuToggle.onclick = () => setCollectionMenu(menuToggle.getAttribute("aria-expanded") !== "true");
+window.addEventListener("hashchange", () => setCollectionMenu(false));
 
 type StudyDestination = Exclude<StudyRoute, { page: "study" }>;
 type View = StudyDestination["page"];
@@ -292,6 +300,10 @@ async function changed(notice: string, target?: "home" | "overview"): Promise<vo
 
 function setView(target: View): void {
     view = target;
+    study.dataset.page = target;
+    const counts = byId("counts");
+    if (target === "review") study.querySelector(".study-actions")?.prepend(counts);
+    else deckOptions.before(counts);
     viewDeckId = target === "deck-home" ? undefined : current.id;
     if (!ready || study.hidden) return;
     shell.replaceStudyRoute(target === "deck-home" ? { page: target } : { page: target, deckId: current.id });
@@ -324,7 +336,9 @@ function showOverview(): void {
         remaining ? uiText("Review the cards available now. Anki schedules them using your deck’s settings.", "現在利用できるカードを復習します。Anki がデッキの設定に従ってスケジュールします。")
             : uiText("You’re caught up for now. You can still open the study session to see what’s next.", "現在はすべて完了しています。学習セッションを開いて次の予定を確認できます。"));
     updateCounts(node?.newCount ?? 0, node?.learnCount ?? 0, node?.reviewCount ?? 0);
-    byId("deck-actions").append(action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary"), ...deckHome.overviewActions(current));
+    const start = action(uiText("Study now", "今すぐ学習"), () => void run(startReview), "primary");
+    start.id = "study-now";
+    byId("deck-actions").append(start, ...deckHome.overviewActions(current));
 }
 
 async function startReview(): Promise<void> {
@@ -441,6 +455,8 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
     editorPanel.hidden = !editing;
     const adding = route?.page === "add-note" && route.noteId === undefined;
     document.body.classList.toggle("adding-note", adding);
+    if (adding) mediaCheck.before(openBackupsButton);
+    else openSyncButton.before(openBackupsButton);
     editorPanel.removeAttribute("aria-busy");
     deckTree.inert = deckControls.inert = !studying;
     study.append(notice);
@@ -505,6 +521,13 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
 
 function studyShortcut(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey) return;
+    if (event.key === "Escape" && menuToggle.checkVisibility()
+        && menuToggle.getAttribute("aria-expanded") === "true" && !document.querySelector("dialog[open]")) {
+        event.preventDefault();
+        setCollectionMenu(false);
+        menuToggle.focus();
+        return;
+    }
     if (event.key === "Escape" && document.body.classList.contains("adding-note")
         && !document.querySelector("dialog[open], :popover-open")) {
         event.preventDefault();

@@ -11,7 +11,8 @@ test("collapses and expands a field with the keyboard", async ({ page }) => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "New deck…" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(toggle).toBeFocused();
+    await expect(page.getByRole("button", { name: "Bold", exact: true })).toBeFocused();
+    await toggle.focus();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(front).toBeHidden();
@@ -39,6 +40,7 @@ test("flushes the upstream editor's field and tag draft on Add and Edit", async 
     await add.click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     const noteId = await page.getByLabel("Note ID").inputValue();
+    await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByRole("button", { name: "Open note" }).click();
     await expect(front).toHaveValue("Upstream editor note");
     await expect(back).toHaveValue("Original answer");

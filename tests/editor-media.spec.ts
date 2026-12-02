@@ -134,6 +134,7 @@ test(repeatedAudio
     const front = page.getByLabel("Front", { exact: true });
     await front.fill("Partial save ", { timeout: 30_000 });
     async function attach(field: string, files: typeof first[]) {
+        await page.getByRole("textbox", { name: field, exact: true }).focus();
         const [picker] = await Promise.all([
             page.waitForEvent("filechooser"),
             page.getByRole("button", { name: `Attach media to ${field}`, exact: true }).click(),
@@ -243,9 +244,10 @@ test("keeps Stop recording accessible when collapsing the active field", async (
     const editor = page.locator(".note-editor");
     const frontToggle = editor.getByRole("button", { name: "Front", exact: true });
     const backToggle = editor.getByRole("button", { name: "Back", exact: true });
-    const record = editor.getByRole("button", { name: "Record audio for Back" });
+    await editor.getByRole("textbox", { name: "Back", exact: true }).focus();
+    const record = page.getByRole("button", { name: "Record audio for Back" });
     await record.click({ timeout: 30_000 });
-    const stop = editor.getByRole("button", { name: "Stop recording for Back" });
+    const stop = page.getByRole("button", { name: "Stop recording for Back" });
     await expect(stop).toBeVisible();
 
     await backToggle.press("Enter");
@@ -258,12 +260,12 @@ test("keeps Stop recording accessible when collapsing the active field", async (
     await expect(record).toBeVisible();
     await backToggle.click();
     await expect(backToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(record).toBeHidden();
 });
 
 test("records audio into a field and reliably stores its playable bytes", async ({ page }) => {
     await page.goto("./#add-note");
     await page.getByLabel("Front", { exact: true }).fill("Recording note", { timeout: 30_000 });
+    await page.getByRole("textbox", { name: "Back", exact: true }).focus();
     const record = page.getByRole("button", { name: "Record audio for Back" });
     await record.click();
     const stop = page.getByRole("button", { name: "Stop recording for Back" });
@@ -276,7 +278,7 @@ test("records audio into a field and reliably stores its playable bytes", async 
     await expect(back).toHaveValue(/^\[media draft [\da-f-]+\]$/);
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.reload();
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();

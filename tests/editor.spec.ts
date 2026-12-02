@@ -35,7 +35,7 @@ test("adds and checks a note, edits it from review and reopens it by ID", async 
     await expect(front).toHaveValue("What is spaced repetition?");
 
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
@@ -50,6 +50,7 @@ test("adds and checks a note, edits it from review and reopens it by ID", async 
     await screenshot(page, "edit-note.png");
 
     await page.goto("./#add-note");
+    await page.getByRole("button", { name: "History", exact: true }).click();
     await page.getByLabel("Note ID").fill(id);
     await page.getByRole("button", { name: "Open note" }).click();
     await page.reload();
@@ -97,7 +98,7 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
     await screenshot(page, "cloze-note.png");
     await add.click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
@@ -236,7 +237,7 @@ test("refreshes the edited study card after an in-flight reveal", async ({ page 
     await page.getByLabel("Back", { exact: true }).fill("Old answer");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const reveal = page.getByRole("button", { name: "Show answer" });
@@ -286,6 +287,7 @@ test("opens editing routes when the first card cannot render on startup", async 
     await expect(page.getByRole("heading", { name: "Study card unavailable" })).toBeVisible();
     await page.getByRole("link", { name: "Add note", exact: true }).click();
     await expect(page.getByLabel("Front", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("link", { name: "Note types", exact: true }).click();
     await expect(page.getByLabel("Note type name", { exact: true })).toBeVisible();
 });
@@ -299,7 +301,7 @@ test("protects unsaved edits when leaving the note editor or note type manager",
         expect(dialog.message()).toBe("Discard your unsaved changes?");
         await dialog.dismiss();
     });
-    await manager.click();
+    await page.keyboard.press("Escape");
     await cancel;
     await expect(page).toHaveURL(/#add-note$/);
     await expect(front).toHaveValue("Keep this draft");
@@ -313,6 +315,7 @@ test("protects unsaved edits when leaving the note editor or note type manager",
     await expect(front).toHaveValue("Keep this draft");
 
     page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await manager.click();
     const name = page.getByLabel("Note type name", { exact: true });
     await name.fill("Unsaved note type name");
@@ -361,6 +364,7 @@ test("previews the first existing deletion of a saved cloze note without c1", as
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     const noteId = await page.getByLabel("Note ID").inputValue();
+    await page.getByRole("link", { name: "Close", exact: true }).click();
     await page.getByRole("link", { name: "Note types", exact: true }).click();
     await page.getByRole("combobox", { name: "Manage note type" }).selectOption({ label: "Cloze · 1 notes" });
     await page.getByLabel("Preview note ID").fill(noteId);

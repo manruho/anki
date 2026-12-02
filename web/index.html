@@ -28,24 +28,27 @@
       <a id="preferences-link" href="#preferences">Preferences</a>
       <a id="profiles-link" href="#profiles">Profiles</a>
     </nav>
-    <label class="theme-control" for="theme">Theme
-      <select id="theme">
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
-    <div class="top-controls">
-      <nav class="tools-nav" aria-label="Collection tools">
-        <button id="open-import" class="tool-btn" type="button" disabled>Import…</button>
-        <button id="open-export" class="tool-btn" type="button" disabled>Export…</button>
-        <button id="open-backups" class="tool-btn" type="button" disabled>Backups</button>
-        <button id="open-sync" class="tool-btn" type="button" disabled>Cloud sync</button>
-      </nav>
-      <span id="connection-status" class="local" data-state="local" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Local collection</span></span>
-      <button id="install-app" class="ghost-button" type="button" hidden>Install app</button>
-      <button id="storage-trigger" class="ghost-button" type="button" aria-haspopup="dialog" aria-controls="storage-dialog">Offline &amp; storage</button>
-      <button id="shortcuts-trigger" class="ghost-button icon-button" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+    <button id="collection-menu-toggle" type="button" aria-expanded="false" aria-controls="collection-menu">Menu</button>
+    <div id="collection-menu">
+      <label class="theme-control" for="theme">Theme
+        <select id="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+      <div class="top-controls">
+        <nav class="tools-nav" aria-label="Collection tools">
+          <button id="open-import" class="tool-btn" type="button" disabled>Import…</button>
+          <button id="open-export" class="tool-btn" type="button" disabled>Export…</button>
+          <button id="open-backups" class="tool-btn" type="button" disabled>Backups</button>
+          <button id="open-sync" class="tool-btn" type="button" disabled>Cloud sync</button>
+        </nav>
+        <span id="connection-status" class="local" data-state="local" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Local collection</span></span>
+        <button id="install-app" class="ghost-button" type="button" hidden>Install app</button>
+        <button id="storage-trigger" class="ghost-button" type="button" aria-haspopup="dialog" aria-controls="storage-dialog">Offline &amp; storage</button>
+        <button id="shortcuts-trigger" class="ghost-button icon-button" type="button" aria-haspopup="dialog" aria-controls="shortcuts-dialog" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+      </div>
     </div>
   </header>
   <div class="banners">
@@ -74,11 +77,14 @@
   <main id="study-view">
     <div id="error" role="alert" hidden></div>
     <aside aria-labelledby="decks-title">
-      <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
-      <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
-      <ul id="decks" aria-label="Deck tree"></ul>
+      <div class="deck-list">
+        <div class="sidebar-heading"><h2 id="decks-title">Decks</h2><span id="deck-count" class="deck-count">0</span></div>
+        <div class="deck-legend" aria-hidden="true"><span></span><span>New</span><span>Learn</span><span>Due</span></div>
+        <ul id="decks" aria-label="Deck tree"></ul>
+      </div>
       <p id="home-today"></p>
       <div id="deck-controls" class="deck-controls" hidden>
+        <a href="https://ankiweb.net/shared/decks" target="_blank" rel="noopener">Get shared decks</a>
         <button id="new-deck" class="outlined" type="button">Create deck</button>
         <button id="new-filtered" class="outlined" type="button">Create filtered deck</button>
       </div>
@@ -90,7 +96,7 @@
         <a href="./sample.apkg" download>Download a sample deck</a>
       </div>
     </aside>
-    <section id="study-section" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
+    <section id="study-section" data-page="deck-home" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
       <header class="study-heading">
         <div><div id="phase" class="eyebrow">DECK HOME</div><h1 id="deck-title" tabindex="-1">Your collection</h1></div>
         <div id="counts" hidden>

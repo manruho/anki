@@ -28,6 +28,8 @@ const staticTranslations = new Map([
     ["Preferences", "設定"],
     ["Profiles", "プロファイル"],
     ["Theme", "テーマ"],
+    ["Menu", "メニュー"],
+    ["Get shared decks", "共有デッキを入手"],
     ["System", "システム"],
     ["Light", "ライト"],
     ["Dark", "ダーク"],
