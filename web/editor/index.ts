@@ -20,6 +20,7 @@ const editorWrite = { editorWrite: true, alertOnError: false };
 
 export async function mount(container: HTMLElement, deps: EditorDeps & {
     createDeck(onCreated: (id: bigint) => Promise<void>): void;
+    recentNotes: bigint[];
     noteId?: bigint;
     selection?: AddSelection;
     signal: AbortSignal;
@@ -89,12 +90,19 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
-    const recentNotes = element("div");
     if (!loadedNote) {
+        const recent = element("div");
         const history = element("div");
         history.setAttribute("popover", "auto");
         history.className = "note-history";
-        history.append(recentNotes, open);
+        history.append(recent, open);
+        history.addEventListener("beforetoggle", () => {
+            recent.replaceChildren(...deps.recentNotes.map((id) => {
+                const link = element("a", uiText(`Note ${id}`, `ノート ${id}`));
+                link.href = `#edit-note/${id}`;
+                return link;
+            }));
+        });
         const historyButton = element("button", uiText("History", "履歴"));
         historyButton.type = "button";
         historyButton.popoverTargetElement = history;
@@ -103,6 +111,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         close.href = "#deck-home";
         const help = element("a", uiText("Help", "ヘルプ"));
         help.href = "https://docs.ankiweb.net/editing.html";
+        help.target = "_blank";
+        help.rel = "noopener";
         const actions = row(help, submit, historyButton, close);
         actions.classList.add("add-actions");
         controls.append(actions);
@@ -253,7 +263,22 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             bindAttachments(input, toolbar, field.name, canEdit, attach);
             toolbar.append(recorder.control(index, field.name, canEdit, (file) => attach([file])));
             group.append(input);
-            if (loadedNote) group.append(toolbar);
+            if (loadedNote) {
+                group.append(toolbar);
+            } else {
+                const tools = button(uiText(`Field tools for ${field.name}`, `${field.name} の編集ツール`), () => {
+                    input.focus();
+                    fieldToolbar.querySelector<HTMLElement>(":scope > :not([hidden]) button:not([disabled], [hidden])")?.focus();
+                });
+                tools.classList.add("visually-hidden-focusable");
+                group.append(tools);
+                toolbar.addEventListener("keydown", (event) => {
+                    if (event.key === "Escape") {
+                        event.preventDefault();
+                        input.focus();
+                    }
+                });
+            }
             group.append(fieldImages(input, fieldLifetime.signal, media));
             return group;
         });
@@ -369,10 +394,8 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
             message.textContent = loadedNote ? uiText("Changes saved.", "変更を保存しました。") : uiText(`Note added · ID ${noteId}`, `ノートを追加しました · ID ${noteId}`);
             idInput.value = String(noteId);
             if (!loadedNote) {
-                const recent = element("a", uiText(`Note ${noteId}`, `ノート ${noteId}`));
-                recent.href = `#edit-note/${noteId}`;
-                recentNotes.prepend(recent);
-                if (recentNotes.children.length > 10) recentNotes.lastElementChild?.remove();
+                deps.recentNotes.unshift(noteId);
+                if (deps.recentNotes.length > 10) deps.recentNotes.pop();
             }
             note = loadedNote ? updated : await newNote({ ntid: updated.notetypeId }, readOnly);
             if (!loadedNote) note.tags = updated.tags;

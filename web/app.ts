@@ -217,11 +217,14 @@ const deckHome = createDeckHome({
     changed,
 });
 
+const recentNotes: bigint[] = [];
+
 const collectionToolsHost = {
     onApkgSchedulingSaved(includeScheduling: boolean) {
         if (!quickSchedulingChanged) importScheduling.checked = includeScheduling;
     },
     async onCollectionChanged(noticeText: string, kind?: "replace"): Promise<void> {
+        if (kind === "replace") recentNotes.length = 0;
         pwa.acknowledgeCollection();
         collectionDidChange("import");
         await (await mountedEditor)?.collectionChanged();
@@ -491,6 +494,7 @@ function renderCollectionRoute(route: Route | undefined, moveFocus: boolean, ope
                 ...deps,
                 noteId: editorRoute.noteId,
                 createDeck: deckHome.create,
+                recentNotes,
                 selection,
                 signal: lifetime.signal,
                 refresh: async (selection) => {
