@@ -84,7 +84,9 @@ test("serves a valid installable web app manifest and all icons", async ({ page 
     }
 
     // Verify beforeinstallprompt surfaces the Install app button and calls prompt().
-    const installButton = page.getByRole("button", { name: "Install app" });
+    const fileMenu = page.locator("#home-menus details").filter({ has: page.locator('[data-command="install-app"]') });
+    await fileMenu.locator(":scope > summary").click();
+    const installButton = fileMenu.getByRole("button", { name: "Install app" });
     await expect(installButton).toBeHidden();
     await page.evaluate(() => {
         const event = new Event("beforeinstallprompt", { cancelable: true }) as Event & {

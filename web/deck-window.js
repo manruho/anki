@@ -36,14 +36,13 @@ function closeMenus() {
     for (const group of menus.querySelectorAll("details[open]")) group.open = false;
 }
 function render() {
-    const language = document.documentElement.lang;
-    const ja = language.startsWith("ja");
-    const localized = language && !/^(en|ja)(-|$)/i.test(language);
+    const ja = document.documentElement.lang.startsWith("ja");
+    const openMenu = Array.from(menus.children).findIndex(group => group.open);
     document.querySelector("#review-more > summary").textContent = ja ? "その他 ▾" : "More ▾";
     function action([english, japanese, target]) {
         const link = /^[#./]|^https:/.test(target);
         const item = document.createElement(link ? "a" : "button");
-        item.textContent = ja ? japanese : (localized && translatedLinks.get(target)?.textContent) || english;
+        item.textContent = ja ? japanese : english;
         if (link) {
             item.href = target;
             if (target.startsWith("https:")) { item.target = "_blank"; item.rel = "noopener"; }
@@ -61,9 +60,10 @@ function render() {
     nav.setAttribute("aria-label", ja ? "主な操作" : "Main actions");
     menus.setAttribute("aria-label", ja ? "アプリメニュー" : "Application menu");
     nav.replaceChildren(...shortcuts.map(action));
-    menus.replaceChildren(...groups.map(([en, jp, items]) => {
+    menus.replaceChildren(...groups.map(([en, jp, items], index) => {
         const group = document.createElement("details");
         group.name = "anki-home-menu";
+        group.open = index === openMenu;
         const summary = document.createElement("summary");
         const title = ja ? jp : en;
         const split = title.lastIndexOf(" (");
@@ -84,11 +84,13 @@ function render() {
     ].map(action));
     syncDisabled();
     updateCurrentPage();
+    syncTranslatedLabels();
 }
 function syncDisabled() {
     for (const item of document.querySelectorAll("[data-command]")) {
         const target = document.getElementById(item.dataset.command);
         item.disabled = target.disabled || target.hidden;
+        if (target.id === "install-app") item.hidden = target.hidden;
         if (target.id === "undo" && !target.hidden) item.textContent = target.textContent;
     }
 }
@@ -105,9 +107,28 @@ function updateCurrentPage() {
 }
 window.addEventListener("hashchange", updateCurrentPage);
 render();
-const labels = new MutationObserver(render);
-labels.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-for (const link of translatedLinks.values()) labels.observe(link, { childList: true, characterData: true, subtree: true });
+function syncTranslatedLabels() {
+    const language = document.documentElement.lang;
+    if (!language || /^(en|ja)(-|$)/i.test(language)) return;
+    for (const [href, source] of translatedLinks) {
+        for (const link of document.querySelectorAll(`#deck-window-header a[href="${href}"]`)) {
+            link.textContent = source.textContent;
+        }
+    }
+}
+
+let japanese = document.documentElement.lang.startsWith("ja");
+new MutationObserver(() => {
+    const next = document.documentElement.lang.startsWith("ja");
+    if (next !== japanese) {
+        japanese = next;
+        render();
+    } else {
+        syncTranslatedLabels();
+    }
+}).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+const translated = new MutationObserver(syncTranslatedLabels);
+for (const link of translatedLinks.values()) translated.observe(link, { childList: true, characterData: true, subtree: true });
 const observer = new MutationObserver(syncDisabled);
 for (const item of document.querySelectorAll("[data-command]")) {
     const target = document.getElementById(item.dataset.command);
