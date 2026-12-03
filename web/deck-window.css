@@ -66,7 +66,7 @@ body {
     & #deck-window-header {
         display: block;
         position: relative;
-        z-index: 4;
+        z-index: 1030;
         --window-face: var(--control);
         --window-edge: var(--line);
         --window-shadow: 0 1px 2px #0004;
@@ -99,6 +99,8 @@ body {
     & #home-nav :is(a,button):hover { background: var(--blue-soft); }
 
 }
+
+.skip-link:focus { z-index: 1050; }
 
 body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[data-page="review"]):not([hidden])) {
     --window-face: var(--control);

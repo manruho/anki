@@ -7,6 +7,12 @@ export async function clickCollectionCommand(page: Page, id: string): Promise<vo
         return;
     }
 
+    const bottomCommand = page.locator(`#home-commands [data-command="${id}"]`);
+    if (await bottomCommand.isVisible()) {
+        await bottomCommand.click();
+        return;
+    }
+
     const command = page.locator(`#deck-window-header [data-command="${id}"]`);
     const menu = page.locator("#home-menus details").filter({ has: page.locator(`[data-command="${id}"]`) });
     if (await menu.count() && !await command.isVisible()) await menu.locator(":scope > summary").click();
