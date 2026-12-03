@@ -1,3 +1,4 @@
+import { openCollectionRoute } from "./collection-navigation";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -197,7 +198,7 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await expect(images.last()).toHaveAttribute("alt", /^image& ' sample-[a-f0-9]{40}\.png$/);
     await expect(images.first()).toHaveJSProperty("naturalWidth", 240);
 
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await page.getByRole("button", { name: "Default", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('[title="Study card"]');
@@ -210,7 +211,7 @@ test("pastes and drops images, attaches audio, and renders stored media after re
     await expect(card.locator("audio")).toHaveJSProperty("duration", 0.5);
     await screenshot(page, "study-media.png");
 
-    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await openCollectionRoute(page, "#note-types");
     await page.getByLabel("Preview note ID").fill(noteId);
     await page.getByRole("combobox", { name: "Preview side" }).selectOption("back");
     const preview = page.frameLocator('[title="Card preview"]');

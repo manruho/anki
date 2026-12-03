@@ -1,3 +1,4 @@
+import { clickCollectionCommand, openCollectionRoute } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -23,7 +24,7 @@ test("releases the microphone when reloading a stale editor after import", async
     await expect(stop).toBeVisible();
     expect(await trackState()).toBe("live");
 
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled();
     await page.locator('input[type="file"]').setInputFiles(sample);
     const reload = editor.getByRole("button", { name: "Reload form" });
     await expect(reload).toBeVisible();
@@ -68,7 +69,7 @@ test("warns when a pasted image duplicates another note's first field", async ({
     await duplicate;
     await expect(front).toHaveValue(/media draft/);
     await expect(page.getByLabel("Note ID")).toHaveValue(original);
-    await page.getByRole("button", { name: "Check media" }).click();
+    await clickCollectionCommand(page, "check-media");
     const report = page.getByRole("dialog", { name: "Media check" }).locator("pre");
     await expect(report).toContainText(/Unused files: \u20680\u2069/);
     await expect(report).not.toContainText("cancelled.svg");
@@ -86,7 +87,7 @@ test("pastes and records media into a note, then checks missing and unused media
         };
     });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -111,12 +112,12 @@ test("pastes and records media into a note, then checks missing and unused media
     await page.screenshot({ path: testInfo.outputPath("h2-paste.png") });
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await expect(editor).not.toBeVisible();
     await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 24);
     await expect(card.locator("audio")).toHaveAttribute("src", /^data:audio\//);
     const check = page.getByRole("dialog", { name: "Media check" });
-    await page.getByRole("button", { name: "Check media" }).click();
+    await clickCollectionCommand(page, "check-media");
     await expect(check.locator("pre")).toContainText(/Unused files: \u20680\u2069/);
     await expect(check.locator("pre")).toContainText(/Missing files: \u20680\u2069/);
     await check.getByRole("button", { name: "Close media check" }).click();
@@ -125,8 +126,8 @@ test("pastes and records media into a note, then checks missing and unused media
     await field.fill('Missing image <img src="not-present.png">');
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study", exact: true }).click();
-    await page.getByRole("button", { name: "Check media" }).click();
+    await openCollectionRoute(page, "#study");
+    await clickCollectionCommand(page, "check-media");
     await expect(check.locator("pre")).toContainText("not-present.png");
     await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
     await page.screenshot({ path: testInfo.outputPath("h2-media-check.png") });
@@ -138,7 +139,7 @@ test("pastes and records media into a note, then checks missing and unused media
 
 test("keeps both media files when two unused files have the same name in trash", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -148,7 +149,7 @@ test("keeps both media files when two unused files have the same name in trash",
     async function save() {
         await editor.getByRole("button", { name: "Save changes" }).click();
         await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-        await page.getByRole("link", { name: "Study", exact: true }).click();
+        await openCollectionRoute(page, "#study");
     }
     for (const width of [10, 20]) {
         await page.getByRole("link", { name: "Edit note" }).click();
@@ -162,7 +163,7 @@ test("keeps both media files when two unused files have the same name in trash",
         await page.getByRole("link", { name: "Edit note" }).click();
         await field.fill("Question without media");
         await save();
-        await page.getByRole("button", { name: "Check media" }).click();
+        await clickCollectionCommand(page, "check-media");
         await check.getByRole("button", { name: "Move unused files to trash" }).click();
         await expect(check.locator("pre")).toContainText(/Unused files: \u20680\u2069/);
         if (width === 10) await check.getByRole("button", { name: "Close media check" }).click();
@@ -175,7 +176,7 @@ test("keeps both media files when two unused files have the same name in trash",
 
 test("keeps media-check repairs and other unsaved fields in an open editor", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -190,7 +191,7 @@ test("keeps media-check repairs and other unsaved fields in an open editor", asy
     await back.fill("Unsaved answer alongside the repair");
 
     const check = page.getByRole("dialog", { name: "Media check" });
-    await page.getByRole("button", { name: "Check media" }).click();
+    await clickCollectionCommand(page, "check-media");
     await expect(check).toBeVisible();
     await check.getByRole("button", { name: "Close media check" }).click();
     await expect(front).toHaveValue(/^Question <img src="[^:"]+\.gif">$/);
@@ -211,7 +212,7 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
         });
     });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -231,7 +232,7 @@ test("keeps a pasted draft when quota is low and saves it after space is freed",
     await page.evaluate(() => localStorage.removeItem("low-space"));
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await expect(page.frameLocator("#card-content").locator("img")).toHaveJSProperty("naturalWidth", 10);
 });
 
@@ -270,7 +271,7 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         ` });
     });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -293,10 +294,9 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
     }
     await save.click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-    const checkMedia = page.getByRole("button", { name: "Check media" });
     const check = page.getByRole("dialog", { name: "Media check" });
     if (recoverInStorage) {
-        await checkMedia.click();
+        await clickCollectionCommand(page, "check-media");
         await check.getByRole("button", { name: "Move unused files to trash" }).click();
         await expect(check.getByRole("button", { name: "Empty trash" })).toBeVisible();
         await check.getByRole("button", { name: "Close media check" }).click();
@@ -308,7 +308,7 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
     await expect(retry).toBeEnabled();
     await expect(front).toHaveValue("Quota retry draft");
     if (action === "retry") {
-        await page.getByRole("button", { name: "Check media" }).click();
+        await clickCollectionCommand(page, "check-media");
         await expect(check.locator("pre")).toContainText("trash-me.svg");
         await check.getByRole("button", { name: "Move unused files to trash" }).click();
         await check.getByRole("button", { name: "Restore trash" }).click();
@@ -337,10 +337,10 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         await retry.click();
         await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     } else if (recoverInStorage) {
-        await checkMedia.click();
+        await clickCollectionCommand(page, "check-media");
         await expect(check).toBeHidden();
         await expect(page.locator("#error")).toContainText("Could not save the collection");
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         const storage = page.getByRole("dialog", { name: "Offline & storage" });
         page.once("dialog", (dialog) => dialog.accept());
         await storage.getByRole("button", { name: "Empty media trash" }).click();
@@ -351,10 +351,10 @@ test(`frees media storage after a quota failure, then can ${action} the edit`, a
         await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     } else {
         page.once("dialog", (dialog) => dialog.accept());
-        await page.getByRole("link", { name: "Study", exact: true }).click();
+        await openCollectionRoute(page, "#study");
         await expect(editor).toBeHidden();
         await page.getByRole("link", { name: "Edit note" }).click();
-        await page.getByRole("button", { name: "Check media" }).click();
+        await clickCollectionCommand(page, "check-media");
         await expect(back).toHaveValue(/^Answer <img src="[^:"]+\.gif">$/);
         await check.getByRole("button", { name: "Close media check" }).click();
     }

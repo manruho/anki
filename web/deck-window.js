@@ -17,7 +17,7 @@ const groups = [
         ["Undo", "取り消す", "undo"], ["Add note", "ノートを追加", "#add-note"], ["Note types", "ノートタイプ", "#note-types"]]],
     ["View (V)", "表示 (V)", [
         ["Decks", "デッキ", "#deck-home"], ["Browse", "カード管理", "#browse"], ["Stats", "統計", "#stats"],
-        ["Preferences", "設定", "#preferences"]]],
+        ["Resume study", "学習に戻る", "#study"], ["Preferences", "設定", "#preferences"]]],
     ["Tools (T)", "ツール (T)", [
         ["Create filtered deck", "フィルターデッキを作成", "new-filtered"], ["Check media", "メディアを確認", "check-media"],
         ["Image occlusion", "画像おおい隠し", "#image-occlusion"], ["Offline & storage", "オフラインとストレージ", "storage-trigger"]]],

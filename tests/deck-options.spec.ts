@@ -1,3 +1,4 @@
+import { openCollectionRoute } from "./collection-navigation";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -77,9 +78,20 @@ async function screenshot(locator: Page | Locator, name: string) {
     }
 }
 
+async function openDeckOptions(page: Page): Promise<void> {
+    const overview = page.locator('#study-section[data-page="overview"] #deck-options');
+    if (await overview.isVisible()) {
+        await overview.click();
+        return;
+    }
+    await page.locator(".deck-row").filter({ has: page.getByRole("button", { name: "Default", exact: true }) })
+        .getByRole("button", { name: "Deck actions", exact: true }).click();
+    await page.getByRole("dialog").getByRole("link", { name: "Deck options", exact: true }).click();
+}
+
 test("saves preset limits, steps, leech and bury options and confirms before discarding edits", async ({ page }) => {
     await page.goto("./");
-    await page.getByRole("link", { name: "Deck Options" }).click();
+    await openDeckOptions(page);
     await expect(page).toHaveURL(/#deck-options\/1$/);
 
     const newLimit = setting(page, "New cards/day", 'input[type="number"]');
@@ -102,21 +114,20 @@ test("saves preset limits, steps, leech and bury options and confirms before dis
     await screenshot(page, "deck-options.png");
 
     await newLimit.fill("22");
-    const study = page.getByRole("link", { name: "Study", exact: true });
     page.once("dialog", (dialog) => dialog.dismiss());
-    await study.click();
+    await openCollectionRoute(page, "#study");
     await expect(page).toHaveURL(/#deck-options\/1$/);
     await expect(newLimit).toHaveValue("22");
     page.once("dialog", (dialog) => dialog.accept());
-    await study.click();
+    await openCollectionRoute(page, "#study");
     await expect(page).toHaveURL(/#study$/);
-    await page.getByRole("link", { name: "Deck Options" }).click();
+    await openDeckOptions(page);
     await expect(newLimit).toHaveValue("13");
 });
 
 test("prompts before reloading with an uncommitted learning step edit", async ({ page }) => {
     await page.goto("./");
-    await page.getByRole("link", { name: "Deck Options" }).click();
+    await openDeckOptions(page);
     const steps = setting(page, "Learning steps", 'input[type="text"]');
     const original = await steps.inputValue();
     await steps.fill("2m 12m");
@@ -134,7 +145,6 @@ test("prompts before reloading with an uncommitted learning step edit", async ({
 
 test("unlocks the study screen when using Back with a deck-options modal open", async ({ page }) => {
     await page.goto("./");
-    const deckOptions = page.getByRole("link", { name: "Deck Options" });
     for (const open of [
         () => page.locator(".setting-title").filter({ hasText: /^Learning steps$/ }).click(),
         async () => {
@@ -142,41 +152,40 @@ test("unlocks the study screen when using Back with a deck-options modal open", 
             await page.getByText("Add Preset", { exact: true }).click();
         },
     ]) {
-        await deckOptions.click();
+        await openDeckOptions(page);
         await open();
         await expect(page.locator(".modal-backdrop")).toBeVisible();
         await page.evaluate(() => history.back());
         await expect(page.locator(".modal-backdrop")).toHaveCount(0);
         await expect(page.locator("body")).not.toHaveClass(/modal-open/);
         await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
-        await expect(deckOptions).toBeVisible();
+        await expect(page.getByRole("button", { name: "Default", exact: true })).toBeVisible();
     }
-    await deckOptions.click();
+    await openDeckOptions(page);
     await expect(page).toHaveURL(/#deck-options\/1$/);
 });
 
 test("focuses the study and editor screens when leaving deck options", async ({ page }) => {
     await page.goto("./");
-    const deckOptions = page.getByRole("link", { name: "Deck Options" });
     const skip = page.getByRole("link", { name: "Skip to study card" });
     const learningSteps = page.locator(".setting-title").filter({ hasText: /^Learning steps$/ });
-    await deckOptions.click();
+    await openDeckOptions(page);
     await expect(learningSteps).toBeVisible();
     await skip.focus();
     await skip.press("Enter");
     await expect(page.locator("#study-section")).toBeFocused();
 
-    await deckOptions.click();
+    await openDeckOptions(page);
     await expect(learningSteps).toBeVisible();
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
-    await expect(page.locator("#editor-panel")).toBeFocused();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Front", exact: true })).toBeFocused();
 });
 
 test("enables FSRS, optimizes, evaluates, and simulates from deck options", async ({ page }) => {
     await seedReviewHistory(page);
     await page.goto("./");
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await page.getByRole("link", { name: "Deck Options" }).click();
+    await openDeckOptions(page);
     await page.getByRole("checkbox", { name: /^FSRS/ }).check();
     const retention = setting(page, "Desired retention", 'input[type="number"]');
     await retention.fill("92");

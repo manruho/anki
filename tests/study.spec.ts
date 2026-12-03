@@ -19,7 +19,7 @@ test("serves the bundled JavaScript license notices from the footer", async ({ p
 
 test("imports a real Anki package, reviews a card, and retains the answer on reload", async ({ page }, testInfo) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
 
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
@@ -51,7 +51,7 @@ test("imports a real Anki package, reviews a card, and retains the answer on rel
 
 test("keeps review cards as reviews by default when importing a package through the UI", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByRole("checkbox", { name: "Keep scheduling and review history" })).toBeChecked();
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
@@ -65,7 +65,7 @@ test("keeps review cards as reviews by default when importing a package through 
 
 test("can import review cards as new by turning off scheduling", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).uncheck();
     await page.locator('input[type="file"]').setInputFiles(reviewHistory);
     await expect(page.getByText("Imported fsrs-history.apkg")).toBeVisible();
@@ -73,22 +73,22 @@ test("can import review cards as new by turning off scheduling", async ({ page }
     await expect(page.locator("#new-count")).toHaveText(/^[1-9]\d*$/);
     await expect(page.locator("#review-count")).toHaveText("0");
     await page.reload();
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled();
     await expect(page.getByRole("checkbox", { name: "Keep scheduling and review history" })).not.toBeChecked();
 });
 
 test("does not let a second tab overwrite the same browser collection", async ({ page, context }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     const other = await context.newPage();
     await other.goto("./");
     await expect(other.getByRole("alert")).toHaveText(/collection is open in another tab/);
-    await expect(other.getByRole("button", { name: "Import .apkg" })).toBeDisabled();
+    await expect(other.locator("#import")).toBeDisabled();
 });
 
 test("neutralizes navigation without breaking local SVG references", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await page.getByRole("button", { name: "Card content test" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -125,7 +125,7 @@ test("keeps imports atomic and retries review saves without re-answering after q
         });
     });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
 
@@ -151,7 +151,7 @@ test("keeps imports atomic and retries review saves without re-answering after q
 
 test("loads both literal and percent-encoded references to the same media file", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await page.getByRole("button", { name: "Card content test" }).click();
     await page.getByRole("button", { name: "Study now" }).click();

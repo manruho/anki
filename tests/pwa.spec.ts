@@ -1,3 +1,4 @@
+import { clickCollectionCommand, openCollectionRoute, openReviewMenu } from "./collection-navigation";
 import { expect, test, type Locator } from "@playwright/test";
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -105,7 +106,7 @@ test("serves a valid installable web app manifest and all icons", async ({ page 
 
 test("launches, studies, and persists reviews while completely offline", async ({ page, context }, testInfo) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await waitForSwReady(page);
 
     await page.locator('input[type="file"]').setInputFiles(sample);
@@ -119,21 +120,22 @@ test("launches, studies, and persists reviews while completely offline", async (
     await page.reload();
 
     await expect(page.locator("#connection-label")).toHaveText("Offline mode", { timeout: 30_000 });
-    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await openCollectionRoute(page, "#deck-home");
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await expect(page.getByRole("heading", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Study now" }).click();
     const card = page.frameLocator('iframe[title="Study card"]');
     await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
 
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Card Counts", exact: true })).toBeVisible();
     await page.locator("a.skip-link").focus();
     await page.keyboard.press("Enter");
     await expect(page.locator("#study-section")).toBeFocused();
+    await openReviewMenu(page);
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
 
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(card.getByText("Tokyo")).toBeVisible();
@@ -150,7 +152,7 @@ test("launches, studies, and persists reviews while completely offline", async (
     await expect(page.getByRole("heading", { name: "No cards due" })).toBeVisible({ timeout: 30_000 });
 
     // Refuses to reset app cache while offline so the user isn't locked out.
-    await page.getByRole("button", { name: "Offline & storage" }).click();
+    await clickCollectionCommand(page, "storage-trigger");
     await page.getByRole("button", { name: "Reset app cache (keeps decks)" }).click();
     await expect(page.locator("#storage-feedback")).toContainText("Reconnect to the internet");
     await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
@@ -229,26 +231,26 @@ test("supports service worker updates and rollback without losing collection dat
             page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame(), timeout: 15_000 }),
             button.click(),
         ]);
-        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     }
 
     try {
         await page.goto(baseUrl);
-        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
         await waitForSwReady(page);
 
         await page.locator('input[type="file"]').setInputFiles(sample);
         await expect(page.getByText("Imported sample.apkg")).toBeVisible();
 
         // Read initial SW version from Offline & storage dialog.
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         const versionEl = page.locator("#sw-version");
         await expect(versionEl).toHaveText(`v${v1}`);
         await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
         // Flip server to serve v2 and trigger update check.
         serveV2 = true;
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         await page.getByRole("button", { name: "Check for updates" }).click();
         await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
@@ -279,12 +281,12 @@ test("supports service worker updates and rollback without losing collection dat
             channel.close();
         });
         await expect(card).toBeVisible();
-        await page.getByRole("link", { name: "Study", exact: true }).click();
-        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+        await openCollectionRoute(page, "#study");
+        await expect(page.locator("#import")).toBeEnabled();
         await clickAndWaitForReload(page.getByRole("button", { name: "Update now" }));
 
         // After update reload, verify v2 is active, rollback to v1 is offered, and unchanged blobs (like WASM) are deduplicated.
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
         const rollbackBtn = page.getByRole("button", { name: `Roll back to v${v1}` });
         await expect(rollbackBtn).toBeVisible();
@@ -302,7 +304,7 @@ test("supports service worker updates and rollback without losing collection dat
         // Trigger rollback and verify v1 is restored while the imported deck stays intact.
         await clickAndWaitForReload(rollbackBtn);
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         await expect(versionEl).toHaveText(`v${v1} (rolled back from ${v2})`, { timeout: 15_000 });
 
         // After rollback, the newer version can be re-applied without waiting for a new deploy.
@@ -312,7 +314,7 @@ test("supports service worker updates and rollback without losing collection dat
         await expect(page.locator("#storage-feedback")).toContainText(`v${v2}`);
         await clickAndWaitForReload(reapplyBtn);
         await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
-        await page.getByRole("button", { name: "Offline & storage" }).click();
+        await clickCollectionCommand(page, "storage-trigger");
         await expect(versionEl).toHaveText(`v${v2}`, { timeout: 15_000 });
         await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
         await page.getByRole("link", { name: "Browse", exact: true }).click();
@@ -324,10 +326,10 @@ test("supports service worker updates and rollback without losing collection dat
 
 test("detects disk eviction and displays storage persistence controls", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
 
     // Check storage dialog shows persistence info and quota progressbar.
-    await page.getByRole("button", { name: "Offline & storage" }).click();
+    await clickCollectionCommand(page, "storage-trigger");
     await expect(page.getByRole("progressbar", { name: "Browser storage usage" })).toBeVisible();
     await expect(page.locator("#quota-summary")).toContainText("used");
     await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
@@ -337,7 +339,7 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await removePersistedFile(page, ".collection-id");
 
     await page.reload();
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     const evictionBanner = page.locator("#eviction-banner");
     await expect(evictionBanner).toBeVisible();
     await expect(evictionBanner).toContainText("cleared local collection storage");
@@ -346,13 +348,13 @@ test("detects disk eviction and displays storage persistence controls", async ({
     await evictionBanner.getByRole("button", { name: "Dismiss" }).click();
     await expect(evictionBanner).toBeHidden();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await expect(evictionBanner).toBeHidden();
 });
 
 test("preserves an unacknowledged legacy eviction after the old app recreated the database", async ({ page }) => {
     await page.goto("./");
-    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const importButton = page.locator("#import");
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
     await useLegacyCollectionRecord(page);
     const evictionBanner = page.locator("#eviction-banner");
@@ -368,7 +370,7 @@ test("preserves an unacknowledged legacy eviction after the old app recreated th
 
 test("migrates a legacy record without warning when its collection was preserved", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await useLegacyCollectionRecord(page);
@@ -380,7 +382,7 @@ test("migrates a legacy record without warning when its collection was preserved
 
 test("preserves the eviction warning when selecting the empty Default deck", async ({ page }) => {
     await page.goto("./");
-    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const importButton = page.locator("#import");
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
@@ -405,7 +407,7 @@ test("preserves the eviction warning when selecting the empty Default deck", asy
 
 test("does not report storage eviction after deleting the last deck", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     const evictionBanner = page.locator("#eviction-banner");
@@ -419,22 +421,22 @@ test("does not report storage eviction after deleting the last deck", async ({ p
     await expect(evictionBanner).toBeHidden();
 
     await page.reload();
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible();
     await expect(evictionBanner).toBeHidden();
 });
 
 test("does not report storage eviction after creating and undoing the first deck", async ({ page }) => {
     await page.goto("./");
-    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const importButton = page.locator("#import");
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
-    await page.getByRole("button", { name: "Create deck", exact: true }).click();
+    await clickCollectionCommand(page, "new-deck");
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Deck name").fill("Temporary deck");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     const deck = page.getByRole("button", { name: "Temporary deck" });
     await expect(deck).toBeVisible();
-    await page.getByRole("button", { name: /^Undo/ }).click();
+    await clickCollectionCommand(page, "undo");
     await expect(deck).toHaveCount(0);
 
     await page.reload();
@@ -445,7 +447,7 @@ test("does not report storage eviction after creating and undoing the first deck
 
 test("supports keyboard shortcuts and accessibility landmarks", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
 
     // Skip link points to main study section.
     await expect(page.locator("a.skip-link")).toHaveAttribute("href", "#study-section");
@@ -480,14 +482,14 @@ test("supports keyboard shortcuts and accessibility landmarks", async ({ page })
 
 test("keeps study shortcuts off editor routes and the study skip link usable", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     await expect(page.getByRole("button", { name: "Show answer" })).toBeEnabled();
 
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     await expect(page.getByRole("button", { name: "Add note", exact: true })).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await page.keyboard.press("Space");
@@ -502,7 +504,7 @@ test("keeps study shortcuts off editor routes and the study skip link usable", a
 
 test("returns to deck home from the editor without changing Study tab resume behavior", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
@@ -510,12 +512,12 @@ test("returns to deck home from the editor without changing Study tab resume beh
     const editNote = page.getByRole("link", { name: "Edit note" });
     await editNote.click();
     await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await expect(page).toHaveURL(/#review\/\d+$/);
     await expect(page.getByRole("button", { name: "Show answer" })).toBeVisible();
     await editNote.click();
     await expect(page.getByRole("heading", { name: "Edit note" })).toBeVisible();
-    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await openCollectionRoute(page, "#deck-home");
     await expect(page).toHaveURL(/#deck-home$/);
     await expect(page.getByRole("heading", { name: "Your collection" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Show answer" })).toBeHidden();
@@ -524,14 +526,14 @@ test("returns to deck home from the editor without changing Study tab resume beh
 test("renders cleanly with touch-friendly targets on mobile viewports", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
 
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
 
-    const menu = page.getByRole("button", { name: "Menu", exact: true });
+    const menu = page.locator("#home-menus details").filter({ has: page.locator("#theme") }).locator(":scope > summary");
     const theme = page.getByRole("combobox", { name: "Theme" });
     await expect(theme).toBeHidden();
     await menu.click();

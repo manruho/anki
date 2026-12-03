@@ -1,3 +1,4 @@
+import { clickCollectionCommand, openCollectionRoute } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -102,7 +103,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await waitForReady(page);
 
     // Import via Import dialog with options
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await expect(page.locator("#tools-dialog")).toBeVisible();
     await page.locator("#import-file-input").setInputFiles(sampleApkg);
     await expect(page.locator("#apkg-import-submit")).toBeVisible();
@@ -121,7 +122,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("What is the capital of Japan?");
 
     // Export .apkg
-    await page.click("#open-export");
+    await clickCollectionCommand(page, "open-export");
     await expect(page.locator("#export-format")).toBeVisible();
     await page.selectOption("#export-format", "apkg");
     const [download] = await Promise.all([
@@ -140,7 +141,7 @@ test("imports an APKG with options & log, then exports and re-imports it cleanly
     const freshContext = await browser.newContext();
     const freshPage = await freshContext.newPage();
     await waitForReady(freshPage);
-    await freshPage.click("#open-import");
+    await clickCollectionCommand(freshPage, "open-import");
     await freshPage.locator("#import-file-input").setInputFiles({
         name: download.suggestedFilename(),
         mimeType: "application/octet-stream",
@@ -163,14 +164,14 @@ test("defaults APKG scheduling to on despite a legacy saved off value", async ({
     await page.locator("#package").setInputFiles(sampleApkg);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
     await page.reload();
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles(cardContentApkg);
     await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
 });
 
 test("remembers an APKG scheduling opt-out when selecting another package after reload", async ({ page }) => {
     await waitForReady(page);
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles(sampleApkg);
     const scheduling = page.locator("#apkg-with-scheduling");
     await expect(scheduling).toBeChecked();
@@ -180,7 +181,7 @@ test("remembers an APKG scheduling opt-out when selecting another package after 
     await page.click("#tools-dialog-close");
     await page.reload();
     await expect(page.locator("#import-scheduling")).not.toBeChecked();
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles(cardContentApkg);
     await expect(scheduling).toBeVisible();
     await expect(scheduling).not.toBeChecked();
@@ -188,7 +189,7 @@ test("remembers an APKG scheduling opt-out when selecting another package after 
 
 test("does not remember a scheduling opt-out from a failed APKG import", async ({ page }) => {
     await waitForReady(page);
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles({
         name: "invalid.apkg",
         mimeType: "application/octet-stream",
@@ -201,7 +202,7 @@ test("does not remember a scheduling opt-out from a failed APKG import", async (
     await page.click("#tools-dialog-close");
     await page.reload();
     await expect(page.locator("#import-scheduling")).toBeChecked();
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles(sampleApkg);
     await expect(page.locator("#apkg-with-scheduling")).toBeChecked();
 });
@@ -216,7 +217,7 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
         "Capital of Japan,Tokyo,geo\nCapital of Italy,Rome,geo\n",
         "utf-8",
     );
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles({
         name: "capitals.csv",
         mimeType: "text/csv",
@@ -251,7 +252,7 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
         "Capital of Japan,Tokyo (Edo),geo\nCapital of Italy,Rome,geo\nCapital of France,Paris,geo\n",
         "utf-8",
     );
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles({
         name: "capitals-v2.csv",
         mimeType: "text/csv",
@@ -270,7 +271,7 @@ test("imports CSV with preview, field mapping, tags, and duplicate updates, then
     await page.click("#tools-dialog-close");
 
     // 3. Export Notes in Plain Text (.txt / TSV)
-    await page.click("#open-export");
+    await clickCollectionCommand(page, "open-export");
     await page.selectOption("#export-format", "notes-csv");
     await page.locator("#exp-notes-deck").check();
     await page.locator("#exp-notes-notetype").check();
@@ -325,7 +326,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await openDeckStudy(page, "Card content test");
     await expect(page.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 2);
 
-    await page.click("#open-export");
+    await clickCollectionCommand(page, "open-export");
     await page.selectOption("#export-format", "colpkg");
     const [colpkgDownload] = await Promise.all([
         page.waitForEvent("download"),
@@ -348,7 +349,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
 
     // Now import the 2x2 .colpkg (with safety backup enabled by default)
-    await targetPage.click("#open-import");
+    await clickCollectionCommand(targetPage, "open-import");
     await targetPage.locator("#import-file-input").setInputFiles({
         name: colpkgDownload.suggestedFilename(),
         mimeType: "application/octet-stream",
@@ -370,7 +371,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
 
     // Restore the pre-import safety backup and verify the original 1x1 50%.png is restored too.
     // First create an ordinary backup to verify ordinary backup pruning leaves safety backups intact.
-    await targetPage.click("#open-backups");
+    await clickCollectionCommand(targetPage, "open-backups");
     await expect(targetPage.locator(".backup-item")).toHaveCount(1);
     const safetyName = (await targetPage.locator(".backup-item strong").first().textContent())!;
     expect(safetyName).toMatch(/^safety-backup-.*\.colpkg$/);
@@ -396,7 +397,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     const sourcePage = await sourceContext.newPage();
     await waitForReady(sourcePage);
 
-    await sourcePage.click("#open-import");
+    await clickCollectionCommand(sourcePage, "open-import");
     await sourcePage.locator("#import-file-input").setInputFiles({
         name: "dotted-deck.csv",
         mimeType: "text/csv",
@@ -407,7 +408,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     await expect(sourcePage.locator("#import-result .import-log")).toBeVisible();
     await sourcePage.click("#tools-dialog-close");
 
-    await sourcePage.click("#open-export");
+    await clickCollectionCommand(sourcePage, "open-export");
     await sourcePage.selectOption("#export-format", "apkg");
     const dottedOption = sourcePage.locator("#export-scope option", { hasText: "Unit..Review" });
     const dottedDeckId = await dottedOption.getAttribute("value");
@@ -453,7 +454,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     await waitForReady(targetPage);
 
     // Seed original collection
-    await targetPage.click("#open-import");
+    await clickCollectionCommand(targetPage, "open-import");
     await targetPage.locator("#import-file-input").setInputFiles({
         name: "original.csv",
         mimeType: "text/csv",
@@ -467,7 +468,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     await expect(targetPage.frameLocator(cardIframe).locator("body")).toContainText("Original Keep Question");
 
     // Attempt .colpkg import (without safety backup so failure hits the swap save) -> must fail
-    await targetPage.click("#open-import");
+    await clickCollectionCommand(targetPage, "open-import");
     await targetPage.locator("#import-file-input").setInputFiles({
         name: "incoming.colpkg",
         mimeType: "application/octet-stream",
@@ -480,7 +481,7 @@ test("rolls back .colpkg import atomically on IndexedDB save failure and exports
     await targetPage.click("#tools-dialog-close");
 
     // Without reloading, trigger an unrelated worker request that saves (create a backup)
-    await targetPage.click("#open-backups");
+    await clickCollectionCommand(targetPage, "open-backups");
     await targetPage.click("#backup-create");
     await expect(targetPage.locator(".backup-item")).toHaveCount(1);
     await targetPage.click("#tools-dialog-close");
@@ -500,7 +501,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await waitForReady(page);
 
     // 1. Seed initial state ("Before Backup")
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles({
         name: "before.csv",
         mimeType: "text/csv",
@@ -514,7 +515,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Before Backup Question");
 
     // 2. Create two backups immediately (even within the same second) and verify both exist
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await page.click("#backup-create");
     await expect(page.locator(".backup-item")).toHaveCount(1);
     await page.click("#backup-create");
@@ -539,7 +540,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await expect(page.locator("#decks")).toContainText("Sample");
 
     // 5. Restore the original backup
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     const targetRow = page.locator(".backup-item", { hasText: backupName });
     await targetRow.locator("button", { hasText: "Restore" }).click();
     await targetRow.locator("button", { hasText: "Confirm restore" }).click();
@@ -552,7 +553,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
     await expect(page.frameLocator(cardIframe).locator("body")).toContainText("Before Backup Question");
 
     // 6. Delete a backup and confirm removal persists across reload
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await expect(page.locator(".backup-item").first()).toBeVisible();
     const countBefore = await page.locator(".backup-item").count();
     expect(countBefore).toBeGreaterThanOrEqual(1);
@@ -562,7 +563,7 @@ test("creates, lists, downloads, restores, and deletes persistent local backups"
 
     await page.reload();
     await expect(page.locator("#open-backups")).toBeEnabled({ timeout: 20_000 });
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await expect(page.locator(".backup-item")).toHaveCount(countBefore - 1);
 
     await context.close();
@@ -601,7 +602,7 @@ test("keeps tools dialog open on Escape and blocks PWA reload while a dialog imp
     });
 
     await waitForReady(page);
-    await page.click("#open-import");
+    await clickCollectionCommand(page, "open-import");
     await page.locator("#import-file-input").setInputFiles({
         name: "dummy.colpkg",
         mimeType: "application/octet-stream",
@@ -642,13 +643,13 @@ test("notifies an open note editor when a backup is restored from collection too
     await waitForReady(page);
 
     // 1. Add a note and create a backup capturing its original fields
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     await page.getByLabel("Front", { exact: true }).fill("Editor Restore Front", { timeout: 20_000 });
     await page.getByLabel("Back", { exact: true }).fill("Original Restored Back");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
 
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await page.click("#backup-create");
     await expect(page.locator(".backup-item")).toHaveCount(1);
     const backupName = (await page.locator(".backup-item strong").first().textContent())!;
@@ -663,7 +664,7 @@ test("notifies an open note editor when a backup is restored from collection too
     await page.getByLabel("Back", { exact: true }).fill("Stale Unsaved Edit");
 
     // 3. Restore the backup via collection tools while the editor is open and dirty
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     const targetRow = page.locator(".backup-item", { hasText: backupName });
     await targetRow.locator("button", { hasText: "Restore" }).click();
     await targetRow.locator("button", { hasText: "Confirm restore" }).click();
@@ -712,13 +713,13 @@ test("clears browser selection/preview and queues refresh on collection replacem
     await waitForReady(page);
 
     // 1. Add a note and create a backup capturing only this note
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     await page.getByLabel("Front", { exact: true }).fill("Before Backup Browser Card", { timeout: 20_000 });
     await page.getByLabel("Back", { exact: true }).fill("Before Backup Back");
     await page.getByRole("button", { name: "Add note", exact: true }).click();
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
 
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await page.click("#backup-create");
     await expect(page.locator(".backup-item")).toHaveCount(1);
     const backupName = (await page.locator(".backup-item strong").first().textContent())!;
@@ -741,7 +742,7 @@ test("clears browser selection/preview and queues refresh on collection replacem
     await expect(frame.contentFrame().getByText("After Backup Browser Card")).toBeVisible();
 
     // 4. Restore the backup while Browser is idle: selection and preview must clear and rows update
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     const targetRow = page.locator(".backup-item", { hasText: backupName });
     await targetRow.locator("button", { hasText: "Restore" }).click();
     await targetRow.locator("button", { hasText: "Confirm restore" }).click();
@@ -779,7 +780,7 @@ test("invalidates an open Image Occlusion editor on backup restore and requires 
     await waitForReady(page);
 
     // 1. Create an Image Occlusion note with one mask
-    await page.locator("#io-link").click();
+    await openCollectionRoute(page, "#image-occlusion");
     await expect(page.locator("#io-sample-image")).toBeVisible({ timeout: 20_000 });
     await page.locator("#io-sample-image").click();
     await expect(page.locator(".io-editor-stage[data-loaded='true']")).toBeVisible({ timeout: 20_000 });
@@ -796,7 +797,7 @@ test("invalidates an open Image Occlusion editor on backup restore and requires 
     await expect(page.locator("#io-status")).toContainText("Added image occlusion note", { timeout: 20_000 });
 
     // 2. Create a backup capturing the saved IO note
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     await page.click("#backup-create");
     await expect(page.locator(".backup-item")).toHaveCount(1);
     const backupName = (await page.locator(".backup-item strong").first().textContent())!;
@@ -813,7 +814,7 @@ test("invalidates an open Image Occlusion editor on backup restore and requires 
     await expect(page.locator("#io-save-btn")).toBeEnabled();
 
     // 4. Restore the backup while the IO editor is open
-    await page.click("#open-backups");
+    await clickCollectionCommand(page, "open-backups");
     const targetRow = page.locator(".backup-item", { hasText: backupName });
     await targetRow.locator("button", { hasText: "Restore" }).click();
     await targetRow.locator("button", { hasText: "Confirm restore" }).click();

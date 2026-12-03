@@ -1,3 +1,4 @@
+import { openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -9,7 +10,7 @@ test.use({ viewport: { width: 1280, height: 800 }, colorScheme: "light" });
 
 async function importFixtures(page: Page) {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     for (const [file, name] of [[sample, "sample.apkg"], [media, "card-content.apkg"]]) {
         await page.locator('input[type="file"]').setInputFiles(file);
         await expect(page.getByText(`Imported ${name}`)).toBeVisible();
@@ -37,7 +38,7 @@ async function selectSampleCardInBrowse(page: Page) {
     await expect(page.locator("#import")).toBeEnabled();
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
-    await page.locator("#browse-link").click();
+    await page.getByRole("link", { name: "Browse", exact: true }).click();
     await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
 }
 
@@ -82,7 +83,7 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await sidebar.getByText("Note Types", { exact: true }).click();
     await sidebar.getByText("Tags", { exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("browse-sidebar.png") });
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await selectCollectionTheme(page, "dark");
     await expect(page.locator("html")).toHaveClass(/night-mode/);
     await expect(results.getByRole("button", { name: "What is the capital of Japan?" })).toHaveCSS("color", "rgb(227, 234, 251)");
     await page.screenshot({ path: testInfo.outputPath("browse-dark.png"), animations: "disabled" });
@@ -193,7 +194,7 @@ test("retries only persistence when a bulk edit has already run", async ({ page,
 
 test("repositions only when the selection contains new cards", async ({ page }) => {
     await importFixtures(page);
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await page.locator("#decks").getByRole("button", { name: "Sample · Geography", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();

@@ -1,3 +1,4 @@
+import { openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -39,8 +40,8 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     page.on("pageerror", (error) => errors.push(error.message));
     await enableFsrs(page);
     await page.goto("./");
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("light");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await selectCollectionTheme(page, "light");
+    await expect(page.locator("#import")).toBeEnabled();
     await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
     await page.locator('input[type="file"]').setInputFiles({
         name: "statistics.apkg",
@@ -50,8 +51,8 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Statistics Alpha" }).click();
 
-    const nav = page.getByRole("navigation", { name: "Collection" });
-    const stats = nav.getByRole("link", { name: "Statistics" });
+    const nav = page.getByRole("navigation", { name: "Main actions" });
+    const stats = nav.getByRole("link", { name: "Stats", exact: true });
     await stats.click();
     await expect(stats).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("radio", { name: "deck", exact: true })).toBeChecked();
@@ -110,7 +111,7 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     await expect(reviewHistory.getByText("Relearn", { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("card-info-history.png"), fullPage: true });
 
-    await nav.getByRole("link", { name: "Study" }).click();
+    await openCollectionRoute(page, "#study");
     await page.getByRole("button", { name: "Study now" }).click();
     await expect(page.frameLocator('iframe[title="Study card"]').getByText("Alpha new card")).toBeVisible();
     await page.getByRole("button", { name: "Show answer" }).click();
@@ -131,7 +132,7 @@ test("explains why re-importing an existing deck does not add its review history
         mimeType: "application/octet-stream",
         buffer: execFileSync("python3", [fixture]),
     };
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled();
     await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).uncheck();
     await upload.setInputFiles(contents);
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
@@ -141,7 +142,7 @@ test("explains why re-importing an existing deck does not add its review history
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
     const importNotice = await page.locator("#notice").textContent();
     await page.getByRole("button", { name: "Statistics Alpha" }).click();
-    await page.getByRole("link", { name: "Statistics" }).click();
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
     const newCards = graph(page, "Card Counts").getByRole("row", { name: /New/ });
     await expect(newCards.getByRole("cell").nth(1)).toHaveText("3");
     await expect(graph(page, "Calendar").locator(".days rect.graph-element-clickable")).toHaveCount(0);

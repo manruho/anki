@@ -1,3 +1,4 @@
+import { clickCollectionCommand, openCollectionRoute, openReviewMenu, selectCollectionTheme } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -6,7 +7,7 @@ const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)
 
 async function importDecks(page: Page, file = fixture): Promise<void> {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator("#package").setInputFiles(file);
     await expect(page.getByText(/Imported (deck-review|sample)\.apkg/)).toBeVisible();
     if (file === fixture) await page.getByRole("button", { name: "Expand Languages" }).click();
@@ -35,15 +36,14 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await sidebar.getByRole("button", { name: "Expand Languages" }).click();
     await expect(sidebar.getByRole("button", { name: "Japanese" })).toBeVisible();
 
-    const theme = page.getByRole("combobox", { name: "Theme" });
-    await theme.selectOption("dark");
-    await page.getByRole("button", { name: "Create deck", exact: true }).click();
+    await selectCollectionTheme(page, "dark");
+    await clickCollectionCommand(page, "new-deck");
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("color", "rgb(227, 234, 251)");
     await expect(dialog.getByLabel("Deck name")).toHaveCSS("background-color", "rgb(28, 38, 57)");
     await dialog.getByLabel("Deck name").fill("Languages::Study project");
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await theme.selectOption("system");
+    await selectCollectionTheme(page, "system");
     await sidebar.getByRole("button", { name: "Study project" }).click();
     await page.getByRole("button", { name: "Rename deck" }).click();
     await dialog.getByLabel("Deck name").fill("Languages::Travel");
@@ -57,7 +57,7 @@ test("shows a capped hierarchy and persists deck management", async ({ page }, t
     await page.getByRole("button", { name: "Delete deck" }).click();
     await dialog.getByRole("button", { name: "Delete deck" }).click();
     await expect(sidebar.getByRole("button", { name: "Travel" })).toHaveCount(0);
-    await page.getByRole("button", { name: /^Undo/ }).click();
+    await clickCollectionCommand(page, "undo");
     await expect(sidebar.getByRole("button", { name: "Travel" })).toBeVisible();
 });
 
@@ -72,7 +72,7 @@ test("builds, empties and rebuilds a filtered deck and extends a daily limit wit
     await dialog.getByRole("button", { name: "Start custom study" }).click();
     await expect(page.locator("#new-count")).toHaveText("25");
 
-    await page.getByRole("button", { name: "Create filtered deck" }).click();
+    await clickCollectionCommand(page, "new-filtered");
     await dialog.getByLabel("Deck name").fill("Capital drills");
     await dialog.getByRole("group", { name: "Search", exact: true }).getByLabel("Search query").fill("tag:capitals");
     await dialog.getByRole("button", { name: "Build deck" }).click();
@@ -116,7 +116,7 @@ test("opens an overview before reviewing, shows intervals, and undoes a keyboard
 
 test("keeps light card templates readable in dark mode on both sides", async ({ page }) => {
     await importDecks(page, sample);
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await selectCollectionTheme(page, "dark");
     await page.getByRole("button", { name: "Sample · Geography", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const frame = page.frameLocator('iframe[title="Study card"]');
@@ -130,7 +130,7 @@ test("keeps light card templates readable in dark mode on both sides", async ({ 
 
 test("renders markup-like characters as text in an exact typed answer", async ({ page }) => {
     await importDecks(page);
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await selectCollectionTheme(page, "dark");
     await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     const frame = page.frameLocator('iframe[title="Study card"]');
@@ -148,7 +148,7 @@ test("renders markup-like characters as text in an exact typed answer", async ({
 test("restores a typed draft when going Back from Edit note after starting from the logo", async ({ page }) => {
     await importDecks(page);
     await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
-    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await openCollectionRoute(page, "#deck-home");
     await expect(page).toHaveURL(/#deck-home$/);
     await expect(page.getByRole("heading", { name: "Your collection" })).toBeVisible();
     await page.getByRole("button", { name: "Typed punctuation", exact: true }).click();
@@ -173,7 +173,7 @@ test("restores the previous review deck on Back and falls back home for a missin
     const frame = page.frameLocator('iframe[title="Study card"]');
     await expect(frame.getByText("Type the example markup.")).toBeVisible();
     const reviewUrl = page.url();
-    await page.getByRole("link", { name: "Anki Study Room" }).click();
+    await openCollectionRoute(page, "#deck-home");
     await expect(page).toHaveURL(/#deck-home$/);
     await page.getByRole("button", { name: "Typed LaTeX", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Typed LaTeX" })).toBeVisible();
@@ -239,6 +239,7 @@ test("compares typed answers, reveals native hints, replays media and supports r
             setTimeout(() => { questionAudio.dataset.playlistAdvanced = "true"; }, 0);
         }, { once: true });
     });
+    await openReviewMenu(page);
     const replay = page.getByRole("button", { name: "Replay audio" });
     await expect(replay).toBeVisible();
     await replay.click();
