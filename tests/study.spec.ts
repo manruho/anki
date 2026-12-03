@@ -5,8 +5,9 @@ const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)
 const cardContent = fileURLToPath(new URL("./card-content.apkg", import.meta.url));
 const reviewHistory = fileURLToPath(new URL("./fsrs-history.apkg", import.meta.url));
 
-test("serves the bundled JavaScript license notices from the footer", async ({ page }) => {
+test("serves the bundled JavaScript license notices from the Help menu", async ({ page }) => {
     await page.goto("./");
+    await page.locator("#home-menus summary").filter({ hasText: "Help" }).click();
     const link = page.getByRole("link", { name: "Third-party notices" });
     const href = await link.getAttribute("href");
     const response = await page.request.get(new URL(href!, page.url()).href);

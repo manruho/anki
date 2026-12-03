@@ -160,7 +160,7 @@ test("launches, studies, and persists reviews while completely offline", async (
     await page.getByRole("button", { name: "Close offline and storage dialog" }).click();
 
     // Direct navigation to cached footer documents still serves the document, not index.html.
-    await page.getByRole("link", { name: "Third-party notices" }).click();
+    await openCollectionRoute(page, "./THIRD_PARTY_NOTICES.txt");
     await expect(page.locator("body")).toContainText("Third-party notices");
     await expect(page.locator("body")).toContainText("Buf Technologies, Inc.");
 

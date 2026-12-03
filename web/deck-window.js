@@ -30,6 +30,7 @@ const groups = [
         ["Image occlusion", "画像おおい隠し", "#image-occlusion"], ["Offline & storage", "オフラインとストレージ", "storage-trigger"]]],
     ["Help (H)", "ヘルプ (H)", [
         ["Keyboard shortcuts", "キーボードショートカット", "shortcuts-trigger"], ["Anki manual", "Ankiマニュアル", "https://docs.ankiweb.net/"],
+        ["Source code", "ソースコード", "https://github.com/manruho/anki"], ["License", "ライセンス", "./LICENSE"],
         ["Third-party notices", "サードパーティライセンス", "./THIRD_PARTY_NOTICES.txt"]]],
 ];
 function closeMenus() {
