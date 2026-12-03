@@ -290,16 +290,82 @@ body.adding-note #editor-panel > div:not(:has(.add-actions)) > :not(.editing-err
 
 #decks .deck-row-menu { flex: none; margin-inline-start: auto; padding-inline: 6px; }
 .deck-row-actions { display: grid; gap: 6px; }
-#editor-panel fieldset:has(.note-editor) > .editing-row {
-    grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+/* Desktop Add window: compact controls above a flexible writing surface. */
+body.adding-note #editor-panel:has(.note-editor) {
+    --editor-face: #dedfe2;
+    --editor-input: #e9eaed;
+    --editor-border: #afb1b6;
+    background: var(--editor-face);
+    padding: 8px 14px 12px;
+    border-radius: 0;
+    font: 400 14px/1.4 system-ui, sans-serif;
 }
-@media (max-width: 600px) {
-    #editor-panel fieldset:has(.note-editor) > .editing-row {
-        grid-template-columns: repeat(2, minmax(0,1fr));
-    }
-    #editor-panel fieldset:has(.note-editor) > .editing-row > button { justify-self: start; min-height: 44px; }
+html.night-mode body.adding-note #editor-panel:has(.note-editor) {
+    --editor-face: #292a2d;
+    --editor-input: #36373a;
+    --editor-border: #666970;
 }
-
+body.adding-note .banners:not(:has(> :not([hidden]))) { display: none; }
+body.adding-note #editor-panel > div:has(.note-editor) { min-height: calc(100dvh - 32px); }
+body.adding-note #editor-panel > div:has(.note-editor) > h1 {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+body.adding-note #editor-panel form:has(.note-editor), body.adding-note #editor-panel fieldset:has(.note-editor),
+body.adding-note #editor-panel fieldset > div:has(> .note-editor) { display: flex; flex-direction: column; flex: 1; gap: 0; }
+body.adding-note #editor-panel .note-selectors {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 12px;
+    margin: 0;
+}
+body.adding-note #editor-panel .note-selectors > label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+body.adding-note #editor-panel .note-selectors select { flex: 1; min-width: 0; }
+@media (max-width: 670px) {
+    body.adding-note #editor-panel .note-selectors { grid-template-columns: minmax(0, 1fr); }
+    body.adding-note #editor-panel .note-selectors > button { justify-self: start; min-height: 44px; }
+}
+body.adding-note #editor-panel .note-editor { min-height: auto; flex: 1; }
+body.adding-note #editor-panel fieldset:has(.note-editor) label { font-weight: 400; }
+body.adding-note #editor-panel fieldset:has(.note-editor) select,
+body.adding-note #editor-panel .note-editor textarea, body.adding-note #editor-panel .note-editor input {
+    background: var(--editor-input); border: 1px solid var(--editor-border); border-radius: 4px;
+}
+body.adding-note #editor-panel fieldset:has(.note-editor) select { text-align: center; }
+body.adding-note #editor-panel .note-editor .fields, body.adding-note #editor-panel .field-container,
+body.adding-note #editor-panel .editor-field, body.adding-note #editor-panel .editing-area { background: transparent; border: 0; padding: 0; box-shadow: none; }
+body.adding-note #editor-panel .note-editor textarea { min-height: 44px; height: 44px; padding: 6px 8px; }
+body.adding-note #editor-panel .field-toolbar { padding: 10px 0 6px; border-color: var(--editor-border); }
+body.adding-note #editor-panel .field-toolbar .editing-row { gap: 1px; }
+body.adding-note #editor-panel .field-toolbar button, body.adding-note #editor-panel .add-actions :is(button,a) {
+    color: var(--ink); border: 1px solid var(--editor-border); border-radius: 4px;
+    background: var(--editor-input); font: inherit; text-decoration: none;
+}
+body.adding-note #editor-panel .field-toolbar [data-symbol="B"] { font-weight: bold; }
+body.adding-note #editor-panel .field-toolbar [data-symbol="I"] { font-style: italic; }
+body.adding-note #editor-panel .field-toolbar [data-symbol="U"] { text-decoration: underline; }
+body.adding-note #editor-panel .field-container .badge { padding: 2px 4px; background: transparent; border: 0; }
+body.adding-note #editor-panel .label-container { padding: 6px 0 3px; }
+body.adding-note #editor-panel .note-editor > div:last-child label { gap: 4px; }
+body.adding-note #editor-panel .add-actions { gap: 6px; padding-top: 12px; flex-wrap: wrap; }
+body.adding-note #editor-panel .add-actions :is(button,a) { padding: 3px 12px; text-align: center; min-width: 76px; }
+body.adding-note #editor-panel .add-actions .add-help { margin-inline-end: auto; }
+.note-history { margin: auto 12px 54px auto; padding: 12px; max-width: calc(100% - 24px); background: var(--editor-input); color: var(--ink); border: 1px solid var(--editor-border); }
+.note-history a { display: block; padding: 4px; }
+body.adding-note #editor-panel :is(.editing-error,.editing-status):empty { display: none; }
+@media (min-width:671px) {
+    body.adding-note #editor-panel fieldset:has(.note-editor) select { min-height: 25px; height: 25px; padding: 0 6px; font-size: 14px; }
+    body.adding-note #editor-panel .field-toolbar button { padding: 1px 5px; min-width: 25px; min-height: 24px; }
+    body.adding-note #editor-panel .add-actions :is(button,a) { min-height: 25px; font-size: 13px; }
+    body.adding-note #editor-panel .note-editor input { min-height: 38px; }
+}
+@media (max-width:670px) {
+    body.adding-note #editor-panel .add-actions :is(button,a) { min-height: 44px; min-width: 0; display: inline-grid; place-items: center; padding: 4px 8px; }
+    body.adding-note #editor-panel .field-toolbar button { min-width: 40px; }
+}
 
 /* Keep the merged collection dialogs and editor tools available in the port. */
 body:has(#study-section[data-page="deck-home"]:not([hidden])) #study-view .deck-list {

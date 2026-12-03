@@ -85,8 +85,10 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
     const tagControl = label(uiText("Tags", "タグ"), tags);
     const submit = collectionWrite(element("button", loadedNote ? uiText("Save changes", "変更を保存") : uiText("Add note", "ノートを追加")));
     submit.className = "primary";
-    controls.append(row(label(uiText(loadedNote ? "Change note type" : "Note type", loadedNote ? "ノートタイプを変更" : "ノートタイプ"), typeSelect),
-        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect), newDeck] : [])), conversion, fieldToolbar, fields, submit);
+    const selectors = row(label(uiText(loadedNote ? "Change note type" : "Note type", loadedNote ? "ノートタイプを変更" : "ノートタイプ"), typeSelect),
+        ...(!loadedNote ? [label(uiText("Deck", "デッキ"), deckSelect), newDeck] : []));
+    selectors.classList.add("note-selectors");
+    controls.append(selectors, conversion, fieldToolbar, fields, submit);
     controls.addEventListener("input", () => {
         if (!watcher.isStale()) error.hidden = true;
     });
@@ -126,6 +128,7 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
         help.href = "https://docs.ankiweb.net/editing.html";
         help.target = "_blank";
         help.rel = "noopener";
+        help.className = "add-help";
         const actions = row(help, submit, historyButton, close);
         actions.classList.add("add-actions");
         controls.append(actions);
@@ -226,6 +229,16 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 button(uiText("Subscript", "下付き文字"), () => surround("<sub>", "</sub>")),
                 button(uiText("Insert inline math", "数式を挿入"), () => surround("\\(", "\\)")),
             );
+            if (!loadedNote) {
+                for (const [index, symbol] of ["B", "I", "U", "x²", "x₂", "ƒx"].entries()) {
+                    const control = toolbar.children[index] as HTMLButtonElement;
+                    const label = control.textContent ?? "";
+                    control.setAttribute("aria-label", label);
+                    control.title = label;
+                    control.textContent = symbol;
+                    control.dataset.symbol = symbol;
+                }
+            }
             const canCloze = clozeFields.includes(index);
             const insertCloze = (reuseNumber: boolean) => void run(async () => {
                 const { numbers } = await clozeNumbersInNote(draft(), readOnly);
@@ -248,6 +261,12 @@ export async function mount(container: HTMLElement, deps: EditorDeps & {
                 [reuse, "reuse", "Control+Alt+Shift+C Meta+Alt+Shift+C"],
             ] as const) {
                 control.dataset.cloze = kind;
+                if (!loadedNote) {
+                    const label = control.textContent ?? "";
+                    control.setAttribute("aria-label", label);
+                    control.title = label;
+                    control.textContent = kind === "new" ? "[…+]" : "[…]";
+                }
                 control.setAttribute("aria-keyshortcuts", shortcut);
                 if (!canCloze) {
                     control.setAttribute("aria-disabled", "true");
