@@ -278,10 +278,12 @@ test("blocks settings reloads during an import", async ({ page }) => {
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.locator("#screen-content").getByRole("alert").last()).toHaveText(/Wait for the collection operation/);
     await page.evaluate(() => window.dispatchEvent(new Event("finish-test-import")));
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await openCollectionRoute(page, "#study");
-    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    const importedDeck = page.getByRole("button", { name: "Sample · Geography", exact: true });
+    await expect(importedDeck).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+    await expect(importedDeck).toBeVisible();
 });
 
 test("blocks profile changes until a failed review save is retried", async ({ page, context }) => {
