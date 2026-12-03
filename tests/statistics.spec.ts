@@ -1,4 +1,4 @@
-import { openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
+import { openCollectionRoute, selectCollectionTheme, setQuickImportScheduling } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -42,7 +42,7 @@ test("shows real review history, scope changes, and newly saved reviews in Stati
     await page.goto("./");
     await selectCollectionTheme(page, "light");
     await expect(page.locator("#import")).toBeEnabled();
-    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
+    await setQuickImportScheduling(page, true);
     await page.locator('input[type="file"]').setInputFiles({
         name: "statistics.apkg",
         mimeType: "application/octet-stream",
@@ -133,11 +133,11 @@ test("explains why re-importing an existing deck does not add its review history
         buffer: execFileSync("python3", [fixture]),
     };
     await expect(page.locator("#import")).toBeEnabled();
-    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).uncheck();
+    await setQuickImportScheduling(page, false);
     await upload.setInputFiles(contents);
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
 
-    await page.getByRole("checkbox", { name: "Keep scheduling and review history" }).check();
+    await setQuickImportScheduling(page, true);
     await upload.setInputFiles(contents);
     await expect(page.getByText("Imported statistics.apkg")).toBeVisible();
     const importNotice = await page.locator("#notice").textContent();

@@ -1,4 +1,4 @@
-import { clickCollectionCommand, openCollectionRoute } from "./collection-navigation";
+import { clickCollectionCommand, openCollectionRoute, setQuickImportScheduling } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import zlib from "node:zlib";

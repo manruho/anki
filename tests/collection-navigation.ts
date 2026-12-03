@@ -45,3 +45,10 @@ export async function selectCollectionTheme(page: Page, value: string): Promise<
     await theme.selectOption(value);
     await view.locator(":scope > summary").press("Escape");
 }
+
+export async function setQuickImportScheduling(page: Page, include: boolean): Promise<void> {
+    await page.locator("#import-scheduling").evaluate((input: HTMLInputElement, checked) => {
+        input.checked = checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, include);
+}
