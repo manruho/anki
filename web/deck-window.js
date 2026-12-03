@@ -3,6 +3,13 @@ const menus = document.getElementById("home-menus");
 const nav = document.getElementById("home-nav");
 const theme = document.querySelector(".theme-control");
 const connection = document.getElementById("connection-status");
+const translatedLinks = new Map([
+    ["#browse", document.getElementById("browse-link")],
+    ["#stats", document.getElementById("stats-link")],
+    ["#image-occlusion", document.getElementById("io-link")],
+    ["#preferences", document.getElementById("preferences-link")],
+    ["#profiles", document.getElementById("profiles-link")],
+]);
 const commands = document.getElementById("home-commands");
 const shortcuts = [
     ["Decks", "デッキ", "#deck-home"], ["Add", "追加", "#add-note"],
@@ -29,12 +36,14 @@ function closeMenus() {
     for (const group of menus.querySelectorAll("details[open]")) group.open = false;
 }
 function render() {
-    const ja = document.documentElement.lang.startsWith("ja");
+    const language = document.documentElement.lang;
+    const ja = language.startsWith("ja");
+    const localized = language && !/^(en|ja)(-|$)/i.test(language);
     document.querySelector("#review-more > summary").textContent = ja ? "その他 ▾" : "More ▾";
     function action([english, japanese, target]) {
         const link = /^[#./]|^https:/.test(target);
         const item = document.createElement(link ? "a" : "button");
-        item.textContent = ja ? japanese : english;
+        item.textContent = ja ? japanese : (localized && translatedLinks.get(target)?.textContent) || english;
         if (link) {
             item.href = target;
             if (target.startsWith("https:")) { item.target = "_blank"; item.rel = "noopener"; }
@@ -96,7 +105,9 @@ function updateCurrentPage() {
 }
 window.addEventListener("hashchange", updateCurrentPage);
 render();
-new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+const labels = new MutationObserver(render);
+labels.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+for (const link of translatedLinks.values()) labels.observe(link, { childList: true, characterData: true, subtree: true });
 const observer = new MutationObserver(syncDisabled);
 for (const item of document.querySelectorAll("[data-command]")) {
     const target = document.getElementById(item.dataset.command);
@@ -105,5 +116,9 @@ for (const item of document.querySelectorAll("[data-command]")) {
 document.addEventListener("click", event => { if (!menus.contains(event.target)) closeMenus(); });
 menus.addEventListener("keydown", event => {
     const group = event.target.closest("details[open]");
-    if (event.key === "Escape" && group) { group.open = false; group.querySelector("summary").focus(); }
+    if (event.key === "Escape" && group) {
+        event.preventDefault();
+        group.open = false;
+        group.querySelector("summary").focus();
+    }
 });

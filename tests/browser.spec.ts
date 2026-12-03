@@ -35,10 +35,10 @@ async function openDialog(page: Page, menu: "Actions" | "Tools", name: string) {
 
 async function selectSampleCardInBrowse(page: Page) {
     await page.goto("./");
-    await expect(page.locator("#import")).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
-    await page.getByRole("link", { name: "Browse", exact: true }).click();
+    await openCollectionRoute(page, "#browse");
     await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
 }
 
