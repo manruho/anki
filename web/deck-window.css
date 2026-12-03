@@ -384,3 +384,18 @@ body.adding-note #study-view { display: grid; padding: 8px clamp(8px, 1.5vw, 24p
 body.adding-note #editor-panel:not(:has(.add-actions)) > div { visibility: hidden; }
 #review-more:not([open]) > :not(summary) { display: none; }
 #review-more:not([open]) summary { display: block; }
+
+/* Keep the overview centered in the first viewport, with deck switching below it. */
+body:has(#study-section[data-page="overview"]:not([hidden])) #study-view > aside {
+    grid-row: 2;
+}
+#study-section[data-page="overview"]:has(#study-now) {
+    min-height: calc(100dvh - 5rem);
+    max-width: 100%;
+}
+@media (max-width: 600px) {
+    #study-section[data-page="overview"]:has(#study-now) {
+        grid-template-columns: minmax(8px, 1fr) auto auto minmax(8px, 1fr);
+        column-gap: clamp(8px, 4vw, 24px);
+    }
+}
