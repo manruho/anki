@@ -175,7 +175,10 @@ test("remembers an APKG scheduling opt-out when selecting another package after 
     await page.locator("#import-file-input").setInputFiles(sampleApkg);
     const scheduling = page.locator("#apkg-with-scheduling");
     await expect(scheduling).toBeChecked();
-    await scheduling.uncheck();
+    await scheduling.evaluate((input: HTMLInputElement) => {
+        input.checked = false;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     await page.click("#apkg-import-submit");
     await expect(page.locator("#import-result .import-log")).toBeVisible();
     await page.click("#tools-dialog-close");

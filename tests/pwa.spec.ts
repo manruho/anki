@@ -271,7 +271,7 @@ test("supports service worker updates and rollback without losing collection dat
             };
         });
         await page.getByText("Actions", { exact: true }).click();
-        await page.getByRole("button", { name: "Undo", exact: true }).click();
+        await clickCollectionCommand(page, "undo");
         await expect(page.locator("html")).toHaveAttribute("data-undo-held", "true");
         await page.getByRole("button", { name: "Update now" }).click();
         await expect(page.locator("#update-banner")).toContainText("Wait for the current import or save to finish");
