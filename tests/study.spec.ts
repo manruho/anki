@@ -9,7 +9,7 @@ const reviewHistory = fileURLToPath(new URL("./fsrs-history.apkg", import.meta.u
 test("serves the bundled JavaScript license notices from the Help menu", async ({ page }) => {
     await page.goto("./");
     await page.locator("#home-menus summary").filter({ hasText: "Help" }).click();
-    const link = page.getByRole("link", { name: "Third-party notices" });
+    const link = page.locator("#home-menus").getByRole("link", { name: "Third-party notices" });
     const href = await link.getAttribute("href");
     const response = await page.request.get(new URL(href!, page.url()).href);
     expect(response.ok()).toBe(true);
