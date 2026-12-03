@@ -185,7 +185,7 @@ test("enables FSRS, optimizes, evaluates, and simulates from deck options", asyn
     await seedReviewHistory(page);
     await page.goto("./");
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await openDeckOptions(page);
+    await page.locator('#study-section[data-page="overview"] #deck-options').click();
     await page.getByRole("checkbox", { name: /^FSRS/ }).check();
     const retention = setting(page, "Desired retention", 'input[type="number"]');
     await retention.fill("92");
