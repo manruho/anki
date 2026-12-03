@@ -170,7 +170,7 @@ aside { padding: 19px 16px; }
 .deck-count { background: var(--badge); color: var(--muted); border-radius: 10px; padding: 2px 7px; font-size: .74rem; }
 #decks, #decks ul { list-style: none; margin: 0; padding: 0; }
 #decks { max-height: 480px; overflow: auto; }
-.deck-row, .deck-legend { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 30px); gap: 4px; align-items: center; }
+.deck-row, .deck-legend { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 30px) var(--deck-actions-width); gap: 4px; align-items: center; }
 .deck-legend { font-size: .7rem; color: var(--muted); text-align: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .deck-row { border-bottom: 1px solid var(--line); }
 .deck-name-group { display: flex; align-items: center; min-width: 0; margin-inline-start: calc(var(--deck-depth) * 14px); }
@@ -450,7 +450,14 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; margin: 24px
     button:focus-visible, a:focus-visible { outline-width: 4px; }
 }
 
-#decks .deck-row-menu { flex: none; margin-inline-start: auto; }
+#decks .deck-row-menu {
+    grid-column: -2;
+    justify-self: end;
+    width: var(--deck-actions-width);
+    text-align: center;
+    font-size: 1rem;
+    line-height: 1;
+}
 .deck-row-actions { display: grid; gap: 6px; }
 .adding-note #study-view { grid-template-columns: minmax(0, 1fr); }
 /* Keep collection tools available below the editor without showing the deck tree. */

@@ -311,7 +311,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
         options.setAttribute("aria-label", uiText("Deck actions", "デッキの操作"));
         options.setAttribute("aria-description", name.title);
         options.setAttribute("aria-haspopup", "dialog");
-        parent.append(name, options);
+        parent.append(name);
         if (node.filtered) {
             const icon = element("span", "◈");
             icon.title = uiText("Filtered deck", "フィルターデッキ");
@@ -329,6 +329,7 @@ export function createDeckHome({ run, commit, blocked, select, changed }: DeckHo
             cell.setAttribute("aria-label", `${count} ${label}`);
             row.append(cell);
         }
+        row.append(options);
         item.append(row);
         if (node.children.length && !node.collapsed) {
             const children = element("ul");

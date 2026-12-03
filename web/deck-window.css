@@ -20,7 +20,7 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
     & #study-view .sidebar-heading { position: absolute; inset: 16px auto auto 19px; margin: 0; padding: 0; }
     & #study-view .sidebar-heading h2 { font-size: 16px; }
     & #study-view .deck-legend, & #study-view .deck-row {
-        grid-template-columns: minmax(0,1fr) 54px 56px 68px; gap: 4px;
+        grid-template-columns: minmax(0,1fr) 54px 56px 68px var(--deck-actions-width); gap: 4px;
     }
     & #study-view .deck-legend {
         background: var(--window-face); padding: 16px 28px 5px 16px; color: var(--ink);
@@ -57,7 +57,7 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
         & #home-nav :is(a,button) { padding: 10px 6px; min-height: 44px; font-size: 14px; }
         & #home-commands { gap: 4px; flex-wrap: wrap; justify-content: center; }
         & #home-commands :is(a,button) { padding-inline: 6px; min-height: 44px; }
-        & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 46px 36px; }
+        & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 46px 36px var(--deck-actions-width); }
     }
 }
 
@@ -294,7 +294,10 @@ body.adding-note #editor-panel > div:not(:has(.add-actions)) > :not(.editing-err
     visibility: hidden;
 }
 
-#decks .deck-row-menu { flex: none; margin-inline-start: auto; padding-inline: 6px; }
+#decks .deck-row-menu { padding-inline: 0; }
+@media (max-width: 600px) {
+    :root { --deck-actions-width: 44px; }
+}
 .deck-row-actions { display: grid; gap: 6px; }
 /* Desktop Add window: compact controls above a flexible writing surface. */
 body.adding-note #editor-panel:has(.note-editor) {

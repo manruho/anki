@@ -2,6 +2,7 @@
 :root {
     font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
     --radius-control: 5px;
+    --deck-actions-width: 32px;
 }
 :root:not(.night-mode) {
     --background: #e1e2e5;
@@ -44,13 +45,37 @@ body.adding-note .top { display: none; }
     margin-top: clamp(12px, 4vh, 40px);
 }
 .deck-list { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px; }
-.deck-row, .deck-legend { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(30px, 3.2rem)); }
+.deck-row, .deck-legend { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(30px, 3.2rem)) var(--deck-actions-width); }
 #decks .deck-row button { border-radius: var(--radius-control); }
 #home-today { text-align: center; }
 .deck-controls { justify-content: center; flex-wrap: wrap; }
-.deck-controls button, .import-area button { width: auto; border-radius: var(--radius-control); }
-.import-area { margin-top: 8px; padding-top: 8px; }
-.import-area button { margin-inline: 2px; }
+.deck-controls button { width: auto; border-radius: var(--radius-control); }
+.import-area { margin-top: 12px; padding: 12px 8px 0; }
+.import-actions, .import-settings {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 4px 8px;
+}
+.import-actions button {
+    width: auto;
+    min-height: 44px;
+    padding: 6px 12px;
+    border-radius: var(--radius-control);
+    font-size: .825rem;
+}
+.import-settings { margin-top: 6px; }
+.import-settings label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 0;
+    text-align: start;
+}
+.import-settings input { flex: none; }
+.import-settings a { margin: 0; padding: 6px 0; }
 #study-section, #editor-panel {
     width: 100%;
     min-height: 0;
@@ -258,4 +283,50 @@ body.adding-note .top { display: none; }
         padding-block: 6px;
         gap: 6px;
     }
+}
+
+/* The deck options route hosts Anki's own preset bar and options components. */
+#workspace[data-screen="deck-options"] {
+    max-width: 68rem;
+    padding-inline: clamp(8px, 2vw, 24px);
+    padding-bottom: 24px;
+}
+#workspace[data-screen="deck-options"] #screen-title {
+    margin: 24px 0 12px;
+    font-size: clamp(1.05rem, 2vw, 1.375rem);
+    font-weight: 650;
+    line-height: 1.4;
+    text-align: center;
+}
+#workspace[data-screen="deck-options"] #screen-status:empty { display: none; }
+#workspace[data-screen="deck-options"] .deck-options-page .container-columns {
+    width: 100%;
+    max-width: 100%;
+    padding-inline: 0;
+}
+#workspace[data-screen="deck-options"] .deck-options-page .container-columns > div { min-width: 0; }
+#workspace[data-screen="deck-options"] .deck-options-page .row-columns > .container {
+    padding: 12px 16px;
+    border-color: var(--line);
+    border-radius: 6px;
+    box-shadow: none;
+}
+#workspace[data-screen="deck-options"] .deck-options-page .row-columns > .container > div > h1 {
+    margin: 0 0 8px;
+    padding: 0 26px 6px 0;
+    padding-inline: 0 26px;
+    font-size: 1.125rem;
+    font-weight: 650;
+    line-height: 1.4;
+    border-color: var(--line);
+}
+#workspace[data-screen="deck-options"] .button-bar {
+    align-items: center;
+    gap: 6px;
+}
+#workspace[data-screen="deck-options"] .button-bar select { min-height: 36px; }
+@media (max-width: 600px) {
+    #workspace[data-screen="deck-options"] #screen-title { margin-top: 16px; }
+    #workspace[data-screen="deck-options"] .button-bar { flex-wrap: wrap; }
+    #workspace[data-screen="deck-options"] .button-bar > * { min-width: 0; }
 }

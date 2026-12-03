@@ -93,11 +93,15 @@
         <button id="new-filtered" class="outlined" type="button">Create filtered deck</button>
       </div>
       <div class="import-area">
-        <button id="import" class="outlined" type="button" disabled><span aria-hidden="true">↑</span> Import .apkg</button>
+        <div class="import-actions">
+          <button id="import" class="outlined" type="button" disabled>Import .apkg</button>
+          <button id="check-media" class="outlined" type="button" disabled>Check media</button>
+        </div>
         <input id="package" type="file" accept=".apkg" hidden>
-        <label for="import-scheduling"><input id="import-scheduling" type="checkbox" checked disabled> Keep scheduling and review history</label>
-        <button id="check-media" class="outlined" type="button" disabled>Check media</button>
-        <a href="./sample.apkg" download>Download a sample deck</a>
+        <div class="import-settings">
+          <label for="import-scheduling"><input id="import-scheduling" type="checkbox" checked disabled> Keep scheduling and review history</label>
+          <a href="./sample.apkg" download>Download a sample deck</a>
+        </div>
       </div>
     </aside>
     <section id="study-section" data-page="deck-home" class="study" aria-labelledby="deck-title" aria-busy="true" tabindex="-1">
