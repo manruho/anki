@@ -1,3 +1,4 @@
+import { openReviewMenu, selectCollectionTheme } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -8,21 +9,22 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     const errors: Error[] = [];
     page.on("pageerror", (error) => errors.push(error));
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
+    await openReviewMenu(page);
     await page.getByRole("link", { name: "Card Info", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Card Info", exact: true })).toBeFocused();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
     await expect(page.getByRole("cell", { name: "Sample · Geography", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("card-info.png") });
 
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
-    await expect(page.getByRole("link", { name: "Statistics", exact: true })).toHaveAttribute("aria-current", "page");
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Stats", exact: true })).toHaveAttribute("aria-current", "page");
     const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
     await expect(counts).toBeVisible();
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await selectCollectionTheme(page, "dark");
     await expect(page.locator("html")).toHaveClass(/night-mode/);
     await expect(counts).toHaveClass(/dark/);
     await page.screenshot({ path: testInfo.outputPath("statistics-dark.png") });
@@ -38,7 +40,7 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
     await page.goBack();
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("combobox", { name: "Theme" })).toHaveValue("dark");
+    await expect(page.locator("#theme")).toHaveValue("dark");
     await expect(page.getByText("Card ID", { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(errors).toEqual([]);
 });
@@ -46,15 +48,15 @@ test("routes upstream screens and adapts chart searches to a browser dialog", as
 test("keeps Statistics chart labels readable in dark mode", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1250 });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
-    await page.getByRole("combobox", { name: "Theme" }).selectOption("dark");
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
+    await selectCollectionTheme(page, "dark");
 
     const graphs = page.locator(".graphs-container");
     const legend = graphs.getByRole("button", { name: "New", exact: true });
@@ -98,7 +100,7 @@ test("keeps Statistics chart labels readable in dark mode", async ({ page }, tes
 
 test("removes the Statistics tooltip when going back and recreates it on return", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -106,7 +108,7 @@ test("removes the Statistics tooltip when going back and recreates it on return"
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
 
-    const statistics = page.getByRole("link", { name: "Statistics", exact: true });
+    const statistics = page.getByRole("link", { name: "Stats", exact: true });
     const reviewedDay = page.locator(".graphs-container g.days rect.graph-element-clickable").first();
     const tooltip = page.locator("body > div > .tooltip");
     await statistics.click();
@@ -114,7 +116,7 @@ test("removes the Statistics tooltip when going back and recreates it on return"
     await expect(tooltip).toHaveCSS("opacity", "1");
 
     await page.goBack();
-    await expect(page.getByRole("link", { name: "Study", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('#home-nav a[href="#deck-home"]')).toHaveAttribute("aria-current", "page");
     await expect(tooltip).toHaveCount(0);
 
     await statistics.click();
@@ -124,7 +126,7 @@ test("removes the Statistics tooltip when going back and recreates it on return"
 
 test("applies a chart category to every branch of a Statistics search", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -134,7 +136,7 @@ test("applies a chart category to every branch of a Statistics search", async ({
     await page.locator('input[type="file"]').setInputFiles(cardContent);
     await expect(page.getByText("Imported card-content.apkg")).toBeVisible();
 
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
     const search = page.locator("#statisticsSearchText");
     await search.fill('deck:"Sample · Geography" OR deck:"Card content test"');
     await search.press("Tab");
@@ -149,7 +151,7 @@ test("applies a chart category to every branch of a Statistics search", async ({
 
 test("supports study shortcuts without dispatching them from shell controls", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -157,7 +159,8 @@ test("supports study shortcuts without dispatching them from shell controls", as
     await page.getByRole("heading", { name: "Sample · Geography" }).focus();
     await page.keyboard.press("Space");
     await expect(page.frameLocator('iframe[title="Study card"]').getByText("Tokyo")).toBeVisible();
-    await page.getByRole("combobox", { name: "Theme" }).focus();
+    await page.locator("#home-menus details").filter({ has: page.locator("#theme") }).locator(":scope > summary").click();
+    await page.locator("#theme").focus();
     await page.keyboard.press("4");
     await expect(page.getByRole("button", { name: /^Easy/ })).toBeEnabled();
     await page.getByRole("heading", { name: "Sample · Geography" }).focus();
@@ -168,7 +171,7 @@ test("supports study shortcuts without dispatching them from shell controls", as
 
 test("supports study shortcuts while the card frame is focused", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -182,10 +185,10 @@ test("supports study shortcuts while the card frame is focused", async ({ page }
 
 test("removes invalid Statistics results and recovers on the next valid search", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
     const counts = page.locator(".graphs-container .container").filter({ has: page.getByRole("heading", { name: "Card Counts" }) });
     const category = counts.getByRole("button", { name: "New", exact: true });
     await expect(category).toBeVisible();

@@ -4,10 +4,15 @@
     --radius-control: 5px;
 }
 :root:not(.night-mode) {
-    --background: #edf0f4;
-    --surface: #f9fafb;
-    --control: #f1f3f6;
-    --line: #cbd2dc;
+    --background: #e1e2e5;
+    --surface: #f7f7f8;
+    --control: #e9eaed;
+    --line: #bec1c6;
+    --ink: #202227;
+    --muted: #50545a;
+    --accent: #264a71;
+    --blue: #285782;
+    --blue-soft: #dce8f3;
     background: var(--background);
 }
 .top {

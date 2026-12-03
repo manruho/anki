@@ -1,6 +1,7 @@
 import "@anki/routes/base.scss";
 import "./style.css";
 import "./collection-layout.css";
+import "./deck-window.css";
 import { emptyTrash, getCurrentDeck, getPreferences, getUndoStatus, setCurrentDeck, studiedToday, unburyDeck, undo } from "../.build/generated/backend";
 import type { Deck } from "../.build/generated/anki/decks_pb";
 import type { CongratsInfoResponse } from "../.build/generated/anki/scheduler_pb";

@@ -1,3 +1,4 @@
+import { clickCollectionCommand } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -9,7 +10,7 @@ test.skip(!process.env.ANKI_FIREBASE_EMULATOR_TEST, "requires Firebase emulators
 
 async function waitForReady(page: Page): Promise<void> {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
 }
 
 async function importSample(page: Page): Promise<void> {
@@ -19,7 +20,7 @@ async function importSample(page: Page): Promise<void> {
 }
 
 async function signIn(page: Page, createAccount: boolean): Promise<void> {
-    await page.getByRole("button", { name: "Cloud sync" }).click();
+    await clickCollectionCommand(page, "open-sync");
     await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
     const [popup] = await Promise.all([
         page.waitForEvent("popup"),
@@ -67,7 +68,7 @@ test("uploads and restores a collection snapshot with Firebase emulators", async
     await source.getByRole("button", { name: "Close cloud sync" }).click();
     await source.locator("#package").setInputFiles(deckReviewApkg);
     await expect(source.getByText("Imported deck-review.apkg")).toBeVisible();
-    await source.getByRole("button", { name: "Cloud sync" }).click();
+    await clickCollectionCommand(source, "open-sync");
     await source.getByRole("button", { name: "Upload current collection" }).click();
     await expect(sourceDialog).toContainText(/Uploaded .+ to cloud sync slot “default”/, { timeout: 30_000 });
     await expect(source.getByText(/^SHA-256 /)).not.toHaveText(displayedHash!);

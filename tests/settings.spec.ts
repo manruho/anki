@@ -1,3 +1,4 @@
+import { clickCollectionCommand, openCollectionRoute } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,10 +13,10 @@ async function screenshot(page: Page, name: string) {
 
 test("persists scheduling and reviewer preferences and applies them to study", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
-    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    await openCollectionRoute(page, "#preferences");
     const form = page.getByRole("form", { name: "Preferences", exact: true });
     const rollover = form.getByRole("spinbutton", { name: /Next day starts at/ });
     const learnAhead = form.getByRole("spinbutton", { name: /Learn ahead limit/ });
@@ -33,7 +34,7 @@ test("persists scheduling and reviewer preferences and applies them to study", a
     await expect(counts).not.toBeChecked();
     await expect(intervals).not.toBeChecked();
     await screenshot(page, "preferences.png");
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await expect(page.locator("#counts")).toBeVisible();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -114,13 +115,13 @@ test("localizes the add-profile heading and the deletion confirmation", async ({
     await page.getByRole("textbox", { name: "Name:" }).fill("Temporary");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.locator("#import")).toBeEnabled();
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     const profiles = page.locator("#screen-content form select");
     await profiles.selectOption({ label: "Default" });
     await page.getByRole("button", { name: "Open", exact: true }).click();
     await expect(page.locator("#import")).toBeEnabled();
 
-    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    await openCollectionRoute(page, "#preferences");
     const language = page.locator("#screen-content form").first();
     await language.getByRole("combobox").selectOption("ja");
     await language.getByRole("button").click();
@@ -151,12 +152,12 @@ test("renames a profile without losing data and deletes its storage only after s
     await expect(page.locator("#import")).toBeEnabled();
     await page.locator("#package").setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
-    await page.locator("#open-backups").click();
+    await clickCollectionCommand(page, "open-backups");
     await page.locator("#backup-create").click();
     await expect(page.locator(".backup-item")).toHaveCount(1);
     await page.locator("#tools-dialog-close").click();
 
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await expect(remove).toBeDisabled();
     const id = await profiles.inputValue();
     const storage = (owner: Page) => owner.evaluate(async (id) => ({
@@ -170,9 +171,9 @@ test("renames a profile without losing data and deletes its storage only after s
     await page.reload();
     await expect(profiles.locator("option:checked")).toHaveText("Renamed");
     await expect(profiles).toHaveValue(id);
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
-    await page.locator("#open-backups").click();
+    await clickCollectionCommand(page, "open-backups");
     await expect(page.locator(".backup-item")).toHaveCount(1);
     await page.locator("#tools-dialog-close").click();
 
@@ -182,7 +183,7 @@ test("renames a profile without losing data and deletes its storage only after s
     await otherProfiles.selectOption({ label: "Default" });
     await other.getByRole("button", { name: "Open", exact: true }).click();
     await expect(other.locator("#import")).toBeEnabled();
-    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(other, "#profiles");
     await otherProfiles.selectOption({ label: "Renamed" });
     const otherRemove = other.getByRole("button", { name: "Delete", exact: true });
     other.once("dialog", (dialog) => dialog.dismiss());
@@ -205,10 +206,10 @@ test("renames a profile without losing data and deletes its storage only after s
 
 test("keeps Default and named profiles isolated while both collections are open", async ({ page, context }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await expect(page.getByText("Imported sample.apkg")).toBeVisible();
-    await page.locator("#open-backups").click();
+    await clickCollectionCommand(page, "open-backups");
     await page.locator("#backup-create").click();
     await expect(page.locator(".backup-item")).toHaveCount(1);
     await page.locator("#tools-dialog-close").click();
@@ -216,22 +217,22 @@ test("keeps Default and named profiles isolated while both collections are open"
     const other = await context.newPage();
     await other.goto("./");
     await expect(other.getByText(/collection is open in another tab/i)).toBeVisible({ timeout: 30_000 });
-    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(other, "#profiles");
     await other.getByRole("textbox", { name: "Name:" }).fill("Language Study");
     await other.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(other.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
     await expect(other.locator("#eviction-banner")).toBeHidden();
     await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
-    await other.locator("#open-backups").click();
+    await clickCollectionCommand(other, "open-backups");
     await expect(other.getByText("No local backups yet.")).toBeVisible();
     await other.locator("#tools-dialog-close").click();
 
-    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(other, "#profiles");
     const profiles = other.getByRole("combobox", { name: "Profiles" });
     await expect(profiles.locator("option:checked")).toHaveText("Language Study");
     await screenshot(other, "profiles.png");
-    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    await openCollectionRoute(page, "#preferences");
     const language = page.locator("#screen-content form").first();
     await language.getByRole("combobox").selectOption("ar");
     await language.getByRole("button", { name: "Save" }).click();
@@ -246,16 +247,16 @@ test("keeps Default and named profiles isolated while both collections are open"
     await profiles.selectOption({ label: "Default" });
     await other.getByRole("button", { name: "Open", exact: true }).click();
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toBeVisible({ timeout: 30_000 });
-    await other.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(other, "#profiles");
     await profiles.selectOption({ label: "Language Study" });
     await other.getByRole("button", { name: "Open", exact: true }).click();
-    await expect(other.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(other.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await expect(other.getByRole("button", { name: "Sample · Geography" })).toHaveCount(0);
 });
 
 test("blocks settings reloads during an import", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.evaluate(() => {
         const read = File.prototype.arrayBuffer;
         let release!: () => void;
@@ -267,20 +268,22 @@ test("blocks settings reloads during an import", async ({ page }) => {
         };
     });
     await page.locator('input[type="file"]').setInputFiles(sample);
-    await page.getByRole("link", { name: "Preferences", exact: true }).click();
+    await openCollectionRoute(page, "#preferences");
     const language = page.locator("#screen-content form").first();
     await language.getByRole("combobox").selectOption("ar");
     await language.getByRole("button").click();
     await expect(language.getByRole("alert")).toHaveText(/Wait for the collection operation/);
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Wait for import");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.locator("#screen-content").getByRole("alert").last()).toHaveText(/Wait for the collection operation/);
     await page.evaluate(() => window.dispatchEvent(new Event("finish-test-import")));
-    await page.getByRole("link", { name: "Study", exact: true }).click();
-    await expect(page.getByText("Imported sample.apkg")).toBeVisible();
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
+    await openCollectionRoute(page, "#study");
+    const importedDeck = page.getByRole("button", { name: "Sample · Geography", exact: true });
+    await expect(importedDeck).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Sample · Geography" })).toBeVisible();
+    await expect(importedDeck).toBeVisible();
 });
 
 test("blocks profile changes until a failed review save is retried", async ({ page, context }) => {
@@ -304,25 +307,25 @@ test("blocks profile changes until a failed review save is retried", async ({ pa
         });
     });
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
     await page.getByRole("button", { name: "Show answer" }).click();
     await page.getByRole("button", { name: /^Easy/ }).click();
     await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Next profile");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.locator("#screen-content").getByRole("alert")).toHaveText(/Retry saving the collection/);
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await page.getByRole("button", { name: "Easy · Retry saving" }).click();
     await expect(page.getByText("Answer saved · Easy")).toBeVisible();
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Next profile");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Ready when you are" })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await page.getByRole("combobox", { name: "Profiles" }).selectOption({ label: "Default" });
     await page.getByRole("button", { name: "Open", exact: true }).click();
     await page.getByRole("button", { name: "Sample · Geography" }).click({ timeout: 30_000 });
@@ -347,10 +350,10 @@ test("can switch away from a profile whose first save failed", async ({ page, co
     await page.goto("./");
     await expect(page.getByRole("heading", { name: "Collection unavailable" })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("alert")).toContainText("Could not save the collection to this browser.");
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await openCollectionRoute(page, "#profiles");
     await page.getByRole("textbox", { name: "Name:" }).fill("Working profile");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
-    await page.getByRole("link", { name: "Profiles", exact: true }).click();
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
+    await openCollectionRoute(page, "#profiles");
     await expect(page.getByRole("combobox", { name: "Profiles" }).locator("option:checked")).toHaveText("Working profile");
 });

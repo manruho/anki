@@ -1,3 +1,4 @@
+import { openCollectionRoute, openReviewMenu } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -6,7 +7,7 @@ const video = fileURLToPath(new URL("./hidden-video.webm", import.meta.url));
 
 test("renders an imported template, plays its local audio and retains media after reload", async ({ page }, testInfo) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(fixture);
     await expect(page.getByText("Imported media-template.apkg")).toBeVisible();
     await page.getByRole("button", { name: "Media · Geometry" }).click();
@@ -35,6 +36,7 @@ test("renders an imported template, plays its local audio and retains media afte
     await expect.poll(() => player.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
     await player.evaluate((audio: HTMLAudioElement) => { audio.pause(); audio.currentTime = 0; });
     await expect(card.locator("audio")).toHaveCount(1);
+    await openReviewMenu(page);
     await expect(page.getByRole("button", { name: "Replay audio" })).toBeVisible();
     await expect(card.locator("#qa")).not.toContainText("[anki:play:");
     await expect(card.locator(".solution")).toHaveCount(0);
@@ -92,26 +94,28 @@ test("autoplays and replays hidden sound tags without adding inline controls, an
     const question = Array<string>(4).fill("audio");
     const answer = "en-US 1.2 The hypotenuse is five.";
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(fixture);
     const deck = page.getByRole("button", { name: "Media · Geometry" });
     await deck.click();
     await page.getByRole("button", { name: "Study now" }).click();
     await expect.poll(async () => (await logged()).slice(-4)).toEqual(question);
     await logged(true);
+    await openReviewMenu(page);
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect.poll(() => logged()).toEqual(question);
     await logged(true);
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect.poll(() => logged()).toEqual([answer]);
     await logged(true);
+    await openReviewMenu(page);
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect.poll(() => logged()).toEqual([...question, answer]);
 });
 
 test("plays a hidden video in an overlay without showing an inline player", async ({ page }) => {
     await page.goto("./");
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url)));
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -136,7 +140,7 @@ test("plays a hidden video in an overlay without showing an inline player", asyn
     await field.fill((await field.inputValue()).replace(/\[media draft [^\]]+\]/, "<span hidden>$&</span>"));
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     const card = page.frameLocator("#card-content");
     await expect(card.getByText("Video playback question")).toBeVisible();
     await expect(card.locator("video:visible")).toHaveCount(0);
@@ -146,6 +150,7 @@ test("plays a hidden video in an overlay without showing an inline player", asyn
     await expect(player).toHaveJSProperty("videoWidth", 64);
     await expect.poll(() => player.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0);
     await expect(overlay).toBeHidden();
+    await openReviewMenu(page);
     await page.getByRole("button", { name: "Replay audio" }).click();
     await expect(overlay).toBeVisible();
     await overlay.getByRole("button", { name: "Close video" }).click();

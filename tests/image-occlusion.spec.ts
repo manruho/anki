@@ -1,3 +1,4 @@
+import { openCollectionRoute, openReviewMenu } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { RenderCardResponse, RenderedTemplateNode } from "../.build/generated/anki/card_rendering_pb";
@@ -6,7 +7,7 @@ test("keeps the Image Occlusion note tabs usable after visiting Add note", async
     await page.goto("./#add-note");
     await expect(page.locator(".note-editor").getByRole("textbox", { name: "Front", exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole("link", { name: "Close", exact: true }).click();
-    await page.locator("#io-link").click();
+    await openCollectionRoute(page, "#image-occlusion");
     await page.locator("#io-sample-image").click();
     const stage = page.locator(".io-editor-stage[data-loaded='true']");
     const mask = stage.getByRole("button", { name: "Mask", exact: true });
@@ -40,7 +41,7 @@ test("creates image occlusion masks (rect, ellipse, polygon, text), previews, sa
     await expect(page.locator("#empty-title")).toHaveText("Ready when you are", { timeout: 30_000 });
 
     // Navigate to Image Occlusion screen
-    await page.locator("#io-link").click();
+    await openCollectionRoute(page, "#image-occlusion");
     await expect(page).toHaveURL(/#image-occlusion$/);
     await expect(page.locator("#io-dropzone")).toBeVisible();
 
@@ -141,6 +142,7 @@ test("creates image occlusion masks (rect, ellipse, polygon, text), previews, sa
     await expect(cardFrame.locator("input#io-toggle-masks")).toBeChecked();
 
     // 9) Edit occlusions link opens the existing note in edit mode
+    await openReviewMenu(page);
     await expect(page.locator("#edit-io")).toBeVisible();
     await page.locator("#edit-io").click();
     await expect(page).toHaveURL(/#image-occlusion\/\d+$/);
@@ -176,7 +178,7 @@ test("offers Edit occlusions when masks appear only on the answer side", async (
 
     await page.goto("./");
     const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+    await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
     await page.locator('input[type="file"]').setInputFiles(sample);
     await page.getByRole("button", { name: "Sample · Geography" }).click();
     await page.getByRole("button", { name: "Study now" }).click();
@@ -185,5 +187,6 @@ test("offers Edit occlusions when masks appear only on the answer side", async (
     await expect(page.locator("#edit-io")).toBeHidden();
     await page.getByRole("button", { name: "Show answer" }).click();
     await expect(cardFrame.locator("svg#image-occlusion-svg")).toBeVisible();
+    await openReviewMenu(page);
     await expect(page.getByRole("link", { name: "Edit occlusions" })).toHaveAttribute("href", /^#image-occlusion\/\d+$/);
 });

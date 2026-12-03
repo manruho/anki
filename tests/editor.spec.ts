@@ -1,3 +1,4 @@
+import { openCollectionRoute } from "./collection-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { join } from "node:path";
 
@@ -110,7 +111,7 @@ test("creates cloze markup from a field selection and uses Anki's cloze check", 
 test("reports invalid package imports on the active editor route", async ({ page }) => {
     for (const route of ["add-note", "note-types"]) {
         await page.goto(`./#${route}`);
-        await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled({ timeout: 30_000 });
+        await expect(page.locator("#import")).toBeEnabled({ timeout: 30_000 });
         await page.locator("#package").setInputFiles({
             name: "invalid.apkg", mimeType: "application/octet-stream", buffer: Buffer.from("not an Anki package"),
         });
@@ -127,10 +128,10 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
     const front = page.getByLabel("Front", { exact: true });
     const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
     await expect(front).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled();
     await file.setInputFiles(sample);
     await expect(deck.getByRole("option", { name: "Sample · Geography" })).toHaveCount(1);
-    await expect(page.getByRole("button", { name: "Import .apkg" })).toBeEnabled();
+    await expect(page.locator("#import")).toBeEnabled();
     await front.fill("An unsaved draft");
     await file.setInputFiles(sample);
     await expect(page.getByRole("alert")).toHaveText(/collection changed while this form had unsaved edits/);
@@ -150,7 +151,7 @@ test("reloads a clean form after import and blocks saving a dirty form", async (
 
 test("keeps stale note-type fields and templates readable without allowing a save", async ({ page }) => {
     await page.goto("./#note-types");
-    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const importButton = page.locator("#import");
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
     const manager = page.getByRole("combobox", { name: "Manage note type" });
     await manager.selectOption({ label: "Basic (and reversed card) · 0 notes" });
@@ -176,7 +177,7 @@ test("keeps stale note-type fields and templates readable without allowing a sav
 
 test("keeps the selected Add-note deck and note type after import", async ({ page }) => {
     await page.goto("./#add-note");
-    const importButton = page.getByRole("button", { name: "Import .apkg" });
+    const importButton = page.locator("#import");
     const file = page.locator('input[type="file"]');
     const sample = join(import.meta.dirname, "../fixtures/sample.apkg");
     const deck = page.getByRole("combobox", { name: "Deck", exact: true });
@@ -247,7 +248,7 @@ test("refreshes the edited study card after an in-flight reveal", async ({ page 
     await page.getByLabel("Back", { exact: true }).fill("Updated answer");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Changes saved.")).toBeVisible();
-    await page.getByRole("link", { name: "Study", exact: true }).click();
+    await openCollectionRoute(page, "#study");
     await expect(page.locator("#study-section")).toBeVisible();
     await expect(page.locator("#study-section")).toHaveAttribute("aria-busy", "true");
     await page.evaluate(() => window.dispatchEvent(new Event("resume-study-reveal")));
@@ -285,17 +286,16 @@ test("opens editing routes when the first card cannot render on startup", async 
     await page.reload();
     await expect(page.getByRole("alert")).toHaveText("Could not render this card.", { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Study card unavailable" })).toBeVisible();
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     await expect(page.getByLabel("Front", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Close", exact: true }).click();
-    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await openCollectionRoute(page, "#note-types");
     await expect(page.getByLabel("Note type name", { exact: true })).toBeVisible();
 });
 
 test("protects unsaved edits when leaving the note editor or note type manager", async ({ page }) => {
     await page.goto("./#add-note");
     const front = page.getByLabel("Front", { exact: true });
-    const manager = page.getByRole("link", { name: "Note types", exact: true });
     await front.fill("Keep this draft", { timeout: 30_000 });
     const cancel = page.waitForEvent("dialog").then(async (dialog) => {
         expect(dialog.message()).toBe("Discard your unsaved changes?");
@@ -316,34 +316,33 @@ test("protects unsaved edits when leaving the note editor or note type manager",
 
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("link", { name: "Close", exact: true }).click();
-    await manager.click();
+    await openCollectionRoute(page, "#note-types");
     const name = page.getByLabel("Note type name", { exact: true });
     await name.fill("Unsaved note type name");
-    const study = page.getByRole("link", { name: "Study", exact: true });
     const keepType = page.waitForEvent("dialog").then(async (dialog) => {
         expect(dialog.message()).toBe("Discard your unsaved changes?");
         await dialog.dismiss();
     });
-    await study.click();
+    await openCollectionRoute(page, "#study");
     await keepType;
     await expect(page).toHaveURL(/#note-types$/);
     await expect(name).toHaveValue("Unsaved note type name");
     const keepTypeInStatistics = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
-    await page.getByRole("link", { name: "Statistics", exact: true }).click();
+    await page.getByRole("link", { name: "Stats", exact: true }).click();
     await keepTypeInStatistics;
     await expect(page).toHaveURL(/#note-types$/);
     await expect(name).toHaveValue("Unsaved note type name");
     page.once("dialog", (dialog) => dialog.accept());
-    await study.click();
+    await openCollectionRoute(page, "#study");
     await expect(page).toHaveURL(/#study$/);
     await expect(name).toHaveCount(0);
 });
 
 test("canceling browser Back keeps the previous route in history", async ({ page }) => {
     await page.goto("./#study");
-    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await openCollectionRoute(page, "#note-types");
     await expect(page.getByRole("heading", { name: "Note types", exact: true })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     const front = page.getByLabel("Front", { exact: true });
     await front.fill("Keep this draft");
     const cancel = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
@@ -365,7 +364,7 @@ test("previews the first existing deletion of a saved cloze note without c1", as
     await expect(page.getByText(/^Note added · ID /)).toBeVisible();
     const noteId = await page.getByLabel("Note ID").inputValue();
     await page.getByRole("link", { name: "Close", exact: true }).click();
-    await page.getByRole("link", { name: "Note types", exact: true }).click();
+    await openCollectionRoute(page, "#note-types");
     await page.getByRole("combobox", { name: "Manage note type" }).selectOption({ label: "Cloze · 1 notes" });
     await page.getByLabel("Preview note ID").fill(noteId);
     const preview = page.frameLocator('[title="Card preview"]');
@@ -503,7 +502,7 @@ test("omits deleted notes from Add history and keeps existing notes", async ({ p
     await dialog.getByRole("button", { name: "Delete deck", exact: true }).click();
     await expect(page.getByText("Deck deleted", { exact: true })).toBeVisible();
 
-    await page.getByRole("link", { name: "Add note", exact: true }).click();
+    await page.getByRole("link", { name: "Add", exact: true }).click();
     await history.click();
     const keptLink = page.getByRole("link", { name: `Note ${kept}`, exact: true });
     await expect(keptLink).toBeVisible();
