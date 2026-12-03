@@ -1,0 +1,314 @@
+.deck-window-only { display: none; }
+
+body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hidden])):has(#deck-controls:not([hidden])) {
+    --window-face: color-mix(in srgb, var(--background) 87%, var(--surface));
+    --window-edge: color-mix(in srgb, var(--ink) 15%, var(--background));
+    --window-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 28%, transparent);
+    background: linear-gradient(165deg, var(--background) 45%, var(--window-face) 67%, var(--background) 90%);
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    & .deck-window-only { display: block; }
+    & > .top, & > footer, & #study-view .import-area, & #study-view #deck-controls,
+    & #study-section .study-heading, & #study-section #summary, & #deck-actions,
+    & #notice:empty, & #deck-count { display: none; }
+    & #study-view {
+        display: block; width: min(518px,calc(100% - 24px)); padding: 0;
+        margin: 34px auto 0; max-width: none;
+    }
+    & #study-view > aside { position: relative; padding: 0; border: 0; }
+    & #study-view .sidebar-heading { position: absolute; inset: 16px auto auto 19px; margin: 0; padding: 0; }
+    & #study-view .sidebar-heading h2 { font-size: 16px; }
+    & #study-view .deck-legend, & #study-view .deck-row {
+        grid-template-columns: minmax(0,1fr) 54px 56px 68px; gap: 4px;
+    }
+    & #study-view .deck-legend {
+        background: var(--window-face); padding: 16px 28px 5px 16px; color: var(--ink);
+        font-weight: 700; font-size: 16px; border: 1px solid var(--window-edge);
+        border-bottom: 0; border-radius: 12px 12px 0 0;
+    }
+    & #study-view #decks {
+        border: 1px solid var(--window-edge); border-top: 0; border-radius: 0 0 12px 12px;
+        background: var(--window-face); box-shadow: var(--window-shadow); padding: 0 15px 10px;
+    }
+    & #decks > li:first-child { border-top: 1px solid var(--window-edge); padding-top: 18px; }
+    & #study-view #decks .deck-row { border: 0; background: transparent; padding-inline-end: 12px; }
+    & #study-view #decks button { font-size: 16px; color: var(--ink); background: transparent; }
+    & #study-view #decks .deck-name { font-weight: 400; }
+    & #study-view #decks button:hover { text-decoration: underline; }
+    & #study-view .deck-number { font-size: 15px; }
+    & .deck-number[data-zero] { color: var(--muted); opacity: .7; }
+    & #home-today { margin: 48px 0 0; text-align: center; font-size: 16px; }
+    & #study-view #study-section { min-height: 0; padding: 0; }
+    & #home-commands { display: flex; gap: 12px; padding: 24px 4px clamp(24px,11vh,140px); margin-top: auto; }
+    & #home-commands :is(a,button) {
+        border: 1px solid var(--window-edge); border-radius: 12px; padding: 7px 11px;
+        background: var(--window-face); box-shadow: var(--window-shadow); font-size: 14px;
+    }
+    & #home-commands :is(a,button):hover { background: var(--surface); }
+    @media(max-width:600px) {
+        & #home-menus { justify-content: space-around; padding: 0; }
+        & #home-menus details:nth-last-child(-n+2) > div { inset-inline-end: 0; }
+        & #home-menus summary { font-size: 13px; padding: 10px 3px; white-space: nowrap; }
+        & #home-menus .mnemonic { display: none; }
+        & #home-nav :is(a,button) { padding: 10px 6px; min-height: 44px; font-size: 14px; }
+        & #home-commands { gap: 4px; flex-wrap: wrap; justify-content: center; }
+        & #home-commands :is(a,button) { padding-inline: 6px; min-height: 44px; }
+        & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 46px 36px; }
+    }
+}
+
+body {
+    & > .top { display: none; }
+    & #deck-window-header {
+        display: block;
+        position: relative;
+        z-index: 4;
+        --window-face: var(--control);
+        --window-edge: var(--line);
+        --window-shadow: 0 1px 2px #0004;
+    }
+    & #home-menus {
+        display: flex; padding-inline: 10px; border-bottom: 1px solid var(--window-edge);
+        font: 400 13px/1.5 system-ui,sans-serif;
+    }
+    & #home-menus details { position: relative; }
+    & #home-menus summary { list-style: none; padding: 1px 6px; cursor: pointer; }
+    & #home-menus summary::-webkit-details-marker { display:none; }
+    & #home-menus details > div {
+        position: absolute; z-index: 1; min-width: 11rem; padding: 4px;
+        background: var(--surface); border: 1px solid var(--window-edge); box-shadow: var(--window-shadow);
+    }
+    & #home-menus details :is(a,button) {
+        display: block; width: 100%; padding: 6px 10px; color: inherit; background: transparent;
+        border: 0; text-decoration: none; text-align: start; font: inherit;
+    }
+    & #home-menus details :is(a,button,summary):hover { background: var(--blue-soft); }
+    & #home-nav, & #home-commands { width: fit-content; max-width: 100%; margin-inline: auto; }
+    & #home-nav {
+        display: flex; padding: 0 5px; background: var(--window-face); box-shadow: var(--window-shadow);
+        border-radius: 0 0 10px 10px;
+    }
+    & #home-nav :is(a,button), & #home-commands :is(a,button) {
+        color: var(--ink); text-decoration: none; font-family: inherit; white-space: nowrap;
+    }
+    & #home-nav :is(a,button) { padding: 5px 12px; font-size: 16px; font-weight: 650; border: 0; background: none; }
+    & #home-nav :is(a,button):hover { background: var(--blue-soft); }
+
+}
+
+body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[data-page="review"]):not([hidden])) {
+    --window-face: var(--control);
+    --window-edge: var(--line);
+    --window-shadow: 0 1px 2px #0004;
+    & #deck-window-header { display: block; }
+    & > .top, & > footer, & .banners:not(:has(> :not([hidden]))) { display: none; }
+    & #study-view { margin: 0 auto; width: 100%; max-width: none; }
+    & #study-section { padding: 0; }
+}
+#study-section[data-page="overview"]:has(#study-now) {
+    display: grid; grid-template-columns: 1fr auto auto 1fr; gap: 12px 40px;
+    align-content: start; align-items: center; padding-top: 34px;
+    & .study-heading, & #deck-actions { display: contents; }
+    & .study-heading > div:first-child { grid-column: 1/-1; text-align: center; }
+    & #deck-title { font-size: 20px; }
+    & #counts { grid-column: 2; grid-row: 3; min-width: 74px; }
+    & #study-now { grid-column: 3; grid-row: 3; margin: 0; min-width: 0; background: #306bd4; color: white; border-radius: 13px; }
+    & #deck-options, & #deck-actions button:not(#study-now) { font-size: .85rem; }
+    & #summary:not([hidden]):has(#empty-body:not(:empty)) { grid-row: 2; grid-column: 1/-1; }
+}
+#study-section[data-page="overview"] #deck-actions button:not(#study-now),
+#study-section[data-page="overview"] #deck-options { grid-column: 2/4; justify-self: center; }
+#study-section[data-page="overview"] #deck-options { grid-row: 4; margin-top: max(16px,calc(100dvh - 510px)); }
+#study-section[data-page="review"] {
+    & .study-heading { margin: 0; border: 0; padding: 0; }
+    & .study-heading > div:first-child, & #deck-options { display: none; }
+    & .study-actions { position: fixed; z-index: 2; inset: auto 0 0; min-height: 74px; margin: 0; padding: 24px 6px 8px; border-top: 1px solid var(--line); background: var(--background); }
+    & #counts { position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%); z-index: 3; gap: 3px; }
+    & #counts span { font-size: 0; }
+    & #counts b { font-size: 13px; }
+    & #counts span + span::before { content: "+"; font-size: 12px; }
+    &:has(#ratings:not([hidden])) #counts { display: none; }
+    & #edit-note, & #review-more { position: fixed; bottom: 8px; z-index: 4; margin: 0; }
+    & #edit-note { left: 10px; }
+    & #review-more { right: 10px; background: var(--control); }
+    & #review-more[open] { padding: 8px; max-width: min(400px,95vw); max-height: 65dvh; overflow: auto; }
+    & #review-more > summary { cursor: pointer; list-style: none; }
+    & #card-info, & #edit-io { font-size: .8rem; }
+    & #ratings { display: flex; justify-content: center; }
+    & #ratings button { position: relative; min-width: 75px; min-height: 36px; padding: 4px; }
+    & #ratings small { position: absolute; bottom: 100%; width: 100%; left: 0; white-space: nowrap; }
+    & #reveal, & #edit-note, & #review-more > summary { min-width: 64px; width: auto; padding: 7px; border-radius: 12px; border: 1px solid var(--line); background: var(--control); color: var(--ink); text-align: center; text-decoration: none; }
+    & kbd { display: none; }
+}
+@media(max-width:600px) {
+    #deck-window-header #home-nav :is(a,button) { font-size: 14px; padding: 10px 5px; }
+    #study-section[data-page="review"] .study-actions { padding-bottom: 48px; }
+    #study-section[data-page="review"] #counts { bottom: 94px; }
+    #study-section[data-page="review"] #ratings button { min-width: 0; flex: 1; min-height: 44px; }
+}
+
+/* Desktop window typography; the card document keeps its template stylesheet. */
+#deck-window-header, #study-view, #home-commands {
+    font-family: "Noto Sans", "Noto Sans CJK JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif;
+}
+body #deck-window-header #home-menus { font-family: inherit; }
+#study-section[data-page="overview"]:has(#study-now) #deck-title {
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.4;
+}
+#study-section:is([data-page="overview"], [data-page="review"]) :is(button, summary, #edit-note) {
+    font-family: inherit;
+    font-size: .875rem;
+    font-weight: 400;
+    line-height: 1.45;
+}
+#study-section #ratings small, #study-section[data-page="review"] #counts b {
+    font-size: .8125rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Let the card fill the space between the two toolbars at every window size. */
+body:has(#study-view:not([hidden]) #study-section[data-page="review"]:not([hidden])) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(173deg, #e5e6e9 18%, #e9eef4 47%, #f6f2f6 61%, #e7e7e8 82%);
+    & #deck-window-header { flex: none; }
+    & #study-view, & #study-section, & #reviewer {
+        display: flex; flex: 1 1 0; flex-direction: column; min-height: 0;
+        align-items: stretch; margin: 0; padding: 0; gap: 0; max-width: none;
+    }
+    & #study-view { width: 100%; }
+    & #card-content { flex: 1 1 0; min-height: 0; height: auto; border: 0; background: transparent; }
+    & #reviewer .study-actions { position: static; flex: none; padding: 22px 8px 10px; min-height: 72px; }
+    & #study-section #edit-note, & #review-more { bottom: 10px; }
+    & #reveal, & #edit-note, & #review-more > summary { min-width: 80px; box-shadow: 0 1px 2px #0003; }
+    & #review-more:not([open]) { background: transparent; }
+    & #new-count { color: #316bc3; }
+    & #learn-count { color: #ac3030; }
+    & #review-count { color: #197846; }
+    & #counts { bottom: 51px; pointer-events: none; }
+    & #notice:not(:empty) { position: absolute; inset: auto 0 76px; pointer-events: none; }
+    & #notice:empty { display: none; }
+    @media(max-width:600px) {
+        & #reviewer:has(#ratings:not([hidden])) .study-actions { padding-bottom: 50px; }
+        & #reviewer #reveal, & #edit-note, & #review-more > summary { min-height: 44px; min-width: 64px; }
+        & #counts { bottom: 56px; }
+    }
+}
+html.night-mode body:has(#study-section[data-page="review"]:not([hidden])) { background: var(--background); }
+body:has(#study-section:is([data-page="overview"],[data-page="review"]):not([hidden])) #home-commands.deck-window-only { display: none !important; }
+@media(max-width:600px) {
+    body #deck-window-header #home-nav :is(a,button) { font-size: 14px; padding: 9px 5px; }
+    body #deck-window-header .mnemonic { display: none; }
+}
+
+#home-menus .theme-control { display: block; padding: 6px 10px; }
+#home-nav [aria-current="page"] { color: var(--accent); }
+@media(max-width:600px) {
+    body #deck-window-header #home-menus { justify-content: space-around; padding-inline: 0; }
+    body #deck-window-header #home-menus summary { padding: 8px 3px; white-space: nowrap; }
+    body #deck-window-header #home-menus details:nth-last-child(-n+2) > div { inset-inline-end: 0; }
+}
+@media(max-width:600px) {
+    body #deck-window-header #home-nav { box-sizing: border-box; width: max-content; max-width: 100%; }
+    body #deck-window-header #home-nav :is(a,button) { padding-inline: 4px; font-size: 13px; }
+}
+
+body.adding-note #deck-window-header { display: none; }
+
+body:has(#study-section[data-page="review"]:not([hidden])) {
+    --review-bar: color-mix(in srgb, var(--background) 92%, var(--ink));
+    & #home-menus { background: var(--background); }
+    & #home-nav [data-command="open-sync"] { color: var(--blue); }
+    & #reviewer .study-actions {
+        background: var(--review-bar);
+        border-top-color: color-mix(in srgb, var(--line) 75%, var(--ink));
+    }
+    & #reveal, & #edit-note, & #review-more > summary, & #ratings button {
+        background: var(--background);
+        border-color: var(--line);
+        border-radius: 15px;
+        font-weight: 400;
+    }
+    & #reveal:hover, & #edit-note:hover, & #review-more > summary:hover, & #ratings button:hover {
+        background: var(--surface);
+    }
+    & #counts { bottom: 52px; }
+    & #counts b { margin-inline-end: 0; }
+    @media (min-width: 601px) {
+        & #reviewer .study-actions { padding-block: 21px 11px; }
+        & #reveal, & #edit-note, & #review-more > summary, & #ratings button {
+            min-height: 36px;
+            min-width: 80px;
+            font-size: 13px;
+        }
+        & #study-section #edit-note, & #review-more { bottom: 11px; }
+    }
+    @media (max-width: 600px) {
+        & #counts { bottom: 58px; }
+    }
+}
+
+/* Keep the card's light canvas consistent with the surrounding review surface. */
+#study-section[data-page="review"] #reviewer { color-scheme: light; }
+html.night-mode body:has(#study-section[data-page="review"]:not([hidden])) #card-content {
+    background: #fff;
+}
+
+/* Programmatic focus on a region must not draw a frame across the page. */
+#study-section[data-page="review"]:focus-visible,
+#study-section[data-page="review"] #ratings:focus-visible { outline: none; box-shadow: none; }
+
+/* Undo is presented in the shared Edit menu. */
+#study-section #undo { display: none; }
+
+/* Use the Add workspace from the first paint, including while its editor loads. */
+body.adding-note { background: #dedfe2; }
+html.night-mode body.adding-note { background: #292a2d; }
+body.adding-note #study-view {
+    display: block;
+    max-width: none;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
+}
+body.adding-note #study-section,
+body.adding-note #home-commands,
+body.adding-note > footer { display: none; }
+body.adding-note #editor-panel:not(:has(.add-actions)) {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+body.adding-note #editor-panel > div:not(:has(.add-actions)) > :not(.editing-error) {
+    visibility: hidden;
+}
+
+#decks .deck-row-menu { flex: none; margin-inline-start: auto; padding-inline: 6px; }
+.deck-row-actions { display: grid; gap: 6px; }
+#editor-panel fieldset:has(.note-editor) > .editing-row {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+}
+@media (max-width: 600px) {
+    #editor-panel fieldset:has(.note-editor) > .editing-row {
+        grid-template-columns: repeat(2, minmax(0,1fr));
+    }
+    #editor-panel fieldset:has(.note-editor) > .editing-row > button { justify-self: start; min-height: 44px; }
+}
+
+
+/* Keep the merged collection dialogs and editor tools available in the port. */
+body:has(#study-section[data-page="deck-home"]:not([hidden])) #study-view .deck-list {
+    border: 0;
+    padding: 0;
+    background: none;
+}
+#study-view > aside .import-area { margin-inline: auto; }
+body.adding-note #study-view { display: grid; padding: 8px clamp(8px, 1.5vw, 24px); }
+body.adding-note #editor-panel:not(:has(.add-actions)) > div { visibility: hidden; }
+#review-more:not([open]) > :not(summary) { display: none; }
+#review-more:not([open]) summary { display: block; }

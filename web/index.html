@@ -16,6 +16,10 @@
 </head>
 <body>
   <a class="skip-link" href="#study-section">Skip to study card</a>
+  <header id="deck-window-header" class="deck-window-only">
+    <nav id="home-menus"></nav>
+    <nav id="home-nav"></nav>
+  </header>
   <header class="top">
     <a id="home" class="brand" href="#deck-home"><span class="brand-mark" aria-hidden="true">✦</span> Anki Study Room</a>
     <nav class="shell-nav" aria-label="Collection">
@@ -121,12 +125,15 @@
           </label>
           <button id="reveal" class="primary" type="button" aria-keyshortcuts="Space Enter">Show answer <kbd aria-hidden="true">Space</kbd></button>
           <div id="ratings" tabindex="-1" hidden></div>
-          <a id="card-info" hidden>Card info</a>
           <a id="edit-note" href="#add-note" hidden>Edit note</a>
-          <a id="edit-io" hidden>Edit occlusions</a>
         </div>
-        <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
-        <p id="review-shortcuts" class="shortcut-help"></p>
+        <details id="review-more">
+          <summary>More ▾</summary>
+          <a id="card-info" hidden>Card info</a>
+          <a id="edit-io" hidden>Edit occlusions</a>
+          <div id="review-tools" class="toolbar" aria-label="Card actions"></div>
+          <p id="review-shortcuts" class="shortcut-help"></p>
+        </details>
       </div>
       <button id="undo" class="outlined undo" type="button" hidden>Undo</button>
       <p id="notice" role="status" aria-live="polite"></p>
@@ -171,6 +178,7 @@
     <div id="dialog-body"></div>
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
+  <div id="home-commands" class="deck-window-only"></div>
   <footer>Powered by the <a href="https://github.com/ankitects/anki/tree/25.09.4">Anki Rust core</a> · <a href="https://github.com/manruho/anki">Source code</a> · <a href="./LICENSE">AGPL-3.0</a> · <a href="./THIRD_PARTY_NOTICES.txt">Third-party notices</a></footer>
 
 
@@ -248,5 +256,6 @@
   </dialog>
 
   <script type="module" src="./app.ts"></script>
+  <script type="module" src="./deck-window.js"></script>
 </body>
 </html>
