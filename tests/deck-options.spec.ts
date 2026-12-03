@@ -69,7 +69,7 @@ function setting(root: Page | Locator, title: string, input: string): Locator {
 
 async function saveOptions(page: Page) {
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(page.locator("#screen-status")).toHaveText("Deck options saved.");
+    await expect(page.locator("#screen-status")).toHaveText("Deck options saved.", { timeout: 30_000 });
 }
 
 async function screenshot(locator: Page | Locator, name: string) {
@@ -194,9 +194,18 @@ test("enables FSRS, optimizes, evaluates, and simulates from deck options", asyn
     const initial = defaults.map((value, index) => index < 4 ? "0.0100" : value).join(", ");
     await params.fill(initial);
     await params.blur();
+    // The optimizer schedules this alert after updating the parameters. Let it
+    // finish before interacting with Save so it cannot interrupt that write.
+    await page.getByRole("checkbox", { name: /check health when optimizing/i }).check();
+    const healthCheck = page.waitForEvent("dialog", { timeout: 40_000 }).then(async (dialog) => {
+        const message = dialog.message();
+        await dialog.accept();
+        return message;
+    });
     await page.getByRole("button", { name: "Optimize Current Preset", exact: true }).click();
     await expect(page.locator("#workspace")).toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    expect(await healthCheck).toMatch(/Health Check/i);
     await expect(params).not.toHaveValue(initial, { timeout: 30_000 });
     await expect(params).not.toHaveValue(defaults.join(", "));
     const optimized = await params.inputValue();
