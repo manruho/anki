@@ -211,6 +211,7 @@ async function renderRoute(route: Route | undefined, moveFocus: boolean, saved =
     const collectionPage = studying || route?.page === "add-note" || route?.page === "note-types";
     study.hidden = !collectionPage;
     workspace.hidden = collectionPage;
+    workspace.dataset.screen = route?.page ?? "";
     onVisible?.();
     if (collectionPage) return;
     screenTitle.textContent = route?.page === "stats" ? uiText("Statistics", "統計")
