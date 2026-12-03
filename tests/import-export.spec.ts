@@ -346,7 +346,7 @@ test("exports and imports a full .colpkg collection with safety backup and media
     await waitForReady(targetPage);
 
     const scheduling = targetPage.locator("#import-scheduling");
-    await scheduling.uncheck();
+    await setQuickImportScheduling(targetPage, false);
     await targetPage.locator("#package").setInputFiles(cardContentApkg);
     await openDeckStudy(targetPage, "Card content test");
     await expect(targetPage.frameLocator(cardIframe).getByAltText("Test image")).toHaveJSProperty("naturalWidth", 1);
