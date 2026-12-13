@@ -106,14 +106,15 @@ test("searches, changes columns and modes, previews safely, and reports empty or
 });
 
 test("keeps browser menus on screen and refreshes the selection after Edit > Undo", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 800 });
+    await page.setViewportSize({ width: 320, height: 665 });
     await selectSampleCardInBrowse(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
     const results = page.getByRole("region", { name: "Search results" });
-    await results.getByText("Columns", { exact: true }).click();
-    await results.getByText("Actions", { exact: true }).click();
-    await expect(results.locator("details[open]")).toHaveCount(1);
-    const menu = await results.locator("details[open] .menu-body").boundingBox();
-    expect(menu!.x + menu!.width).toBeLessThanOrEqual(320);
+    for (const label of ["Columns", "Actions"]) {
+        await results.getByText(label, { exact: true }).click();
+        await expect(results.locator("details[open]")).toHaveCount(1);
+        await expect(results.locator("details[open] .menu-body")).toBeInViewport({ ratio: 1 });
+    }
     await page.keyboard.press("Escape");
     await expect(results.getByText("Actions", { exact: true })).toBeFocused();
 

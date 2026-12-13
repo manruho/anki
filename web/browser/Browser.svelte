@@ -332,6 +332,29 @@
         });
     }
 
+    function fitMenu(menu: HTMLDetailsElement) {
+        const body = menu.querySelector<HTMLElement>(".menu-body")!;
+        function position() {
+            if (!menu.open || !body.offsetParent) return;
+            // On narrow screens the entire wrapping toolbar anchors the menu.
+            const anchor = body.offsetParent.getBoundingClientRect();
+            const above = anchor.top - 8;
+            const below = window.innerHeight - anchor.bottom - 8;
+            const openAbove = below < Math.min(body.scrollHeight, 300) && above > below;
+            body.style.top = openAbove ? "auto" : "";
+            body.style.bottom = openAbove ? "100%" : "";
+            body.style.maxHeight = `${Math.min(300, Math.max(0, openAbove ? above : below))}px`;
+        }
+        menu.addEventListener("toggle", position);
+        window.addEventListener("resize", position);
+        return {
+            destroy() {
+                menu.removeEventListener("toggle", position);
+                window.removeEventListener("resize", position);
+            },
+        };
+    }
+
     function showGroup(group: bigint[]) {
         operation = undefined;
         void run(async () => {
@@ -362,7 +385,7 @@
                     <button type="button" aria-pressed={!notesMode} disabled={locked} onclick={() => switchMode(false)}>{browsingCards()}</button>
                     <button type="button" aria-pressed={notesMode} disabled={locked} onclick={() => switchMode(true)}>{browsingNotes()}</button>
                 </div>
-                <details class="menu" name="anki-window-menu">
+                <details class="menu" name="anki-window-menu" use:fitMenu>
                     <summary>{uiText("Columns", "列")}</summary>
                     <div class="menu-body">
                         {#each columns as column (column.key)}
@@ -372,7 +395,7 @@
                         {/each}
                     </div>
                 </details>
-                <details class="menu" name="anki-window-menu">
+                <details class="menu" name="anki-window-menu" use:fitMenu>
                     <summary>{uiText("Actions", "操作")}</summary>
                     <div class="menu-body">
                         {#each actions as [action, title]}
@@ -384,7 +407,7 @@
                             onclick={(event) => { event.currentTarget.closest("details")!.open = false; undoAction(); }}>{undoUndo()}</button>
                     </div>
                 </details>
-                <details class="menu" name="anki-window-menu">
+                <details class="menu" name="anki-window-menu" use:fitMenu>
                     <summary>{withoutMnemonic(qtAccelTools())}</summary>
                     <div class="menu-body">
                         {#each tools as [tool, title]}
