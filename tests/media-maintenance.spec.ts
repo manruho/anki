@@ -127,6 +127,7 @@ test("pastes and records media into a note, then checks missing and unused media
     await editor.getByRole("button", { name: "Save changes" }).click();
     await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
     await openCollectionRoute(page, "#study");
+    await expect(page.getByRole("link", { name: "Edit note" })).toBeVisible();
     await clickCollectionCommand(page, "check-media");
     await expect(check.locator("pre")).toContainText("not-present.png");
     await expect(check.locator("pre")).toContainText("pasted 日本語 & art.svg");
@@ -150,6 +151,7 @@ test("keeps both media files when two unused files have the same name in trash",
         await editor.getByRole("button", { name: "Save changes" }).click();
         await expect(editor.locator(".editing-status")).toHaveText("Changes saved.");
         await openCollectionRoute(page, "#study");
+        await expect(page.getByRole("link", { name: "Edit note" })).toBeVisible();
     }
     for (const width of [10, 20]) {
         await page.getByRole("link", { name: "Edit note" }).click();
