@@ -130,7 +130,7 @@
         await refreshCollection(false);
     }
 
-    let pendingImportRefresh = false;
+    let pendingRefresh: (() => Promise<void>) | undefined;
 
     async function run(task: () => Promise<void>) {
         if (busy || !alive) return;
@@ -140,22 +140,31 @@
         catch (reason) { error = message(reason); }
         finally {
             busy = false;
-            if (pendingImportRefresh && alive) {
-                pendingImportRefresh = false;
-                void run(reloadCollection);
+            if (pendingRefresh && alive) {
+                const refresh = pendingRefresh;
+                pendingRefresh = undefined;
+                void run(refresh);
             }
         }
     }
 
     onMount(() => {
         const changed = (event: Event) => {
-            if ((event as CustomEvent).detail !== "import") return;
+            const change = (event as CustomEvent).detail;
+            if (change === "decks") {
+                // A deck command in the window menu can run while Browse stays mounted.
+                const refresh = () => refreshCollection(true);
+                if (busy) pendingRefresh ??= refresh;
+                else void run(refresh);
+                return;
+            }
+            if (change !== "import") return;
             selected = new Set();
             focused = undefined;
             anchor = undefined;
             operation = undefined;
             previewVersion++;
-            if (busy) pendingImportRefresh = true;
+            if (busy) pendingRefresh = reloadCollection;
             else void run(reloadCollection);
         };
         collectionChanges.addEventListener("change", changed);

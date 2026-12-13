@@ -17,7 +17,7 @@ export type StudyRoute = { page: "study" } | { page: "deck-home" }
 export type Route = StudyRoute | { page: "stats" } | { page: "browse" } | { page: "card-info" | "deck-options"; id: bigint }
     | { page: "image-occlusion"; noteId?: bigint } | { page: "add-note"; noteId?: bigint } | { page: "note-types" }
     | { page: "preferences" } | { page: "profiles" };
-export type CollectionChange = "current-deck" | "import" | "review" | "edit" | "browser" | "deck-options" | "preferences";
+export type CollectionChange = "current-deck" | "decks" | "import" | "review" | "edit" | "browser" | "deck-options" | "preferences";
 export const collectionChanges = new EventTarget();
 
 export function collectionDidChange(change: CollectionChange): void {

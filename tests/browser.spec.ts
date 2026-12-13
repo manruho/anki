@@ -129,6 +129,24 @@ test("keeps browser menus on screen and refreshes the selection after Edit > Und
     await expect(preview.getByText("What is the capital of Japan?")).toBeVisible();
 });
 
+test("undoes a filtered deck created from the window menu while browsing", async ({ page }) => {
+    await selectSampleCardInBrowse(page);
+    await page.reload();
+    await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
+    await expect(page.locator("#browser-undo")).toBeDisabled();
+    await clickCollectionCommand(page, "new-filtered");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deck name").fill("Capital drills");
+    await dialog.getByRole("group", { name: "Search", exact: true }).getByLabel("Search query").fill("is:new");
+    await dialog.getByRole("button", { name: "Build deck" }).click();
+    await expect(dialog).toBeHidden();
+    const deck = page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Capital drills" });
+    await expect(deck).toBeVisible();
+    await clickCollectionCommand(page, "undo");
+    await expect(deck).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Search results" }).locator("tbody input")).toBeChecked();
+});
+
 test("applies bulk changes to a keyboard range and persists them across reload", async ({ page }, testInfo) => {
     await importFixtures(page);
     await search(page, "is:new");

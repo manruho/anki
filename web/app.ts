@@ -215,7 +215,10 @@ const deckHome = createDeckHome({
         });
         title.focus();
     },
-    changed,
+    async changed(notice, target) {
+        collectionDidChange("decks");
+        await changed(notice, target);
+    },
 });
 
 const recentNotes: bigint[] = [];
