@@ -259,6 +259,7 @@ test("compares typed answers, reveals native hints, replays media and supports r
     await expect(frame.locator("#typeans .typeBad")).toHaveText("i");
     await expect(frame.locator("#typeans .typeMissed")).toHaveText("y");
     await page.screenshot({ path: testInfo.outputPath("typed-answer.png") });
+    await openReviewMenu(page);
     await page.keyboard.press("Control+2");
     await expect(page.getByRole("combobox", { name: "Flag" })).toHaveValue("2");
     await page.keyboard.press("Control+2");
@@ -266,6 +267,7 @@ test("compares typed answers, reveals native hints, replays media and supports r
 
     await page.keyboard.press("-");
     await expect(page.getByText("Card buried", { exact: true })).toBeVisible();
+    await expect(page.locator("#review-more")).toHaveJSProperty("open", false);
     await expect(frame.getByText("Reverse: Tokyo")).toBeVisible();
     await page.keyboard.press("z");
     await expect(input).toBeVisible();

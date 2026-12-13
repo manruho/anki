@@ -36,6 +36,12 @@ const groups = [
 function closeMenus() {
     for (const group of menus.querySelectorAll("details[open]")) group.open = false;
 }
+function commandTarget(id) {
+    if (id === "undo" && document.getElementById("workspace").dataset.screen === "browse") {
+        return document.getElementById("browser-undo");
+    }
+    return document.getElementById(id);
+}
 function render() {
     const ja = document.documentElement.lang.startsWith("ja");
     const openMenu = Array.from(menus.children).findIndex(group => group.open);
@@ -54,7 +60,7 @@ function render() {
         }
         item.onclick = () => {
             closeMenus();
-            if (!link) document.getElementById(target).click();
+            if (!link) commandTarget(target)?.click();
         };
         return item;
     }
@@ -63,7 +69,7 @@ function render() {
     nav.replaceChildren(...shortcuts.map(action));
     menus.replaceChildren(...groups.map(([en, jp, items], index) => {
         const group = document.createElement("details");
-        group.name = "anki-home-menu";
+        group.name = "anki-window-menu";
         group.open = index === openMenu;
         const summary = document.createElement("summary");
         const title = ja ? jp : en;
@@ -89,10 +95,14 @@ function render() {
 }
 function syncDisabled() {
     for (const item of document.querySelectorAll("[data-command]")) {
-        const target = document.getElementById(item.dataset.command);
-        item.disabled = target.disabled || target.hidden;
-        if (target.id === "install-app") item.hidden = target.hidden;
-        if (target.id === "undo" && !target.hidden) item.textContent = target.textContent;
+        const target = commandTarget(item.dataset.command);
+        item.disabled = !target || target.disabled || target.hidden;
+        if (item.dataset.command === "install-app") item.hidden = !target || target.hidden;
+        if (item.dataset.command === "undo") {
+            const label = document.documentElement.lang.startsWith("ja") ? "取り消す" : "Undo";
+            const text = target?.title ? `${label} · ${target.title}` : target?.textContent || label;
+            if (item.textContent !== text) item.textContent = text;
+        }
     }
 }
 function updateCurrentPage() {
@@ -135,12 +145,27 @@ for (const item of document.querySelectorAll("[data-command]")) {
     const target = document.getElementById(item.dataset.command);
     observer.observe(target, { attributes: true, attributeFilter: ["disabled", "hidden"], childList: target.id === "undo" });
 }
-document.addEventListener("click", event => { if (!menus.contains(event.target)) closeMenus(); });
-menus.addEventListener("keydown", event => {
-    const group = event.target.closest("details[open]");
-    if (event.key === "Escape" && group) {
-        event.preventDefault();
-        group.open = false;
-        group.querySelector("summary").focus();
-    }
+// The browser owns its undo state while mounted, including the selection and preview refresh.
+const browserObserver = new MutationObserver(syncDisabled);
+menus.addEventListener("toggle", () => {
+    browserObserver.disconnect();
+    if (!menus.querySelector("details[open] [data-command='undo']")) return;
+    syncDisabled();
+    browserObserver.observe(document.getElementById("screen-content"), {
+        subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "title"],
+    });
+}, true);
+const openMenuSelector = 'details[name="anki-window-menu"][open]';
+document.addEventListener("click", event => {
+    const group = document.querySelector(openMenuSelector);
+    if (group && !group.contains(event.target)) group.open = false;
+});
+document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
+    const group = document.querySelector(openMenuSelector);
+    if (!group) return;
+    event.preventDefault();
+    const current = group.querySelector("details[open]") ?? group;
+    current.open = false;
+    current.querySelector("summary").focus();
 });

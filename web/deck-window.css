@@ -57,7 +57,7 @@ body:has(#study-view:not([hidden]) #study-section[data-page="deck-home"]:not([hi
         & #home-nav :is(a,button) { padding: 10px 6px; min-height: 44px; font-size: 14px; }
         & #home-commands { gap: 4px; flex-wrap: wrap; justify-content: center; }
         & #home-commands :is(a,button) { padding-inline: 6px; min-height: 44px; }
-        & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 46px 36px var(--deck-actions-width); }
+        & #study-view .deck-legend, & #study-view .deck-row { grid-template-columns: minmax(0,1fr) 36px 50px 36px var(--deck-actions-width); }
     }
 }
 
@@ -130,7 +130,7 @@ body:has(#study-view:not([hidden]) #study-section:is([data-page="overview"],[dat
     & .study-heading > div:first-child {
         position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
     }
-    & #deck-options { display: none; }
+    & #deck-options, & #deck-actions:empty { display: none; }
     & .study-actions { position: fixed; z-index: 2; inset: auto 0 0; min-height: 74px; margin: 0; padding: 24px 6px 8px; border-top: 1px solid var(--line); background: var(--background); }
     & #counts { position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%); z-index: 3; gap: 3px; }
     & #counts span { font-size: 0; }
@@ -192,6 +192,7 @@ body:has(#study-view:not([hidden]) #study-section[data-page="review"]:not([hidde
     & #study-view { width: 100%; }
     & #card-content { flex: 1 1 0; min-height: 0; height: auto; border: 0; background: var(--review-card-background, transparent); }
     & #reviewer .study-actions { position: static; flex: none; padding: 22px 8px 10px; min-height: 72px; }
+    & #reveal { justify-self: center; }
     & #study-section #edit-note, & #review-more { bottom: 10px; }
     & #reveal, & #edit-note, & #review-more > summary { min-width: 80px; box-shadow: 0 1px 2px #0003; }
     & #review-more:not([open]) { background: transparent; }
@@ -199,10 +200,11 @@ body:has(#study-view:not([hidden]) #study-section[data-page="review"]:not([hidde
     & #learn-count { color: #ac3030; }
     & #review-count { color: #197846; }
     & #counts { bottom: 51px; pointer-events: none; }
-    & #notice:not(:empty) { position: absolute; inset: auto 0 76px; pointer-events: none; }
+    & #notice:not(:empty) { order: -1; padding: 4px 8px; }
     & #notice:empty { display: none; }
     @media(max-width:600px) {
-        & #reviewer:has(#ratings:not([hidden])) .study-actions { padding-bottom: 50px; }
+        & #reviewer:has(#ratings:not([hidden])) .study-actions { padding-bottom: 62px; }
+        & #ratings { width: min(100%, 360px); }
         & #reviewer #reveal, & #edit-note, & #review-more > summary { min-height: 44px; min-width: 64px; }
         & #counts { bottom: 56px; }
     }

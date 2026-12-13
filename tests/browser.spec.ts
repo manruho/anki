@@ -1,4 +1,4 @@
-import { openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
+import { clickCollectionCommand, openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,57 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await page.getByText("Actions", { exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(results.getByRole("button", { name: "What is the capital of Japan?" })).toBeVisible();
+});
+
+test("keeps browser menus on screen and refreshes the selection after Edit > Undo", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 665 });
+    await selectSampleCardInBrowse(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const results = page.getByRole("region", { name: "Search results" });
+    for (const label of ["Columns", "Actions"]) {
+        await results.getByText(label, { exact: true }).click();
+        await expect(results.locator("details[open]")).toHaveCount(1);
+        await expect(results.locator("details[open] .menu-body")).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 640, height: 280 });
+    await expect.poll(async () => {
+        const header = await page.locator("#deck-window-header").boundingBox();
+        const menu = await results.locator("details[open] .menu-body").boundingBox();
+        return menu!.y >= header!.y + header!.height;
+    }).toBe(true);
+    await results.getByRole("button", { name: "Change Deck", exact: true }).click({ trial: true });
+    await page.setViewportSize({ width: 320, height: 665 });
+    await page.keyboard.press("Escape");
+    await expect(results.getByText("Actions", { exact: true })).toBeFocused();
+
+    const replace = await openDialog(page, "Actions", "Find and Replace");
+    await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("Japan");
+    await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("Italy");
+    await replace.getByRole("button", { name: "OK", exact: true }).click();
+    const preview = page.frameLocator('iframe[title="Preview"]');
+    await expect(preview.getByText("What is the capital of Italy?")).toBeVisible();
+    await clickCollectionCommand(page, "undo");
+    await expect(results.getByText("What is the capital of Japan?")).toBeVisible();
+    await expect(results.locator("tbody input")).toBeChecked();
+    await expect(preview.getByText("What is the capital of Japan?")).toBeVisible();
+});
+
+test("undoes a filtered deck created from the window menu while browsing", async ({ page }) => {
+    await selectSampleCardInBrowse(page);
+    await page.reload();
+    await page.getByRole("button", { name: "What is the capital of Japan?", exact: true }).click();
+    await expect(page.locator("#browser-undo")).toBeDisabled();
+    await clickCollectionCommand(page, "new-filtered");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Deck name").fill("Capital drills");
+    await dialog.getByRole("group", { name: "Search", exact: true }).getByLabel("Search query").fill("is:new");
+    await dialog.getByRole("button", { name: "Build deck" }).click();
+    await expect(dialog).toBeHidden();
+    const deck = page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Capital drills" });
+    await expect(deck).toBeVisible();
+    await clickCollectionCommand(page, "undo");
+    await expect(deck).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Search results" }).locator("tbody input")).toBeChecked();
 });
 
 test("applies bulk changes to a keyboard range and persists them across reload", async ({ page }, testInfo) => {

@@ -37,6 +37,8 @@ const staticTranslations = new Map([
     ["Import…", "インポート…"],
     ["Export…", "エクスポート…"],
     ["Backups", "バックアップ"],
+    ["Cloud sync", "クラウド同期"],
+    ["Close cloud sync", "クラウド同期を閉じる"],
     ["Local collection", "ローカルコレクション"],
     ["Install app", "アプリをインストール"],
     ["Offline & storage", "オフラインとストレージ"],

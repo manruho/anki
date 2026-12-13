@@ -66,6 +66,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
     const typedLabel = byId("typed-label");
     const typed = byId<HTMLInputElement>("typed-answer");
     const tools = byId("review-tools");
+    const reviewMenu = byId<HTMLDetailsElement>("review-more");
     const shortcutHelp = byId("review-shortcuts");
     const undoButton = byId<HTMLButtonElement>("undo");
     let active: ActiveCard | undefined;
@@ -102,6 +103,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
             `;
             doc.head.append(pageStyle);
             doc.addEventListener("keydown", onKeydown);
+            doc.addEventListener("click", () => { reviewMenu.open = false; });
             stopReplay();
             replacement.title = frame.title;
             frame.remove();
@@ -178,6 +180,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
     }
 
     function resetControls(): void {
+        reviewMenu.open = false;
         reveal.hidden = true;
         editNote.hidden = true;
         editIo.hidden = true;
@@ -234,6 +237,7 @@ export function createReviewer({ run, commit, blocked, finished, counts, showInt
 
     async function revealAnswer(): Promise<void> {
         if (!active || answerShown) return;
+        reviewMenu.open = false;
         const { card, states, renderAnswer, startedAt } = active;
         const [intervals, source] = await Promise.all([
             showIntervals() ? describeNextStates(states, readOnly) : undefined, renderAnswer(typed.value),
