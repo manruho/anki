@@ -225,9 +225,8 @@ button.primary:hover { background: #2046b8; }
 .undo { display: block; margin: 12px auto; }
 #retry-save { margin: 0 0 14px; }
 .flag-control { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); }
-.review-menu { position: relative; }
 .review-menu summary { cursor: pointer; padding: 8px 10px; color: var(--muted); font-size: .85rem; }
-.review-menu > div { display: grid; gap: 4px; position: absolute; z-index: 1; left: 0; width: max-content; background: var(--surface); padding: 6px; box-shadow: 0 6px 20px #202b4033; border: 1px solid var(--line); border-radius: 10px; }
+.review-menu > div { display: grid; gap: 4px; }
 .shortcut-help { text-align: center; color: var(--muted); font-size: .75rem; line-height: 1.5; }
 #ratings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #ratings button { border: 1px solid var(--line); background: var(--control); color: var(--ink); border-radius: 9px; font-weight: 700; padding: 10px 4px; min-height: 54px; }
@@ -346,6 +345,7 @@ footer { text-align: center; color: var(--muted); font-size: .8rem; margin: 24px
 }
 .modal-close:hover { background: var(--blue-soft); color: var(--ink); }
 .pwa-dialog-body, .tools-dialog-body { padding: 18px 20px 20px; display: grid; gap: 18px; }
+#sync-dialog-body { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); }
 .tools-dialog-body h3 { margin: 0; font-size: 1rem; }
 .tools-dialog-body h4 { margin: 0 0 6px; font-size: .86rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .modal-hint { margin: 0; font-size: .88rem; color: var(--muted); }

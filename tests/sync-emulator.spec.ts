@@ -52,6 +52,21 @@ test("uploads and restores a collection snapshot with Firebase emulators", async
     const sourceDialog = source.getByRole("dialog", { name: "Cloud sync" });
     await expect(sourceDialog).toContainText(/Uploaded .+ to cloud sync slot “default”/, { timeout: 30_000 });
     await expect(sourceDialog).toContainText(email);
+    const slot = sourceDialog.getByLabel("Sync slot");
+    await slot.fill("-invalid");
+    await slot.press("Enter");
+    await expect(slot).toHaveValue("-invalid");
+    await expect(slot).toHaveAttribute("aria-invalid", "true");
+    await expect(sourceDialog.getByRole("button", { name: "Restore cloud snapshot" })).toBeDisabled();
+    await expect(sourceDialog.getByRole("button", { name: "Upload current collection" })).toBeDisabled();
+    await slot.fill("Mobile");
+    await slot.press("Enter");
+    await expect(slot).toHaveValue("mobile");
+    await expect(sourceDialog).toContainText("No snapshot has been uploaded");
+    await expect(sourceDialog).not.toContainText("Uploaded");
+    await slot.fill("default");
+    await slot.press("Enter");
+    await expect(sourceDialog.getByRole("button", { name: "Restore cloud snapshot" })).toBeEnabled();
     expect(sourceErrors).toEqual([]);
 
     const targetContext = await browser.newContext();

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 const sample = fileURLToPath(new URL("../fixtures/sample.apkg", import.meta.url));
 
 for (const width of [1280, 320]) {
-    test(`uses the restored collection and Add layouts at ${width}px`, async ({ page }) => {
+    test(`uses the restored collection and Add layouts at ${width}px`, async ({ page }, testInfo) => {
         await page.setViewportSize({ width, height: 800 });
         await page.goto("./");
         const navigation = page.getByRole("navigation", { name: "Main actions" });
@@ -16,9 +16,26 @@ for (const width of [1280, 320]) {
         await page.getByRole("button", { name: "Study now", exact: true }).click();
         const card = page.frameLocator("#card-content");
         await expect(card.getByText("What is the capital of Japan?")).toBeVisible();
+        await expect(page.locator("#study-view > aside")).toBeHidden();
+        const reveal = await page.locator("#reveal").boundingBox();
+        const edit = await page.locator("#edit-note").boundingBox();
+        const more = page.locator("#review-more");
+        const menu = await more.boundingBox();
+        expect(edit!.x + edit!.width).toBeLessThanOrEqual(reveal!.x);
+        expect(reveal!.x + reveal!.width).toBeLessThanOrEqual(menu!.x);
         await page.getByRole("button", { name: "Show answer", exact: true }).click();
         await expect(card.getByText("Tokyo")).toBeVisible();
-        const more = page.locator("#review-more");
+        if (width === 320) {
+            const ratings = await page.locator("#ratings").boundingBox();
+            expect(ratings!.y + ratings!.height).toBeLessThanOrEqual(Math.min(edit!.y, menu!.y));
+        }
+        await page.screenshot({ path: testInfo.outputPath("review-controls.png") });
+        await more.locator(":scope > summary").click();
+        await more.getByText("Bury or suspend").click();
+        await page.keyboard.press("Escape");
+        await expect(more.getByText("Bury or suspend")).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(more.locator(":scope > summary")).toBeFocused();
         await more.locator(":scope > summary").click();
         await more.getByRole("link", { name: "Card Info", exact: true }).click();
         await expect(page.getByRole("heading", { name: "Card Info", exact: true })).toBeVisible();

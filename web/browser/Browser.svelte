@@ -353,7 +353,7 @@
                     <button type="button" aria-pressed={!notesMode} disabled={locked} onclick={() => switchMode(false)}>{browsingCards()}</button>
                     <button type="button" aria-pressed={notesMode} disabled={locked} onclick={() => switchMode(true)}>{browsingNotes()}</button>
                 </div>
-                <details class="menu">
+                <details class="menu" name="anki-window-menu">
                     <summary>{uiText("Columns", "列")}</summary>
                     <div class="menu-body">
                         {#each columns as column (column.key)}
@@ -363,7 +363,7 @@
                         {/each}
                     </div>
                 </details>
-                <details class="menu">
+                <details class="menu" name="anki-window-menu">
                     <summary>{uiText("Actions", "操作")}</summary>
                     <div class="menu-body">
                         {#each actions as [action, title]}
@@ -371,11 +371,11 @@
                                 onclick={(event) => { event.currentTarget.closest("details")!.open = false; operation = action; }}>{title()}</button>
                         {/each}
                         <button type="button" disabled title={uiText("Note editing is not available yet", "ノート編集はまだ利用できません")}>{studyingEdit()}</button>
-                        <button type="button" disabled={locked || !undoLabel} title={undoLabel}
+                        <button id="browser-undo" type="button" disabled={locked || !undoLabel} title={undoLabel}
                             onclick={(event) => { event.currentTarget.closest("details")!.open = false; undoAction(); }}>{undoUndo()}</button>
                     </div>
                 </details>
-                <details class="menu">
+                <details class="menu" name="anki-window-menu">
                     <summary>{withoutMnemonic(qtAccelTools())}</summary>
                     <div class="menu-body">
                         {#each tools as [tool, title]}
@@ -514,6 +514,9 @@
         min-height: 238px; border: 1px solid var(--line); border-radius: 8px; background: white; color-scheme: light; }
     .preview .error { margin: 9px; }
     @media (max-width: 880px) {
+        .toolbar { position: relative; }
+        .menu { position: static; }
+        .menu-body { inset-inline: 8px; width: auto; top: 100%; }
         .panes { grid-template-columns: 150px minmax(0, 1fr); }
         .preview { grid-column: 2; }
     }

@@ -1,4 +1,4 @@
-import { openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
+import { clickCollectionCommand, openCollectionRoute, selectCollectionTheme } from "./collection-navigation";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,30 @@ test("searches, changes columns and modes, previews safely, and reports empty or
     await page.getByText("Actions", { exact: true }).click();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(results.getByRole("button", { name: "What is the capital of Japan?" })).toBeVisible();
+});
+
+test("keeps browser menus on screen and refreshes the selection after Edit > Undo", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await selectSampleCardInBrowse(page);
+    const results = page.getByRole("region", { name: "Search results" });
+    await results.getByText("Columns", { exact: true }).click();
+    await results.getByText("Actions", { exact: true }).click();
+    await expect(results.locator("details[open]")).toHaveCount(1);
+    const menu = await results.locator("details[open] .menu-body").boundingBox();
+    expect(menu!.x + menu!.width).toBeLessThanOrEqual(320);
+    await page.keyboard.press("Escape");
+    await expect(results.getByText("Actions", { exact: true })).toBeFocused();
+
+    const replace = await openDialog(page, "Actions", "Find and Replace");
+    await replace.getByRole("textbox", { name: "Find:", exact: true }).fill("Japan");
+    await replace.getByRole("textbox", { name: "Replace With:", exact: true }).fill("Italy");
+    await replace.getByRole("button", { name: "OK", exact: true }).click();
+    const preview = page.frameLocator('iframe[title="Preview"]');
+    await expect(preview.getByText("What is the capital of Italy?")).toBeVisible();
+    await clickCollectionCommand(page, "undo");
+    await expect(results.getByText("What is the capital of Japan?")).toBeVisible();
+    await expect(results.locator("tbody input")).toBeChecked();
+    await expect(preview.getByText("What is the capital of Japan?")).toBeVisible();
 });
 
 test("applies bulk changes to a keyboard range and persists them across reload", async ({ page }, testInfo) => {

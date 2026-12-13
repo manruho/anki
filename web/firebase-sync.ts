@@ -28,6 +28,7 @@ import {
     type Firestore,
 } from "@firebase/firestore";
 import { connectStorageEmulator, deleteObject, getBytes, getStorage, ref, uploadBytes, type FirebaseStorage } from "@firebase/storage";
+import { uiText } from "./ui-i18n";
 
 const env: Record<string, string | undefined> = {
     VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -85,7 +86,7 @@ let services: FirebaseServices | undefined;
 
 function firebaseServices(): FirebaseServices {
     if (!firebaseConfigState().configured) {
-        throw new Error("Firebase sync is not configured for this deployment.");
+        throw new Error(uiText("Firebase sync is not configured for this deployment.", "このサイトでは Firebase 同期が設定されていません。"));
     }
     if (!services) {
         const app = getApps()[0] ?? initializeApp(firebaseConfig());
@@ -147,9 +148,9 @@ export interface SnapshotMetadata {
 
 function requireUser(expectedUid?: string): SyncUser {
     const user = firebaseServices().auth.currentUser;
-    if (!user) throw new Error("Sign in with Google before syncing.");
+    if (!user) throw new Error(uiText("Sign in with Google before syncing.", "同期するには Google でログインしてください。"));
     if (expectedUid && user.uid !== expectedUid) {
-        throw new Error("The signed-in Google account changed during sync. Try the operation again.");
+        throw new Error(uiText("The signed-in Google account changed during sync. Try the operation again.", "同期中に Google アカウントが切り替わりました。もう一度お試しください。"));
     }
     return publicUser(user);
 }
@@ -157,7 +158,8 @@ function requireUser(expectedUid?: string): SyncUser {
 export function normalizeSyncSlot(value: string): string {
     const slot = value.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(slot)) {
-        throw new Error("Use 1–64 lowercase letters, numbers, hyphens, or underscores for the sync slot.");
+        throw new Error(uiText("Use 1–64 letters (a–z), numbers, hyphens, or underscores. Start with a letter or number.",
+            "同期先は半角英数字から始め、半角英数字・ハイフン・アンダースコアの1〜64文字で入力してください。"));
     }
     return slot;
 }
@@ -185,7 +187,7 @@ function parseSnapshotMetadata(data: unknown, slot: string): SnapshotMetadata {
         || typeof value.size !== "number" || typeof value.sha256 !== "string"
         || typeof value.uploadedAtMs !== "number" || typeof value.uploaderUid !== "string"
         || (value.objectName !== undefined && !validSnapshotObjectName(value.objectName))) {
-        throw new Error("The cloud snapshot metadata is missing or uses an unsupported format.");
+        throw new Error(uiText("The cloud snapshot metadata is missing or uses an unsupported format.", "クラウドのスナップショット情報がないか、対応していない形式です。"));
     }
     return {
         formatVersion: 1,
@@ -295,10 +297,10 @@ export async function downloadSnapshot(metadata: SnapshotMetadata): Promise<Uint
     const buffer = await getBytes(snapshotObject(metadata.slot, user, metadata.objectName));
     const bytes = new Uint8Array(buffer);
     if (bytes.byteLength !== metadata.size) {
-        throw new Error("The downloaded cloud snapshot size does not match its metadata.");
+        throw new Error(uiText("The downloaded cloud snapshot size does not match its metadata.", "ダウンロードしたスナップショットのサイズが記録と一致しません。"));
     }
     if (await sha256Hex(bytes) !== metadata.sha256) {
-        throw new Error("The downloaded cloud snapshot failed its integrity check.");
+        throw new Error(uiText("The downloaded cloud snapshot failed its integrity check.", "ダウンロードしたスナップショットの整合性を確認できませんでした。"));
     }
     requireUser(user.uid);
     return bytes;
