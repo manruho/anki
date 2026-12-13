@@ -115,6 +115,14 @@ test("keeps browser menus on screen and refreshes the selection after Edit > Und
         await expect(results.locator("details[open]")).toHaveCount(1);
         await expect(results.locator("details[open] .menu-body")).toBeInViewport({ ratio: 1 });
     }
+    await page.setViewportSize({ width: 640, height: 280 });
+    await expect.poll(async () => {
+        const header = await page.locator("#deck-window-header").boundingBox();
+        const menu = await results.locator("details[open] .menu-body").boundingBox();
+        return menu!.y >= header!.y + header!.height;
+    }).toBe(true);
+    await results.getByRole("button", { name: "Change Deck", exact: true }).click({ trial: true });
+    await page.setViewportSize({ width: 320, height: 665 });
     await page.keyboard.press("Escape");
     await expect(results.getByText("Actions", { exact: true })).toBeFocused();
 

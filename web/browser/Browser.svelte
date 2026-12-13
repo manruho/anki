@@ -338,7 +338,8 @@
             if (!menu.open || !body.offsetParent) return;
             // On narrow screens the entire wrapping toolbar anchors the menu.
             const anchor = body.offsetParent.getBoundingClientRect();
-            const above = anchor.top - 8;
+            const headerBottom = document.getElementById("deck-window-header")!.getBoundingClientRect().bottom;
+            const above = anchor.top - Math.max(0, headerBottom) - 8;
             const below = window.innerHeight - anchor.bottom - 8;
             const openAbove = below < Math.min(body.scrollHeight, 300) && above > below;
             body.style.top = openAbove ? "auto" : "";
